@@ -10,7 +10,8 @@ import {
   feeTotalOverMax,
   getSignedAddress,
   resError,
-  encodePersonalSignMessage
+  encodePersonalSignMessage,
+  decodeMessage
 } from '../../../features/connections/main/provider/helpers.ts'
 import type {
   AccountRequest,
@@ -19,6 +20,8 @@ import type {
   TypedMessage
 } from '../../../features/requests/contract/requests.ts'
 import { isSignatureRequest } from '../../../features/requests/domain/index.ts'
+import { inspectSiweMessage } from '../../../features/requests/domain/siwe.ts'
+import { siweSigningBlock } from '../../../features/requests/main/siweSigning.ts'
 import {
   applyTransactionAdjustments,
   type TransactionApprovalAdjustments
@@ -179,6 +182,10 @@ export class ProtectedOperationsService {
   approveSign(req: AccountRequest, cb: Callback<string>, context?: SigningUiContext) {
     const [addressValue, rawMessageValue] = arrayValue(req.payload.params)
     const address = typeof addressValue === 'string' ? addressValue : ''
+    const blockedReason = siweSigningBlock(req, { signingAddress: address })
+    if (blockedReason) {
+      return cb(Object.assign(new Error(blockedReason), { code: 4001 }))
+    }
     const rawMessage = typeof rawMessageValue === 'string' ? rawMessageValue : ''
     const message = encodePersonalSignMessage(rawMessage)
 
@@ -471,6 +478,12 @@ export class ProtectedOperationsService {
     requestSource: AiSessionClientSource,
     respond: RPCRequestCallback
   ) {
+    const inspection = inspectSiweMessage(decodeMessage(message), undefined, {
+      signingAddress: requestSource.aiSession.accountId
+    })
+    if (inspection.kind === 'siwe' && inspection.blockedReason) {
+      return resError({ code: 4001, message: inspection.blockedReason }, normalizedPayload, respond)
+    }
     const account = this.aiSessionAccount(
       requestSource,
       arrayValue(normalizedPayload.params)[0],

@@ -80,7 +80,8 @@ describe('wallet action authority', () => {
     const requestSource = createLocalApiSource({
       transport: 'websocket',
       connectionId: 'socket-1',
-      origin: 'app.example'
+      origin: 'app.example',
+      dappOrigin: 'https://app.example:8443'
     })
 
     expect(authorizeGatewayOperation(requestSource, request())).toMatchObject({
@@ -91,7 +92,8 @@ describe('wallet action authority', () => {
           kind: 'rpc',
           transport: 'websocket',
           connectionId: 'socket-1',
-          origin: 'app.example'
+          origin: 'app.example',
+          dappOrigin: 'https://app.example:8443'
         }
       }
     })

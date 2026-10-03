@@ -235,7 +235,10 @@ export function createWebSocketRpcTransport({
           identity: {
             transport: 'websocket',
             participant,
-            ...(proxiedExtensionRequest ? { dappOrigin: requestOrigin } : {}),
+            // A browser sets Origin on a direct connection; the extension reports the dapp origin it relays.
+            ...(requestOrigin && (!socket.frameExtension || proxiedExtensionRequest)
+              ? { dappOrigin: requestOrigin }
+              : {}),
             ...(socket.frameExtension ? { extensionId: socket.frameExtension.id } : {}),
             connectionId: socket.id,
             origin,

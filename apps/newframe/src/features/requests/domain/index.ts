@@ -6,6 +6,8 @@ import type {
   TransactionRequest
 } from '../contract/requests.ts'
 
+export { inspectSiweMessage } from './siwe.ts'
+
 export const isCancelableRequest = (status: string): boolean => {
   return !['sent', 'sending', 'verifying', 'confirming', 'confirmed', 'error', 'declined'].includes(status)
 }

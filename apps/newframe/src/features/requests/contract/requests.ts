@@ -121,6 +121,8 @@ type RequestSourceSummary =
       transport: 'http' | 'websocket'
       connectionId: string
       origin: string
+      /** Browser origin: the dapp origin the extension relays, or the Origin header a browser sets on a direct connection. */
+      dappOrigin?: string
     }
   | {
       kind: 'ai-session'
@@ -317,6 +319,8 @@ interface SignatureRequestFields {
 }
 
 interface SignRequest extends AccountRequest<'sign'>, SignatureRequestFields {
+  /** Tray-only dapp origin projected from the canonical request source. */
+  dappOrigin?: string
   data: {
     decodedMessage: string
   }

@@ -18,7 +18,7 @@ import type {
   SigningCapability,
   TransactionRequest
 } from '../../contract/requests.ts'
-import { isCancelableRequest, isSignatureRequest } from '../../domain/index.ts'
+import { inspectSiweMessage, isCancelableRequest, isSignatureRequest } from '../../domain/index.ts'
 import { useAccountIdentity } from '../Account/Requests/state.ts'
 import type { RequestTrayCapabilities, RequestReviewCapability } from '../requestCapabilities.ts'
 import { useRequestView, type RequestViewStep } from '../requestView.tsx'
@@ -48,6 +48,7 @@ export type RequestCommandRequest = {
   signingCapability?: SigningCapability
   safeMessageProgress?: SafeMessageProgress
   safeTxHash?: string
+  data?: unknown
 }
 
 export interface RequestCommandProps {
@@ -57,6 +58,7 @@ export interface RequestCommandProps {
   capabilities: Pick<RequestTrayCapabilities, 'external' | 'review' | 'transaction'>
   notify: RequestCommandNotifier
   req: RequestCommandRequest
+  signingAddress?: string
   shared: RequestCommandSharedState
 }
 
@@ -396,6 +398,29 @@ export function RequestCommand(props: RequestCommandProps) {
 
   function signatureCommand(req: SignatureRequest) {
     const capability = req.signingCapability
+    const dappOrigin = req.type === 'sign' ? req.dappOrigin : undefined
+    const signingAddress =
+      props.signingAddress ??
+      (capability?.type === 'direct' ? capability.candidates[0]?.address : undefined) ??
+      req.account
+    const data = props.req.data
+    const decodedMessage =
+      data && typeof data === 'object' && 'decodedMessage' in data ? data.decodedMessage : undefined
+    const inspection =
+      req.type === 'sign' && typeof decodedMessage === 'string'
+        ? inspectSiweMessage(decodedMessage, dappOrigin, {
+            signingAddress,
+            isContractAccount: capability?.type === 'safe'
+          })
+        : undefined
+    if (inspection?.kind === 'siwe' && inspection.blockedReason) {
+      return (
+        <RequestActions
+          primary={{ disabled: true, label: 'Sign-in blocked', onPress: () => {} }}
+          secondary={{ label: 'Decline', onPress: () => declineRequest(props.capabilities.review, req) }}
+        />
+      )
+    }
     if (capability?.type === 'safe') {
       const progress = req.safeMessageProgress
       const confirmed = new Set(progress?.confirmations.map((address) => address.toLowerCase()) ?? [])
@@ -598,6 +623,9 @@ export default function RequestCommandContainer(props: Omit<RequestCommandProps,
       }
       feeNoticeDismissed={feeNoticeDismissed}
       dismissFeeNotice={dismissFeeNotice}
+      signingAddress={
+        signingAccount?.safe?.[String(chainId)]?.address ?? signingAccount?.address ?? request.account
+      }
       shared={{ ...synchronized, airgapSigning, step }}
     />
   )
