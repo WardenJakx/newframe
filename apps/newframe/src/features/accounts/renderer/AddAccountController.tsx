@@ -24,6 +24,7 @@ import {
   type AddAccountOption
 } from './AddAccountView.tsx'
 import { AirGapPairing } from './airgap/AirGapPairing.tsx'
+import { RabbyImport } from './rabby/RabbyImport.tsx'
 import { useHardwareSessionController } from './useHardwareSession.ts'
 
 const addOptions: Record<'root' | 'import' | 'hardware', AddAccountOption[]> = {
@@ -31,6 +32,7 @@ const addOptions: Record<'root' | 'import' | 'hardware', AddAccountOption[]> = {
     { id: 'createSeed', title: 'Create recovery phrase', icon: 'flame' },
     { id: 'storedSeed', title: 'Add from stored recovery phrases', icon: 'flame' },
     { id: 'import', title: 'Import phrase or private key', icon: 'accounts' },
+    { id: 'rabby', title: 'Import from Rabby', icon: 'qr' },
     { id: 'hardware', title: 'Connect a hardware wallet', icon: 'device' },
     { id: 'watch', title: 'Watch an address', icon: 'eye' },
     { id: 'safe', title: 'Safe', icon: 'safe' }
@@ -139,8 +141,11 @@ export function AddAccountController({
     setSafeImports({})
     setSafeSelected([])
     setSafeChains([])
-    dispatch({ type: 'flow.reset' })
-  }, [shared.currentProfile])
+    // Rabby import selects its new profile before showing the completion screen.
+    if (state.addAccountCategory !== 'rabby') {
+      dispatch({ type: 'flow.reset' })
+    }
+  }, [shared.currentProfile, state.addAccountCategory])
   const safeScope = [shared.currentProfile, state.addAccountCategory, state.addAccountInput].join(':')
   const safeChainIds = Object.keys(shared.chains).join(',')
   safeDraft.current = safeScope
@@ -1313,6 +1318,18 @@ export function AddAccountController({
       dispatch({ type: 'hardware.signer-selected', signerId } as const),
     onSubmitImport: () => void createInlineAccount(),
     onTypeSelect: chooseInlineAddType
+  }
+
+  if (state.addAccountCategory === 'rabby') {
+    return (
+      <RabbyImport
+        capability={capability}
+        camera={camera}
+        vault={state.addVaultState}
+        onBack={backInlineAdd}
+        onClose={onClose}
+      />
+    )
   }
 
   return (
