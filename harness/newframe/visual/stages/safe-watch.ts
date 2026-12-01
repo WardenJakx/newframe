@@ -1,7 +1,16 @@
 import { isDeepStrictEqual } from 'node:util'
 
 import type { ExtensionAccounts } from '@newframe/desktop-api/schemas'
-import { Contract, JsonRpcProvider, formatUnits, getBytes, hashMessage, hexlify, toUtf8Bytes } from 'ethers'
+import {
+  Contract,
+  JsonRpcProvider,
+  formatUnits,
+  getAddress,
+  getBytes,
+  hashMessage,
+  hexlify,
+  toUtf8Bytes
+} from 'ethers'
 
 import { anvilChainId, anvilRpcUrl, newframeRpcUrl, harnessAccountAddress } from '../../core/config.ts'
 import { HarnessExtension } from '../../core/extension.ts'
@@ -229,7 +238,8 @@ export const safeWatchStage: VisualStage = {
       }
       runtime.evidence('extensionSharedAccounts', extensionAccounts.length)
       runtime.evidence('extensionSelectedSafe', true)
-      const dappProvider = extension.dapp(`http://${harnessOrigin}`, anvilChainId)
+      // HTTPS so the Safe sign-in below, which omits its scheme, matches the dapp origin.
+      const dappProvider = extension.dapp(`https://${harnessOrigin}`, anvilChainId)
       const chainProvider = new JsonRpcProvider(anvilRpcUrl, anvilChainId, {
         batchMaxCount: 1,
         // Receipt waits poll every 4s by default; Anvil mines every second.
@@ -283,6 +293,38 @@ export const safeWatchStage: VisualStage = {
         runtime.evidence('safeMessageOwnerApproved', safeSeed.owners[0])
         runtime.evidence('safeMessageEip1271', EIP1271_MAGIC_VALUE)
         runtime.evidence('safeMessageSigningCreatesActivity', false)
+
+        const signIn = [
+          `${harnessOrigin} wants you to sign in with your Ethereum account:`,
+          getAddress(safeSeed.safe),
+          '',
+          'Sign in to the Newframe harness with a Safe.',
+          '',
+          `URI: https://${harnessOrigin}`,
+          'Version: 1',
+          `Chain ID: ${anvilChainId}`,
+          'Nonce: safesignin01',
+          `Issued At: ${new Date().toISOString()}`
+        ].join('\n')
+        const signInPromise = dappProvider.send('personal_sign', [
+          hexlify(toUtf8Bytes(signIn)),
+          safeSeed.safe
+        ])
+        void signInPromise.catch(() => undefined)
+        await driver.waitForCurrentRequest('sign', new Set([signingRequest.requestId]), 15_000)
+        await tray.getByText('wants you to sign in', { exact: true }).waitFor()
+        await tray.getByText(`0 / ${safeSeed.threshold} verified confirmations`, { exact: true }).waitFor()
+        await runtime.screenshot(tray, '08g-safe-sign-in-request.png')
+        await tray.getByRole('button', { name: 'Sign as owner', exact: true }).click()
+        const signInSignature: unknown = await signInPromise
+        if (typeof signInSignature !== 'string') {
+          runtime.fail('Safe sign-in returned no signature')
+        }
+        const signInValidity: unknown = await safe.isValidSignature(hashMessage(signIn), signInSignature)
+        if (signInValidity !== EIP1271_MAGIC_VALUE) {
+          runtime.fail(`Safe sign-in EIP-1271 validation returned ${String(signInValidity)}`)
+        }
+        runtime.evidence('safeSignInEip1271', EIP1271_MAGIC_VALUE)
 
         const sendState = { settled: false }
         const transactionHashPromise = dappProvider

@@ -140,7 +140,8 @@ export const addressBookStage: VisualStage = {
     await closeAddressBook(context)
 
     const extension = await HarnessExtension.connect(newframeRpcUrl)
-    const dapp = extension.dapp(`http://${harnessOrigin}`, anvilChainId)
+    // HTTPS so the sign-in message below, which omits its scheme, matches the dapp origin.
+    const dapp = extension.dapp(`https://${harnessOrigin}`, anvilChainId)
     try {
       const typedData = {
         domain: { name: 'Newframe Address Book', version: '1', chainId: anvilChainId },
@@ -194,7 +195,7 @@ export const addressBookStage: VisualStage = {
         '',
         'Sign in to the Newframe harness.',
         '',
-        `URI: http://${harnessOrigin}`,
+        `URI: https://${harnessOrigin}`,
         'Version: 1',
         `Chain ID: ${anvilChainId}`,
         'Nonce: addressbook01',
@@ -229,7 +230,43 @@ export const addressBookStage: VisualStage = {
         runtime.fail('The raw sign-in message must stay exactly as signed')
       }
       await runtime.screenshot(tray, '08af-siwe-hover-address.png')
+      const signInBlocked = tray.getByRole('alert').filter({ hasText: 'Signing is blocked' })
+      if (
+        (await signInBlocked.count()) ||
+        !(await tray.getByRole('button', { name: 'Sign', exact: true }).isEnabled())
+      ) {
+        runtime.fail('A sign-in whose domain matches the dapp origin must stay signable')
+      }
       await rejectRequest(context, signRequest)
+
+      const phishing = siwe.replace(`${harnessOrigin} wants`, 'wallet-login.example wants')
+      const phishingResult = dapp
+        .send('personal_sign', [hexlify(toUtf8Bytes(phishing)), harness.address])
+        .then(
+          () => 'signed',
+          (error: unknown) => (error instanceof Error ? error.message : String(error))
+        )
+      const phishingRequest = await driver.waitForCurrentRequest('sign', new Set(), 30_000)
+      await signInBlocked
+        .filter({ hasText: 'The sign-in domain does not match the requesting site' })
+        .waitFor()
+      if (!(await tray.getByRole('button', { name: 'Sign-in blocked', exact: true }).isDisabled())) {
+        runtime.fail('A sign-in for another domain must not be signable')
+      }
+      await runtime.screenshot(tray, '08af-siwe-domain-mismatch-blocked.png')
+      // Approving past the tray must still be refused by the core.
+      await driver.executeCommand(tray, { type: 'request.approve', requestId: phishingRequest.requestId })
+      const refusal = await phishingResult
+      if (!refusal.includes('Signing is blocked')) {
+        runtime.fail(`The core must refuse a mismatched sign-in; the dapp got "${refusal}"`)
+      }
+      runtime.evidence('siweDomainMismatchRefused', refusal)
+      await driver.waitForState(
+        (state) => !state.main?.accounts?.[phishingRequest.accountId]?.requests?.[phishingRequest.requestId],
+        10_000,
+        'Refused sign-in request did not clear'
+      )
+      await driver.clearPanelAndOverlays()
 
       const transfer = new Interface(['function transfer(address to, uint256 amount)'])
       void dapp
