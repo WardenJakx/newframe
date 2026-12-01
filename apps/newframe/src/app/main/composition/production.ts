@@ -71,6 +71,10 @@ import {
   createDeferredAccountChainRpcPort,
   type AccountChainRpcPort
 } from '../../../features/accounts/main/providerPort.ts'
+import {
+  createRabbyImportService,
+  type RabbyImportService
+} from '../../../features/accounts/main/rabby/service.ts'
 import type { AccountsRuntime } from '../../../features/accounts/main/runtime.ts'
 import { createAccountService, type AccountService } from '../../../features/accounts/main/service.ts'
 import { createProductionOriginsService } from '../../../features/connections/main/origins.ts'
@@ -112,6 +116,8 @@ import {
 } from '../../../features/transactions/main/simulation.ts'
 import { createDeferredTransactionSimulationPort } from '../../../features/transactions/main/simulationPort.ts'
 import { createOperationService } from '../../../platform/operations/service.ts'
+import type { HotSignerImport } from '../../../platform/signing/domain/hotImport.ts'
+import type Signer from '../../../platform/signing/signers/Signer/index.ts'
 import { createMainProcessSource } from '../gateway/requestSource.ts'
 import { RpcIpcHandlers } from '../ipc-handlers/rpc.ts'
 import type { OperationServices } from '../ipc-handlers/tray.ts'
@@ -152,6 +158,7 @@ export interface ProductionMainAppDependencies {
   securityService: SecurityService
   accountOnboardingService: AccountOnboardingService
   airgapService: AirGapService
+  rabbyService: RabbyImportService
   sendService: SendService
   tradeService: TradeService
 }
@@ -169,6 +176,13 @@ export interface ProductionCapabilityAdapters {
   portfolio: PortfolioServiceAdapters
   security: Omit<SecurityServicePorts, 'operations' | 'store'> & { dispose?(): void }
   accountOnboarding: Pick<AccountOnboardingPorts, 'hardware' | 'keystore' | 'secrets' | 'signers'> & {
+    rabby?: {
+      importSigners<T>(
+        inputs: HotSignerImport[],
+        password: string | undefined,
+        commit: (signers: Signer[]) => T
+      ): T
+    }
     protectedOperations: { exportSecret(address: string): Promise<{ type: string; value: string }> }
     dispose(): void
   }
@@ -351,6 +365,19 @@ export function createProductionCapabilities(
     })
   })
   const safeMessageService = createSafeMessageService({ store, accounts, client: safeClient })
+  const rabbyService = createRabbyImportService({
+    store,
+    operations: operationService,
+    configuration: (chainId, address) => safeClient.configuration(chainId, address),
+    importSigners(inputs, password, commit) {
+      if (!adapters.accountOnboarding.rabby) {
+        throw new Error('Wallet import is unavailable')
+      }
+      return adapters.accountOnboarding.rabby.importSigners(inputs, password, commit)
+    },
+    flush: () => adapters.accounts.persistence.flush(),
+    accountsChanged: (addresses) => provider.accountsChanged(addresses)
+  })
   const disconnectSafeMessages = safeMessages.connect(safeMessageService)
   const safeService = createSafeService({
     accounts,
@@ -464,6 +491,7 @@ export function createProductionCapabilities(
     accountCapabilities,
     infrastructureCallbacks: {
       dispose() {
+        rabbyService.dispose()
         airgapService.dispose()
         disconnectSafeMessages()
         safeMessageService.dispose()
@@ -497,7 +525,8 @@ export function createProductionCapabilities(
     portfolioService,
     securityService,
     accountOnboardingService,
-    airgapService
+    airgapService,
+    rabbyService
   }
 }
 
@@ -524,11 +553,13 @@ function createProductionOperationServices(
   accountOnboardingService: AccountOnboardingService,
   sendService: SendService,
   tradeService: TradeService,
-  airgapService: AirGapService
+  airgapService: AirGapService,
+  rabbyService: RabbyImportService
 ): OperationServices {
   return {
     accounts,
     airgap: airgapService,
+    rabby: rabbyService,
     accountMutations: accountService,
     addressBook: addressBookService,
     aiSession: aiSessionService,
@@ -583,7 +614,8 @@ export function createProductionMainApp({
   accountOnboardingService,
   sendService,
   tradeService,
-  airgapService
+  airgapService,
+  rabbyService
 }: ProductionMainAppDependencies): MainApp {
   const operationDispatcher = createOperationDispatcher(
     createProductionOperationServices(
@@ -609,7 +641,8 @@ export function createProductionMainApp({
       accountOnboardingService,
       sendService,
       tradeService,
-      airgapService
+      airgapService,
+      rabbyService
     )
   )
   const stateStream = createStateStream({
