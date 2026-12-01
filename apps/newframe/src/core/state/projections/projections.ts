@@ -403,6 +403,10 @@ function projectWalletAccounts(main: CanonicalMain) {
           }
           requests[requestId] = {
             ...request,
+            dappOrigin:
+              request.type === 'sign' && request.authorization?.requestSource.kind === 'rpc'
+                ? request.authorization.requestSource.dappOrigin
+                : undefined,
             signingCapability: deriveSigningCapability(
               request,
               profileAccounts,

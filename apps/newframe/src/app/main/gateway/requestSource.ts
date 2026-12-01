@@ -117,7 +117,8 @@ function summarizeRequestSource(requestSource: RequestSource): RequestAuthorizat
       kind: 'rpc',
       transport: requestSource.transport,
       connectionId: requestSource.connectionId,
-      origin: requestSource.origin
+      origin: requestSource.origin,
+      ...(requestSource.dappOrigin ? { dappOrigin: requestSource.dappOrigin } : {})
     }
   }
 

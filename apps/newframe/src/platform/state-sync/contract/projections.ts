@@ -237,6 +237,7 @@ export const WalletRequestSchema = z
     ]),
     requestId: z.string(),
     origin: z.string().optional(),
+    dappOrigin: z.string().optional(),
     payload: z.unknown().optional(),
     account: z.string().optional(),
     chainId: z.number().int().positive().optional(),

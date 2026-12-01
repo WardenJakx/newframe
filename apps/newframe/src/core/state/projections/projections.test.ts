@@ -4,7 +4,7 @@ import { Wallet } from 'ethers'
 
 import { DEFAULT_PROFILE_ID } from '../../../app/contracts/state/main.ts'
 import type { SafeDeployment } from '../../../features/accounts/domain/safe.ts'
-import { TxClassification } from '../../../features/requests/contract/requests.ts'
+import { TxClassification, type SignatureRequest } from '../../../features/requests/contract/requests.ts'
 import { GasFeesSource } from '../../../features/transactions/domain/index.ts'
 import { projectionStateSchemas } from '../../../platform/state-sync/contract/projections.ts'
 import createInitialState from '../store/state/index.ts'
@@ -49,6 +49,49 @@ const signer = (id: string, type: string, status = 'ok') => ({
   addresses: [ownerAddress],
   appVersion: { major: 1, minor: 0, patch: 0 }
 })
+
+it.each(['https://browser.test', undefined])(
+  'projects only the canonical dapp origin for SIWE review: %s',
+  (dappOrigin) => {
+    const state = createInitialState()
+    const request: Extract<SignatureRequest, { type: 'sign' }> = {
+      type: 'sign',
+      requestId: 'sign-in-request',
+      account: safeAddress,
+      origin: 'display-name.test',
+      dappOrigin: 'https://spoofed.test',
+      chainId: 1,
+      data: { decodedMessage: 'hello' },
+      payload: { id: 1, jsonrpc: '2.0', method: 'personal_sign', params: [safeAddress, 'hello'] },
+      authorization: {
+        actionId: 'action-1',
+        decision: 'prompt',
+        decidedAt: 1,
+        requestSource: {
+          kind: 'rpc',
+          transport: 'websocket',
+          connectionId: 'connection-1',
+          origin: 'display-name.test',
+          ...(dappOrigin ? { dappOrigin } : {})
+        },
+        intent: { requestType: 'sign', account: safeAddress, method: 'personal_sign' }
+      }
+    }
+    state.main.accounts = {
+      [safeAddress]: {
+        ...account(safeAddress, DEFAULT_PROFILE_ID),
+        requests: { [request.requestId]: request }
+      }
+    }
+    state.main.accountOrder = [safeAddress]
+    const projected = projectionStateSchemas['main-tray'].parse(
+      JSON.parse(JSON.stringify(projectWalletState(state)))
+    ).accounts[safeAddress].requests[request.requestId]
+    expect(projected.dappOrigin).toBe(dappOrigin)
+    expect(projected).not.toHaveProperty('authorization')
+    expect(request.dappOrigin).toBe('https://spoofed.test')
+  }
+)
 
 function safeTransactionState(deployment: SafeDeployment, safeTxHash: string) {
   const state = createInitialState()

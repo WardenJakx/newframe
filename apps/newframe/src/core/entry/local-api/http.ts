@@ -186,7 +186,8 @@ export function createHttpRpcTransport({
         identity: {
           transport: 'http',
           connectionId: createConnectionId(),
-          origin
+          origin,
+          ...(req.headers.origin ? { dappOrigin: req.headers.origin } : {})
         },
         session: { monitor: sessionMonitor, refresh: 'before-validation' },
         acceptsProviderResponse: () => !res.writableEnded,
