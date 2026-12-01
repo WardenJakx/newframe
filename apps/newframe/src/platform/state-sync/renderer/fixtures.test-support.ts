@@ -3,6 +3,7 @@ import type { SideTrayProjection, MainTrayProjection } from '../contract/project
 const baseProjectionState = {
   accounts: {},
   accountOrder: [],
+  addressNames: {},
   activity: {},
   balances: {},
   currentAccount: '',
@@ -34,7 +35,7 @@ const baseWalletState: MainTrayProjection = {
     endpointCustom: ''
   },
   launch: false,
-  ledger: { derivation: 'live', liveAccountLimit: 5 },
+  ledger: { derivation: 'live' },
   menubarGasPrice: false,
   mute: {
     explorerWarning: false,

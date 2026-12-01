@@ -108,12 +108,22 @@ describe('Accounts profile controls', () => {
     expect(profile.textContent).toContain('Personal')
   })
 
+  it('moves a watch-only account to the address book keeping its name', async () => {
+    const { user } = render(
+      <Accounts camera={createQrCameraFake().camera} capability={capability} onClose={mock()} />
+    )
+    await user.click(screen.getByRole('button', { name: 'Primary account actions' }))
+    await user.click(screen.getByRole('button', { name: 'Move to address book' }))
+
+    expect(capability.removeAccount.mock.calls).toEqual([[{ address: account.id, keepName: true }]])
+  })
+
   it('keeps move failures visible and closes only after operation and account projections succeed', async () => {
     const { user } = render(
       <Accounts camera={createQrCameraFake().camera} capability={capability} onClose={mock()} />
     )
     await user.click(screen.getByRole('button', { name: 'Primary account actions' }))
-    await user.click(screen.getByRole('button', { name: 'Move Primary to profile' }))
+    await user.click(screen.getByRole('combobox', { name: 'Move Primary to profile' }))
     await user.click(screen.getByRole('option', { name: /Work/ }))
 
     expect(capability.updateAccount).toHaveBeenCalledWith({
@@ -171,7 +181,7 @@ describe('Accounts profile controls', () => {
         <Accounts camera={createQrCameraFake().camera} capability={capability} onClose={mock()} />
       )
       await user.click(screen.getByRole('button', { name: 'Primary account actions' }))
-      await user.click(screen.getByRole('button', { name: 'Move Primary to profile' }))
+      await user.click(screen.getByRole('combobox', { name: 'Move Primary to profile' }))
       await user.click(screen.getByRole('option', { name: /Work/ }))
       await user.click(screen.getByRole('option', { name: /Work/ }))
       const moveInputs = capability.updateAccount.mock.calls.map(([input]) => input)

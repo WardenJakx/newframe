@@ -38,6 +38,10 @@ _Avoid_: Wallet (as a catch-all), address
 The one account the desktop app shows in its trays and acts as for every request source except the extension, which has its own extension account.
 _Avoid_: Current account, active account
 
+**Address book**:
+The names the human gives to addresses in a profile, shown in place of those addresses. An address in the address book is not an account.
+_Avoid_: Contacts, labels
+
 **Signer**:
 A source of signatures that can sign for one or more accounts, such as a hot wallet or hardware wallet.
 _Avoid_: Key, signing account

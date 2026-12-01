@@ -223,8 +223,7 @@ describe('confirm', () => {
       expect(details.textContent).not.toContain('0x1234')
       expect(screen.queryByRole('button', { name: /calldata digest/i })).toBeNull()
       if (accountType === 'Safe') {
-        expect(screen.queryByLabelText('Reviewed executor transaction')).toBeNull()
-        expect(screen.getByRole('button', { name: 'Execution details' })).toBeTruthy()
+        expect(screen.getByText('Execution details')).toBeTruthy()
       }
     }
   )
@@ -325,7 +324,7 @@ describe('confirm', () => {
     expect(await screen.findByText('Ready · awaiting execution')).toBeTruthy()
     expect(screen.getByText('Gas-paying executor')).toBeTruthy()
     expect(capabilities.review.approve).toHaveBeenCalledTimes(1)
-    await user.click(screen.getByRole('button', { name: 'Show gas fee settings' }))
+    await user.click(screen.getByRole('button', { name: /^gas fee/i }))
     await user.click(screen.getByRole('button', { name: 'Custom' }))
     fireEvent.change(screen.getByLabelText('Gas Limit (UNITS)'), { target: { value: '22000' } })
     fireEvent.change(screen.getByLabelText('Base Fee (GWEI)'), { target: { value: '3' } })
@@ -414,13 +413,13 @@ describe('confirm', () => {
 
     expect(screen.queryByLabelText('Transaction progress')).toBeNull()
     expect(screen.getByRole('status').textContent).toBe('confirming')
-    expect(screen.getByRole('button', { name: /show gas fee settings/i })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /^gas fee/i })).toBeTruthy()
     expect(screen.getByLabelText('Network fee').textContent).toMatch(/gas fee/i)
     fireEvent.click(screen.getByRole('button', { name: 'Copy transaction hash' }))
     expect(capabilities.external.writeText).toHaveBeenCalledWith(req.tx.hash)
   })
 
-  it('promotes request identity and resolves ERC-20 transfers to their recipient', () => {
+  it('names the ERC-20 recipient from the profile over the request ENS, in details and effects', () => {
     const tokenAddress = '0x00000000000000000000000000000000000000aa'
     const recipientAddress = '0x0000000000000000000000000000000000001337'
     const senderAddress = '0x0000000000000000000000000000000000000042'
@@ -441,6 +440,9 @@ describe('confirm', () => {
           lastSignerType: 'ledger',
           requests: {}
         }
+      },
+      addressNames: {
+        [recipientAddress]: { name: 'Recipient Ledger', source: 'account', accountType: 'ledger' }
       },
       chains: { ethereum: { 137: { name: 'Polygon', isTestnet: false } } },
       chainsMeta: { ethereum: { 137: { nativeCurrency: { symbol: 'MATIC' } } } },
@@ -494,11 +496,11 @@ describe('confirm', () => {
     expect(within(screen.getByLabelText('Transaction effects')).getByText('25')).toBeTruthy()
 
     const details = screen.getByLabelText('Transaction details')
-    expect(details.textContent).toMatch(/recipient\.eth/i)
+    expect(details.textContent).toMatch(/To.*Recipient Ledger.*0x000000\.\.\.001337/)
     expect(details.textContent).toMatch(/Token contract.*USD Coin/i)
     expect(details.textContent).not.toMatch(/origin|chain|signer|from|decode source/i)
 
-    const recipientCopy = screen.getByRole('button', { name: 'Copy address for recipient.eth' })
+    const recipientCopy = screen.getByRole('button', { name: 'Copy address for Recipient Ledger' })
     const addressImages = within(details).getAllByRole('presentation', { hidden: true })
     expect(addressImages).toHaveLength(2)
     for (const image of addressImages) {
@@ -506,11 +508,13 @@ describe('confirm', () => {
     }
     expect(details.innerHTML).toContain('viewBox="0 0 400 400"')
     expect(details.innerHTML.match(/<svg /g)).toHaveLength(3) // Ledger badge and two copy controls.
-    expect(screen.getAllByText('recipient.eth').length).toBeGreaterThan(0)
-    expect(screen.getByText(recipientAddress)).toBeTruthy()
+    expect(screen.queryByText('recipient.eth')).toBeNull()
+    expect(screen.getByLabelText('Outgoing asset effect').textContent).toContain(
+      `To Recipient Ledger${recipientAddress}`
+    )
     fireEvent.click(recipientCopy)
     expect(capabilities.external.writeText).toHaveBeenCalledWith(recipientAddress)
-    expect(screen.getByRole('button', { name: 'Address copied for recipient.eth' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Address copied for Recipient Ledger' })).toBeTruthy()
 
     expect(summary.textContent).not.toContain('testname')
     expect(screen.queryByText(/hot signer/i)).toBeNull()
@@ -691,7 +695,7 @@ describe('confirm', () => {
 
     renderRequest(req)
 
-    fireEvent.click(screen.getByRole('button', { name: /show gas fee settings/i }))
+    fireEvent.click(screen.getByRole('button', { name: /^gas fee/i }))
     const feeRate = screen.getByLabelText('Fee rate')
     expect(feeRate.textContent).toMatch(/very fast/i)
     expect(feeRate.textContent).toMatch(/fast/i)
@@ -705,7 +709,7 @@ describe('confirm', () => {
       level: 'fast'
     })
 
-    fireEvent.click(screen.getByRole('button', { name: /show gas fee settings/i }))
+    fireEvent.click(screen.getByRole('button', { name: /^gas fee/i }))
     fireEvent.click(screen.getByRole('button', { name: 'Custom' }))
     expect(screen.getByLabelText('Gas Price (GWEI)')).toBeTruthy()
   })
@@ -823,7 +827,7 @@ it('keeps a single named argument visible and separates calldata verification fr
   renderRequest(req)
   const details = screen.getByLabelText('Transaction details')
   expect(details.textContent).toMatch(
-    /Call setValue.*On contract.*Storage.*newValue \(uint256\).*42.*Attached value.*1.0 MATIC/
+    /Call setValue.*Storage.*newValue \(uint256\).*42.*Attached value.*1.0 MATIC/
   )
   expect(
     screen.getByLabelText('Transaction effects').compareDocumentPosition(details) &
@@ -836,11 +840,40 @@ it('keeps a single named argument visible and separates calldata verification fr
   fireEvent.click(screen.getByRole('button', { name: /Show full calldata/ }))
   fireEvent.click(screen.getByRole('button', { name: 'Copy full calldata' }))
   expect(capabilities.external.writeText).toHaveBeenCalledWith(calldata)
-  fireEvent.click(screen.getByRole('button', { name: 'Raw transaction' }))
+  fireEvent.click(screen.getByText('Raw transaction'))
   fireEvent.click(screen.getByRole('button', { name: 'Copy raw transaction' }))
   expect(capabilities.external.writeText).toHaveBeenCalledWith(
     JSON.stringify(completeRequest(req).data, null, 2)
   )
+})
+
+it('names each address of a decoded address[] argument through the profile', () => {
+  const friend = '0x0000000000000000000000000000000000000031'
+  const stranger = '0x0000000000000000000000000000000000000032'
+  fixture.state.reset({
+    ...fixture.state.getState(),
+    addressNames: { [friend]: { name: 'Friend', source: 'address-book' } }
+  })
+  renderRequest({
+    requestId: 'address-array',
+    type: 'transaction',
+    origin: 'test-origin',
+    data: { chainId: '0x89', to: '0x0000000000000000000000000000000000000010', data: '0x12345678' },
+    decodedData: {
+      method: 'airdrop',
+      signature: 'airdrop(address[])',
+      args: [{ name: 'recipients', type: 'address[]', value: `${friend},${stranger}` }]
+    },
+    classification: TxClassification.CONTRACT_CALL
+  })
+
+  const identities = within(screen.getByLabelText('Transaction details')).getAllByText(
+    (_content, element) => element?.hasAttribute('data-address-identity') ?? false
+  )
+  expect(identities.slice(1).map((identity) => identity.textContent)).toEqual([
+    `Friend0x000000...000031${friend}`,
+    `0x000000...000032${stranger}`
+  ])
 })
 
 it('shows the approval spender separately from the token contract without inventing decimals', () => {
@@ -897,7 +930,7 @@ it.each([
     classification: TxClassification.CONTRACT_CALL
   })
   expect(screen.getByLabelText('Transaction details').textContent).toMatch(
-    new RegExp(`Call ${decodedData.method}.*On contract.*uint256.*42`)
+    new RegExp(`Call ${decodedData.method}.*uint256.*42`)
   )
   expect(screen.queryByText('Spender')).toBeNull()
   expect(screen.queryByText('Token contract')).toBeNull()

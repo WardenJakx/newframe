@@ -15,7 +15,7 @@ import {
   FLASH_MIN_TWAP_DURATION_SECONDS
 } from '../../features/transactions/trade/domain/policy.ts'
 import { AirGapRequestReferenceSchema } from '../../platform/signing/domain/airgap.ts'
-import { PortfolioProviderIdSchema } from './state/main.ts'
+import { AddressBookNameSchema, PortfolioProviderIdSchema } from './state/main.ts'
 
 const AddressSchema = z.string().regex(/^0x[0-9a-fA-F]{40}$/)
 const ChainIdSchema = z.number().int().positive()
@@ -377,8 +377,31 @@ export type SignerSessionStartCommand = z.infer<typeof SignerSessionStartCommand
 const AccountRemoveCommandSchema = z.strictObject({
   type: z.literal('account.remove'),
   address: AddressSchema,
-  removeSeedSigner: z.boolean().optional()
+  removeSeedSigner: z.boolean().optional(),
+  keepName: z.boolean().optional()
 })
+
+const AddressBookEntrySchema = z.strictObject({
+  address: AddressSchema,
+  name: AddressBookNameSchema
+})
+
+const AddressBookSaveCommandSchema = AddressBookEntrySchema.extend({
+  type: z.literal('address-book.save')
+})
+export type AddressBookSaveCommand = z.infer<typeof AddressBookSaveCommandSchema>
+
+const AddressBookRemoveCommandSchema = z.strictObject({
+  type: z.literal('address-book.remove'),
+  address: AddressSchema
+})
+export type AddressBookRemoveCommand = z.infer<typeof AddressBookRemoveCommandSchema>
+
+const AddressBookImportCommandSchema = z.strictObject({
+  type: z.literal('address-book.import'),
+  entries: z.array(AddressBookEntrySchema).min(1).max(10_000)
+})
+export type AddressBookImportCommand = z.infer<typeof AddressBookImportCommandSchema>
 
 const SignerRefreshCommandSchema = z.strictObject({
   type: z.literal('signer.refresh'),
@@ -412,6 +435,47 @@ const TokenLookupResultSchema = z.discriminatedUnion('ok', [
 ])
 
 const BoundedPasswordSchema = z.string().max(1_024)
+const RabbyPayloadSchema = z.string().min(1).max(2_000_000)
+const RabbyPreviewQuerySchema = z.strictObject({
+  type: z.literal('rabby.preview'),
+  data: RabbyPayloadSchema,
+  password: BoundedPasswordSchema.min(1)
+})
+export type RabbyPreviewQuery = z.infer<typeof RabbyPreviewQuerySchema>
+const RabbyImportCommandSchema = z.strictObject({
+  type: z.literal('rabby.import'),
+  operationId: OperationIdSchema,
+  data: RabbyPayloadSchema,
+  password: BoundedPasswordSchema.min(1),
+  newframePassword: BoundedPasswordSchema.optional()
+})
+export type RabbyImportCommand = z.infer<typeof RabbyImportCommandSchema>
+const RabbyPreviewResultSchema = z.discriminatedUnion('ok', [
+  z.strictObject({
+    ok: z.literal(true),
+    accounts: z
+      .array(
+        z.strictObject({
+          address: AddressSchema,
+          name: z.string().max(128),
+          kind: z.enum(['mnemonic', 'private-key', 'watch', 'safe', 'hardware']),
+          chainIds: z.array(ChainIdSchema).max(100).optional(),
+          duplicate: z.boolean(),
+          warning: z.string().max(256).optional()
+        })
+      )
+      .max(1000),
+    importCount: z.number().int().nonnegative().max(1000),
+    skipCount: z.number().int().nonnegative().max(1000),
+    unsupportedMetadata: z.array(z.string().max(128)).max(10)
+  }),
+  z.strictObject({
+    ok: z.literal(false),
+    error: z.enum(['invalid_query', 'unauthorized', 'import_failed']),
+    message: ErrorMessageSchema
+  })
+])
+export type RabbyPreviewResult = z.infer<typeof RabbyPreviewResultSchema>
 const BoundedNameSchema = z.string().trim().max(128)
 const HttpUrlSchema = z.url({ protocol: /^https?:$/ }).max(4_096)
 const KeystoreSchema = z
@@ -869,7 +933,7 @@ const SettingsUpdateCommandSchema = z.discriminatedUnion('setting', [
   }),
   z.strictObject({
     type: z.literal('settings.update'),
-    setting: z.enum(['ledger-live-account-limit', 'lattice-account-limit']),
+    setting: z.literal('lattice-account-limit'),
     value: z.union([z.literal(5), z.literal(10), z.literal(20), z.literal(40)])
   }),
   z.strictObject({
@@ -1167,6 +1231,9 @@ export const commandContracts = defineOperationContracts({
   'account.select': acknowledged(AccountSelectCommandSchema),
   'account.remove': acknowledged(AccountRemoveCommandSchema),
   'account.refresh': acknowledged(AccountRefreshCommandSchema),
+  'address-book.save': acknowledged(AddressBookSaveCommandSchema),
+  'address-book.remove': acknowledged(AddressBookRemoveCommandSchema),
+  'address-book.import': acknowledged(AddressBookImportCommandSchema),
   'app.quit': acknowledged(AppQuitCommandSchema),
   'app.restart': acknowledged(AppRestartCommandSchema),
   'clipboard.write': acknowledged(ClipboardWriteCommandSchema),
@@ -1195,6 +1262,7 @@ export const commandContracts = defineOperationContracts({
   'profile.delete': acknowledged(ProfileDeleteCommandSchema),
   'profile.update': acknowledged(ProfileUpdateCommandSchema),
   'profile.select': acknowledged(ProfileSelectCommandSchema),
+  'rabby.import': acknowledged(RabbyImportCommandSchema),
   'request.approve': acknowledged(RequestApproveCommandSchema),
   'request.warning-confirm': acknowledged(RequestWarningConfirmCommandSchema),
   'request.access-resolve': acknowledged(AccessRequestResolveCommandSchema),
@@ -1243,6 +1311,7 @@ export const queryContracts = defineOperationContracts({
     result: ProfileMovableAccountsResultSchema
   },
   'security.status': { input: SecurityStatusQuerySchema, result: SecurityStatusResultSchema },
+  'rabby.preview': { input: RabbyPreviewQuerySchema, result: RabbyPreviewResultSchema },
   'seed.generate': { input: SeedGenerateQuerySchema, result: SeedGenerateResultSchema },
   'safe.discover': {
     input: SafeDiscoverQuerySchema,

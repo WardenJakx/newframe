@@ -229,6 +229,23 @@ describe('#deriveAddress', () => {
     expect(ledger.addresses).toEqual(addresses)
     expect(ethInstance.getAddress).toHaveBeenCalledTimes(2)
   })
+
+  it('keeps deriving live addresses only until saved accounts are found', async () => {
+    const live = [...addresses, `0x${'3'.repeat(40)}`]
+    ethInstance.getAddress.mockClear()
+    ethInstance.getAddress.mockImplementation(async (path: string) => ({
+      address: live[parseInt(path.split('/')[2])]
+    }))
+    ledger.accountLimit = 1
+    ledger.liveSearch = new Set([live[2]])
+    ledger.derivation = Derivation.live
+
+    ledger.deriveAddresses()
+    await runQueuedRequests(4)
+
+    expect(ledger.addresses).toEqual(live)
+    expect(ethInstance.getAddress).toHaveBeenCalledTimes(3)
+  })
 })
 
 describe('#verifyAddress', () => {
@@ -309,6 +326,24 @@ for (const signingMethod of ['signMessage', 'signTransaction'] as const) {
       )
       expect(result).rejects.toThrow('Sign request rejected by user')
       expect({ status: ledger.status, updates, closes }).toEqual({ status: Status.OK, updates: 0, closes: 0 })
+    })
+
+    it('stays disconnected when an in-flight request fails after disconnect', async () => {
+      const signing = Promise.withResolvers<string>()
+      ethInstance[signingMethod].mockReturnValue(signing.promise)
+
+      const result = queuedResult<string>((done) =>
+        signingMethod === 'signMessage'
+          ? ledger.signMessage(3, 'hello, Frame!', done)
+          : ledger.signTransaction(3, signingTransaction, done)
+      )
+      await ledger.disconnect()
+      expect(ledger.status).toBe(Status.DISCONNECTED)
+
+      signing.reject({ statusCode: 27013 })
+      expect(result).rejects.toThrow('Sign request rejected by user')
+      await result.catch(() => undefined)
+      expect(ledger.status).toBe(Status.DISCONNECTED)
     })
 
     for (const [testCase, setup] of [

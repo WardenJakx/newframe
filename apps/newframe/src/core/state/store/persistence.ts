@@ -282,6 +282,8 @@ export function migratePersistedState(
     fromVersion !== 6 &&
     fromVersion !== 7 &&
     fromVersion !== 8 &&
+    fromVersion !== 9 &&
+    fromVersion !== 10 &&
     fromVersion !== PERSISTENCE_VERSION
   ) {
     log.error('Cannot migrate unsupported canonical state version', fromVersion)
@@ -308,12 +310,16 @@ export function migratePersistedState(
           assetRates: {}
         }
   const { rates: _legacyRates, ...mainWithoutLegacyRates } = legacyMain
+  // Before v11, Ledger Live derivation was capped by a `liveAccountLimit` setting.
+  const { liveAccountLimit: _liveAccountLimit, ...ledger } = unknownRecord(mainWithoutLegacyRates.ledger)
   const candidate = {
     ...raw,
     main: normalizeProfileState({
       ...mainWithoutLegacyRates,
       ...(fromVersion === 2 ? { tokens: { byId: {}, accountTokenIds: {} } } : {}),
       ...(fromVersion < 7 ? { orders: {} } : {}),
+      ...(fromVersion < 10 ? { addressBook: {} } : {}),
+      ...(mainWithoutLegacyRates.ledger === undefined ? {} : { ledger }),
       chainsMeta: persistedChainMetadata(unknownRecord(mainWithoutLegacyRates.chainsMeta))
     })
   }
@@ -405,6 +411,7 @@ export function mergePersistedState(persistedValue: unknown, current: CanonicalS
   const persisted = migratePersistedState(persistedValue)
   const saved = unknownRecord(persisted.main)
   const currentMain = unknownRecord(current.main)
+  const shortcuts = mergeRecord(currentMain.shortcuts, saved.shortcuts)
   const main: UnknownRecord = {
     ...currentMain,
     ...saved,
@@ -412,6 +419,7 @@ export function mergePersistedState(persistedValue: unknown, current: CanonicalS
     accounts: mergeRecord(currentMain.accounts, saved.accounts),
     appLock: currentMain.appLock,
     accountsMeta: mergeRecord(currentMain.accountsMeta, saved.accountsMeta),
+    addressBook: mergeRecord(currentMain.addressBook, saved.addressBook),
     latticeSettings: mergeRecord(currentMain.latticeSettings, saved.latticeSettings),
     ledger: mergeRecord(currentMain.ledger, saved.ledger),
     mute: mergeRecord(currentMain.mute, saved.mute),
@@ -423,7 +431,8 @@ export function mergePersistedState(persistedValue: unknown, current: CanonicalS
     frames: currentMain.frames,
     runtime: currentMain.runtime,
     signers: currentMain.signers,
-    shortcuts: mergeRecord(currentMain.shortcuts, saved.shortcuts),
+    // An unfinished shortcut edit must not keep the shortcut unregistered after a restart.
+    shortcuts: { ...shortcuts, summon: { ...unknownRecord(shortcuts.summon), configuring: false } },
     tokens: {
       byId: mergeRecord(unknownRecord(currentMain.tokens).byId, unknownRecord(saved.tokens).byId),
       accountTokenIds: mergeRecord(

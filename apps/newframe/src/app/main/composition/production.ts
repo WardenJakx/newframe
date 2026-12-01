@@ -52,6 +52,10 @@ import {
   type AccountOnboardingPorts,
   type AccountOnboardingService
 } from '../../../features/accounts/main/accountOnboarding/service.ts'
+import {
+  createAddressBookService,
+  type AddressBookService
+} from '../../../features/accounts/main/addressBook/service.ts'
 import { createProductionAirGapService } from '../../../features/accounts/main/airgap/production.ts'
 import type { AirGapService } from '../../../features/accounts/main/airgap/service.ts'
 import { Accounts } from '../../../features/accounts/main/index.ts'
@@ -67,6 +71,10 @@ import {
   createDeferredAccountChainRpcPort,
   type AccountChainRpcPort
 } from '../../../features/accounts/main/providerPort.ts'
+import {
+  createRabbyImportService,
+  type RabbyImportService
+} from '../../../features/accounts/main/rabby/service.ts'
 import type { AccountsRuntime } from '../../../features/accounts/main/runtime.ts'
 import { createAccountService, type AccountService } from '../../../features/accounts/main/service.ts'
 import { createProductionOriginsService } from '../../../features/connections/main/origins.ts'
@@ -108,6 +116,8 @@ import {
 } from '../../../features/transactions/main/simulation.ts'
 import { createDeferredTransactionSimulationPort } from '../../../features/transactions/main/simulationPort.ts'
 import { createOperationService } from '../../../platform/operations/service.ts'
+import type { HotSignerImport } from '../../../platform/signing/domain/hotImport.ts'
+import type Signer from '../../../platform/signing/signers/Signer/index.ts'
 import { createMainProcessSource } from '../gateway/requestSource.ts'
 import { RpcIpcHandlers } from '../ipc-handlers/rpc.ts'
 import type { OperationServices } from '../ipc-handlers/tray.ts'
@@ -135,6 +145,7 @@ export interface ProductionMainAppDependencies {
   trayAuthorization: TrayAuthorizationRegistry
   sideTrayTransactions: SideTrayTransactionService
   profileService: ProfileService
+  addressBookService: AddressBookService
   platformService: PlatformService
   settingsService: ReturnType<typeof createSettingsService>
   accountService: AccountService
@@ -147,6 +158,7 @@ export interface ProductionMainAppDependencies {
   securityService: SecurityService
   accountOnboardingService: AccountOnboardingService
   airgapService: AirGapService
+  rabbyService: RabbyImportService
   sendService: SendService
   tradeService: TradeService
 }
@@ -164,6 +176,13 @@ export interface ProductionCapabilityAdapters {
   portfolio: PortfolioServiceAdapters
   security: Omit<SecurityServicePorts, 'operations' | 'store'> & { dispose?(): void }
   accountOnboarding: Pick<AccountOnboardingPorts, 'hardware' | 'keystore' | 'secrets' | 'signers'> & {
+    rabby?: {
+      importSigners<T>(
+        inputs: HotSignerImport[],
+        password: string | undefined,
+        commit: (signers: Signer[]) => T
+      ): T
+    }
     protectedOperations: { exportSecret(address: string): Promise<{ type: string; value: string }> }
     dispose(): void
   }
@@ -296,6 +315,7 @@ export function createProductionCapabilities(
     provider,
     store
   })
+  const addressBookService = createAddressBookService({ store })
   const securityService = createSecurityService({
     ...adapters.security,
     operations: operationService,
@@ -345,6 +365,19 @@ export function createProductionCapabilities(
     })
   })
   const safeMessageService = createSafeMessageService({ store, accounts, client: safeClient })
+  const rabbyService = createRabbyImportService({
+    store,
+    operations: operationService,
+    configuration: (chainId, address) => safeClient.configuration(chainId, address),
+    importSigners(inputs, password, commit) {
+      if (!adapters.accountOnboarding.rabby) {
+        throw new Error('Wallet import is unavailable')
+      }
+      return adapters.accountOnboarding.rabby.importSigners(inputs, password, commit)
+    },
+    flush: () => adapters.accounts.persistence.flush(),
+    accountsChanged: (addresses) => provider.accountsChanged(addresses)
+  })
   const disconnectSafeMessages = safeMessages.connect(safeMessageService)
   const safeService = createSafeService({
     accounts,
@@ -458,6 +491,7 @@ export function createProductionCapabilities(
     accountCapabilities,
     infrastructureCallbacks: {
       dispose() {
+        rabbyService.dispose()
         airgapService.dispose()
         disconnectSafeMessages()
         safeMessageService.dispose()
@@ -476,6 +510,7 @@ export function createProductionCapabilities(
     operationService,
     platformService,
     profileService,
+    addressBookService,
     trayAuthorization,
     sideTrayTransactions,
     sendService,
@@ -490,7 +525,8 @@ export function createProductionCapabilities(
     portfolioService,
     securityService,
     accountOnboardingService,
-    airgapService
+    airgapService,
+    rabbyService
   }
 }
 
@@ -503,6 +539,7 @@ function createProductionOperationServices(
   trayAuthorization: TrayAuthorizationRegistry,
   sideTrayTransactions: SideTrayTransactionService,
   profileService: ProfileService,
+  addressBookService: AddressBookService,
   platformService: PlatformService,
   settingsService: ReturnType<typeof createSettingsService>,
   accountService: AccountService,
@@ -516,12 +553,15 @@ function createProductionOperationServices(
   accountOnboardingService: AccountOnboardingService,
   sendService: SendService,
   tradeService: TradeService,
-  airgapService: AirGapService
+  airgapService: AirGapService,
+  rabbyService: RabbyImportService
 ): OperationServices {
   return {
     accounts,
     airgap: airgapService,
+    rabby: rabbyService,
     accountMutations: accountService,
+    addressBook: addressBookService,
     aiSession: aiSessionService,
     chains: chainService,
     portfolio: portfolioService,
@@ -560,6 +600,7 @@ export function createProductionMainApp({
   trayAuthorization,
   sideTrayTransactions,
   profileService,
+  addressBookService,
   platformService,
   settingsService,
   accountService,
@@ -573,7 +614,8 @@ export function createProductionMainApp({
   accountOnboardingService,
   sendService,
   tradeService,
-  airgapService
+  airgapService,
+  rabbyService
 }: ProductionMainAppDependencies): MainApp {
   const operationDispatcher = createOperationDispatcher(
     createProductionOperationServices(
@@ -585,6 +627,7 @@ export function createProductionMainApp({
       trayAuthorization,
       sideTrayTransactions,
       profileService,
+      addressBookService,
       platformService,
       settingsService,
       accountService,
@@ -598,7 +641,8 @@ export function createProductionMainApp({
       accountOnboardingService,
       sendService,
       tradeService,
-      airgapService
+      airgapService,
+      rabbyService
     )
   )
   const stateStream = createStateStream({
@@ -682,23 +726,33 @@ export function createProductionMainApp({
       }
     },
     dispose() {
-      app.dispose()
-      trayAuthorization.dispose()
-      tradeService.dispose()
-      sendService.dispose()
-      imageService.dispose()
-      aiSessionService.dispose()
-      requestService.dispose()
-      infrastructureCallbacks.dispose()
-      flashService.dispose()
-      accounts.dispose()
-      proxy.dispose()
-      nameResolution.dispose()
-      provider.dispose()
-      disconnectCapabilities.reverse().forEach((disconnect) => disconnect())
+      const disconnects = disconnectCapabilities.reverse()
       disconnectCapabilities = []
-      chains.dispose()
-      persistence.dispose()
+      // One failing disposer must not skip the rest, especially the final persistence flush.
+      for (const dispose of [
+        () => app.dispose(),
+        () => trayAuthorization.dispose(),
+        () => tradeService.dispose(),
+        () => sendService.dispose(),
+        () => imageService.dispose(),
+        () => aiSessionService.dispose(),
+        () => requestService.dispose(),
+        () => infrastructureCallbacks.dispose(),
+        () => flashService.dispose(),
+        () => accounts.dispose(),
+        () => proxy.dispose(),
+        () => nameResolution.dispose(),
+        () => provider.dispose(),
+        ...disconnects,
+        () => chains.dispose(),
+        () => persistence.dispose()
+      ]) {
+        try {
+          dispose()
+        } catch (error) {
+          log.error('Could not dispose a main process service', error)
+        }
+      }
     }
   }
 }

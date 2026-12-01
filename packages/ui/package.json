@@ -32,6 +32,11 @@
       "import": "./dist/primitives/IconButton.js",
       "default": "./dist/primitives/IconButton.js"
     },
+    "./form": {
+      "types": "./dist/primitives/Form.d.ts",
+      "import": "./dist/primitives/Form.js",
+      "default": "./dist/primitives/Form.js"
+    },
     "./grid": {
       "types": "./dist/primitives/Grid.d.ts",
       "import": "./dist/primitives/Grid.js",
@@ -76,6 +81,11 @@
       "types": "./dist/primitives/Range.d.ts",
       "import": "./dist/primitives/Range.js",
       "default": "./dist/primitives/Range.js"
+    },
+    "./row-action": {
+      "types": "./dist/primitives/RowAction.d.ts",
+      "import": "./dist/primitives/RowAction.js",
+      "default": "./dist/primitives/RowAction.js"
     },
     "./root": {
       "types": "./dist/root/UIRoot.d.ts",
@@ -175,8 +185,7 @@
     "styles:watch": "panda --watch",
     "build": "bun run clean && bun run styles:generate && tsc --project tsconfig.build.json && bun run assets:copy",
     "artifacts:check": "bun ./scripts/check-artifacts.ts",
-    "check": "bun run artifacts:check",
-    "typecheck": "bun run build && tsc --project tsconfig.json --noEmit",
+    "typecheck": "bun run build && bun check",
     "test": "bun test --preload ./test/setup.ts",
     "watch:types": "tsc --project tsconfig.build.json --watch --preserveWatchOutput",
     "watch:assets": "bun ./scripts/watch-assets.ts",
@@ -184,17 +193,17 @@
   },
   "dependencies": {},
   "peerDependencies": {
-    "react": "^19.2.7",
-    "react-dom": "^19.2.7"
+    "react": "catalog:",
+    "react-dom": "catalog:"
   },
   "devDependencies": {
-    "@happy-dom/global-registrator": "^20.10.5",
-    "@pandacss/dev": "^1.11.4",
-    "@testing-library/react": "^16.3.2",
-    "@testing-library/user-event": "^14.6.1",
-    "@types/bun": "1.4.0",
-    "@types/react": "^19",
-    "@types/react-dom": "^19",
-    "typescript": "7.0.2"
+    "@happy-dom/global-registrator": "catalog:",
+    "@pandacss/dev": "catalog:",
+    "@testing-library/react": "catalog:",
+    "@testing-library/user-event": "catalog:",
+    "@types/bun": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "typescript": "catalog:"
   }
 }

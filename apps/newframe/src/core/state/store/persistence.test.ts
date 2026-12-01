@@ -530,7 +530,7 @@ describe('canonical persisted state contract', () => {
 
     const migrated = migratePersistedState(stored, version)
 
-    expect(PERSISTENCE_VERSION).toBe(9)
+    expect(PERSISTENCE_VERSION).toBe(11)
     expect(Object.keys(migrated.main)).not.toContainAnyValues(['networks', 'networksMeta', 'permissions'])
     expect<unknown>(migrated.main.chains).toEqual(chains)
     expect<unknown>(migrated.main.chainsMeta).toEqual(chainsMeta)
@@ -545,6 +545,26 @@ describe('canonical persisted state contract', () => {
       requestId: 'request-1'
     })
     expect(migratePersistedState(migrated)).toEqual(migrated)
+  })
+
+  it('drops the v10 Ledger Live account limit', () => {
+    const v10 = mutablePersisted(selectPersistedState(canonicalState()))
+    v10.main.ledger = { derivation: 'standard', liveAccountLimit: 20 }
+
+    expect(migratePersistedState(v10, 10).main.ledger).toEqual({ derivation: 'standard' })
+  })
+
+  it('gives v9 state an empty address book and keeps a saved one through hydration', () => {
+    const alice = `0x${'a'.repeat(40)}`
+    const v9 = mutablePersisted(selectPersistedState(canonicalState()))
+    delete v9.main.addressBook
+    const durable = canonicalState()
+    durable.main.addressBook = { [DEFAULT_PROFILE_ID]: { [alice]: 'Alice' } }
+
+    expect(migratePersistedState(v9, 9).main.addressBook).toEqual({})
+    expect(mergePersistedState(selectPersistedState(durable), canonicalState()).main.addressBook).toEqual({
+      [DEFAULT_PROFILE_ID]: { [alice]: 'Alice' }
+    })
   })
 
   it('migrates every supported profile-less state into the stable default profile', () => {
@@ -723,6 +743,16 @@ it('restores an added chain with its embedded Chainlist icon', () => {
   expect(restored.main.chainsMeta.ethereum[46630]).toMatchObject({ icon, image })
 })
 
+it('never restores an unfinished summon shortcut edit', () => {
+  const store = createTestStore()
+  store.getState().setShortcut('summon', { shortcutKey: 'KeyK', configuring: true })
+  const saved: unknown = JSON.parse(JSON.stringify(selectPersistedState(store.getState())))
+
+  const restored = mergePersistedState(saved, createTestStore().getState())
+
+  expect(restored.main.shortcuts.summon).toMatchObject({ shortcutKey: 'KeyK', configuring: false })
+})
+
 describe('canonical persistence failure boundaries', () => {
   it('quarantines corrupt state at a clock-owned key and fails real-store hydration closed', async () => {
     const corrupt = envelope({ main: { lattice: 'not-an-object' } })
@@ -737,6 +767,15 @@ describe('canonical persistence failure boundaries', () => {
     })
     runtime.adapter.flush()
     expect(runtime.storage.values.has(storageKey)).toBe(false)
+  })
+
+  it('quarantines older-version state that cannot be migrated', async () => {
+    const corrupt = envelope({ main: { lattice: 'not-an-object' } }, PERSISTENCE_VERSION - 1)
+    const runtime = createTestRuntime([[storageKey, corrupt]])
+
+    expect(runtime.service.start()).rejects.toThrow('could not be migrated')
+
+    expect([...runtime.storage.values.entries()]).toEqual([[`${storageKey}.invalid.1234`, corrupt]])
   })
 
   it('preserves newer-version state and blocks downgrade writes', async () => {

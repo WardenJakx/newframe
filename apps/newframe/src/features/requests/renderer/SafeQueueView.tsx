@@ -5,7 +5,7 @@ import { Text } from '@newframe/ui/text'
 import { formatUnits } from 'ethers'
 import type { ReactNode } from 'react'
 
-import { shortAddress } from '../../../shared/renderer/ui/AddressIdentity.tsx'
+import { AddressText } from '../../../shared/renderer/ui/AddressText.tsx'
 import type { SafeDeployment } from '../../accounts/domain/safe.ts'
 import { RequestCard } from './ui/RequestCard.tsx'
 import { RequestList } from './ui/RequestList.tsx'
@@ -56,7 +56,9 @@ export function SafeQueueView({
           const currency = currencies[deployment.chainId]
           const method = proposal.localDecoded?.method
           let title = 'Transfer'
-          if (method !== undefined) {
+          if (proposal.batch) {
+            title = 'Batch'
+          } else if (method !== undefined) {
             title = method
           } else if (proposal.operation === 1) {
             title = 'Delegatecall'
@@ -64,8 +66,10 @@ export function SafeQueueView({
             title = 'Contract call'
           }
           let description = 'Transaction'
-          if (method) {
-            description = 'Contract interaction'
+          if (proposal.batch) {
+            description = `${proposal.batch.length} ${proposal.batch.length === 1 ? 'action' : 'actions'}`
+          } else if (method) {
+            description = proposal.localDecoded?.contractName ?? 'Contract interaction'
           } else if (proposal.data === '0x' && currency) {
             description = `${formatUnits(proposal.value, currency.decimals)} ${currency.symbol}`
           }
@@ -73,7 +77,7 @@ export function SafeQueueView({
             <RequestCard
               key={proposal.safeTxHash}
               title={title}
-              icon={<Icon name={proposal.data === '0x' ? 'arrowRight' : 'ethereum'} size='medium' />}
+              icon={<Icon name='safe' size='medium' />}
               status={mismatch ? 'Needs review' : 'Pending'}
               tone={mismatch ? 'danger' : 'accent'}
               state={mismatch ? 'failed' : 'pending'}
@@ -81,7 +85,13 @@ export function SafeQueueView({
               onOpen={() => onSelect(deployment.chainId, proposal.safeTxHash)}
             >
               <Text tone='secondary' variant='supporting'>
-                {description} · {shortAddress(proposal.to)}
+                {description}
+                {proposal.batch ? null : (
+                  <>
+                    {' · '}
+                    <AddressText address={proposal.to} />
+                  </>
+                )}
               </Text>
             </RequestCard>
           )

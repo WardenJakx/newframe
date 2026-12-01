@@ -6,6 +6,7 @@ import {
   createOneResultCallbackBoundary,
   type OneResultCallback
 } from '../../../../platform/callbacks/oneResult.ts'
+import type { HotSignerImport } from '../../../../platform/signing/domain/hotImport.ts'
 import type Signer from '../../../../platform/signing/signers/Signer/index.ts'
 import { randomLetters } from '../../../../shared/domain/text.ts'
 import type { AccountOnboardingPorts, OnboardingSigner } from './service.ts'
@@ -36,6 +37,11 @@ export interface ProductionAccountOnboardingExternal {
     newPhrase(callback: OneResultCallback<string>): void
     reload(id: string): void
     remove(id: string): void
+    importHotSigners?<T>(
+      inputs: HotSignerImport[],
+      password: string | undefined,
+      commit: (signers: Signer[]) => T
+    ): T
   }
   store: {
     getState(): {
@@ -54,9 +60,24 @@ export function createProductionAccountOnboardingAdapters(
 ): Pick<AccountOnboardingPorts, 'hardware' | 'keystore' | 'secrets' | 'signers'> & {
   dispose(): void
   protectedOperations: { exportSecret(address: string): Promise<{ type: string; value: string }> }
+  rabby: {
+    importSigners<T>(
+      inputs: HotSignerImport[],
+      password: string | undefined,
+      commit: (signers: Signer[]) => T
+    ): T
+  }
 } {
   const callbacks = createOneResultCallbackBoundary()
   return {
+    rabby: {
+      importSigners(inputs, password, commit) {
+        if (!external.signers.importHotSigners) {
+          throw new Error('Wallet import is unavailable')
+        }
+        return external.signers.importHotSigners(inputs, password, commit)
+      }
+    },
     dispose: () => callbacks.dispose(),
     hardware: {
       configureLattice(deviceId, deviceName) {

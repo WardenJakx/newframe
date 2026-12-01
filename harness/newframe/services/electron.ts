@@ -17,12 +17,19 @@ import { assertPortFree, sleep } from '../core/utils.ts'
 type ElectronLaunchSettings = {
   /** An X display for the app's windows instead of the developer's desktop (Linux only). */
   display?: string
+  cameraFile?: string
   remoteDebugging?: boolean
   visualHarnessProfile?: string
 }
 
 export function electronLaunchSettings(options: ElectronLaunchSettings = {}) {
   const args = [...electronSandboxArgs(), './compiled/src/main/bootstrap.js']
+  if (options.cameraFile) {
+    args.unshift(
+      '--use-fake-device-for-media-stream',
+      `--use-file-for-fake-video-capture=${options.cameraFile}`
+    )
+  }
   if (options.remoteDebugging) {
     args.unshift(`--remote-debugging-port=${ports.cdp}`)
   }
@@ -81,12 +88,20 @@ export class ElectronApplicationService implements HarnessService<ElectronApplic
   private readonly display: string | undefined
   private stopping = false
   private readonly timeoutMs: number
+  private readonly cameraFile?: string
 
-  constructor(launcher: Electron, profileDirectory: string, timeoutMs: number, display?: string) {
+  constructor(
+    launcher: Electron,
+    profileDirectory: string,
+    timeoutMs: number,
+    display?: string,
+    cameraFile?: string
+  ) {
     this.launcher = launcher
     this.profileDirectory = profileDirectory
     this.timeoutMs = timeoutMs
     this.display = display
+    this.cameraFile = cameraFile
   }
 
   async start() {
@@ -98,7 +113,8 @@ export class ElectronApplicationService implements HarnessService<ElectronApplic
 
     const settings = electronLaunchSettings({
       display: this.display,
-      visualHarnessProfile: this.profileDirectory
+      visualHarnessProfile: this.profileDirectory,
+      cameraFile: this.cameraFile
     })
     const app = await this.launcher.launch({
       ...settings,

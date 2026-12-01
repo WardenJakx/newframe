@@ -30,6 +30,7 @@ export type TrayOperationContext = AuthorizationContext & {
 }
 
 export interface OperationServices {
+  rabby?: import('../../../features/accounts/main/rabby/service.ts').RabbyImportService
   protectedOperations: Pick<
     import('../protected-operations/service.ts').ProtectedOperationsService,
     'exportPrivateKey'
@@ -40,6 +41,7 @@ export interface OperationServices {
     get(accountId: string): unknown
   }
   accountMutations: import('../../../features/accounts/main/service.ts').AccountService
+  addressBook: import('../../../features/accounts/main/addressBook/service.ts').AddressBookService
   safes: import('../../../core/services/safe-wallets/safe.ts').SafeService
   accountOnboarding: import('../../../features/accounts/main/accountOnboarding/service.ts').AccountOnboardingService
   aiSession: import('../../../core/entry/ai-session/index.ts').AiSessionService
@@ -219,6 +221,7 @@ function defineQuery<TKey extends keyof QueryMap>(
 export function createOperationRegistry(services: OperationServices) {
   const {
     accountMutations,
+    addressBook,
     airgap,
     accountOnboarding,
     safes,
@@ -267,6 +270,10 @@ export function createOperationRegistry(services: OperationServices) {
   }
 
   const commandRegistry = {
+    'rabby.import': defineOwnedCommand(
+      'rabby.import',
+      (command, context) => services.rabby?.import(command, operationOwner(context)) ?? false
+    ),
     'account.create': defineOwnedCommand('account.create', (command, context) =>
       command.source === 'safe'
         ? safes.import(command, operationOwner(context))
@@ -634,13 +641,36 @@ export function createOperationRegistry(services: OperationServices) {
 
     'account.remove': defineAcknowledgedCommand(
       'account.remove',
-      ({ address, removeSeedSigner }) => accountMutations.remove(address, removeSeedSigner),
+      ({ address, removeSeedSigner, keepName }) =>
+        accountMutations.remove(address, removeSeedSigner, keepName),
       'not_found',
       ['tray']
+    ),
+    'address-book.save': defineAcknowledgedCommand(
+      'address-book.save',
+      (command) => addressBook.save(command),
+      () => 'invalid_command'
+    ),
+    'address-book.remove': defineAcknowledgedCommand('address-book.remove', (command) =>
+      addressBook.remove(command)
+    ),
+    'address-book.import': defineAcknowledgedCommand('address-book.import', (command) =>
+      addressBook.import(command)
     )
   } satisfies Record<keyof CommandMap, OperationDefinition>
 
   const queryRegistry = {
+    'rabby.preview': defineQuery('rabby.preview', {
+      roles: ['main-tray'],
+      entrypoints: ['tray'],
+      handle: (query) =>
+        services.rabby?.preview(query) ?? {
+          ok: false,
+          error: 'import_failed',
+          message: 'Rabby import is unavailable.'
+        },
+      failure: { ok: false, error: 'import_failed', message: 'Could not read the Rabby export.' }
+    }),
     'signer.session-frames': defineQuery('signer.session-frames', {
       roles: ['main-tray'],
       entrypoints: ['tray'],

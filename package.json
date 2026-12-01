@@ -2,11 +2,40 @@
   "name": "newframe-monorepo",
   "private": true,
   "version": "0.0.0",
-  "workspaces": [
-    "apps/*",
-    "harness",
-    "packages/*"
-  ],
+  "workspaces": {
+    "packages": [
+      "apps/*",
+      "harness",
+      "packages/*"
+    ],
+    "catalog": {
+      "@happy-dom/global-registrator": "^20.10.5",
+      "@metamask/browser-passworder": "6.0.0",
+      "@ngraveio/bc-ur": "1.1.6",
+      "@pandacss/dev": "^1.11.4",
+      "@testing-library/react": "^16.3.2",
+      "@testing-library/user-event": "^14.6.1",
+      "@trpc/client": "11.19.0",
+      "@trpc/server": "11.19.0",
+      "@types/bun": "1.4.4",
+      "@types/node": "24",
+      "@types/qrcode": "^1.5.6",
+      "@types/react": "^19",
+      "@types/react-dom": "^19",
+      "@types/ws": "^8.18.1",
+      "ethers": "6.16.0",
+      "events": "3.3.0",
+      "fflate": "0.8.2",
+      "playwright-core": "^1.61.1",
+      "qrcode": "^1.5.4",
+      "react": "19.2.7",
+      "react-dom": "19.2.7",
+      "typescript": "7.0.2",
+      "ws": "8.21.0",
+      "zod": "^4.4.3",
+      "zustand": "^5.0.14"
+    }
+  },
   "scripts": {
     "prepare": "husky",
     "flash:build": "bun --cwd packages/flash build",
@@ -26,15 +55,15 @@
     "test:newframe": "bun run newframe test:unit",
     "test:newframe-extension": "bun run extension test",
     "test:all": "bun run test:unit",
-    "typecheck": "tsc --project tsconfig.json && bun run --workspaces --sequential typecheck",
+    "typecheck": "bun run flash:build && bun run ui build && bun run newframe styles:generate && bun run extension styles:generate && bun check -b",
     "lint": "oxlint . --report-unused-disable-directives-severity=error",
     "lint:warn": "bun run lint",
     "lint:fix": "oxlint --fix . --report-unused-disable-directives-severity=error",
     "knip": "bun run --cwd apps/newframe knip",
-    "format": "oxfmt --write '**/*.{yml,json,md,html,ts,tsx,js,mjs}'",
+    "format": "bun fmt",
     "format:staged": "lint-staged",
-    "format:check": "oxfmt --check '**/*.{yml,json,md,html,ts,tsx,js,mjs}'",
-    "check": "bun run format:check && bun run typecheck && bun run lint && bun run knip && bun run test",
+    "format:check": "bun fmt --check",
+    "verify": "bun run format:check && bun run typecheck && bun run lint && bun run knip && bun run test",
     "dep:report": "bun scripts/dep-report.ts",
     "visual:harness:newframe": "scripts/with-lock.sh node_modules/.visual-harness.lock bun run visual:harness:newframe:unlocked",
     "visual:harness:newframe:unlocked": "bun run flash:build && bun exec 'node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON harness/newframe/run-visual-harness.ts'",
@@ -43,17 +72,16 @@
     "scenario:newframe:provider": "bun harness/newframe/scenarios/provider-smoke.ts"
   },
   "lint-staged": {
-    "*.{yml,json,md,html,ts,tsx,js,mjs}": "oxfmt --write"
+    "*.{yml,json,md,html,ts,tsx,js,mjs}": "bun fmt"
   },
-  "packageManager": "bun@1.4.0",
+  "packageManager": "bun@1.4.4",
   "devDependencies": {
-    "@types/bun": "1.4.0",
+    "@types/bun": "catalog:",
     "eslint-plugin-testing-library": "7.16.2",
     "husky": "9.1.7",
     "lint-staged": "^17.3.0",
-    "playwright-core": "^1.61.1",
-    "oxfmt": "0.65.0",
-    "typescript": "7.0.2",
+    "playwright-core": "catalog:",
+    "typescript": "catalog:",
     "oxlint": "1.80.0",
     "oxlint-tsgolint": "7.0.2001"
   },

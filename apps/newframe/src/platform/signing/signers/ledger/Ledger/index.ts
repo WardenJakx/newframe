@@ -15,6 +15,9 @@ import { RequestQueue } from './requestQueue.ts'
 
 const ns = '3bbcee75-cecc-5b56-8031-b6641c1ed1f1'
 
+// matches the number of Live accounts account setup can page through
+const maxLiveAccounts = 100
+
 export const Status = {
   INITIAL: 'Connecting',
   OK: 'ok',
@@ -82,7 +85,10 @@ export default class Ledger extends Signer {
   devicePath: string
 
   derivation: Derivation | undefined
-  accountLimit = 5
+  // Live addresses are derived one device call per index, so only derive through the highest
+  // saved account and keep searching for saved accounts whose index isn't known yet
+  accountLimit = 1
+  liveSearch = new Set<string>()
   private derivationGeneration = 0
   private queuedLiveAccounts = 0
 
@@ -91,6 +97,8 @@ export default class Ledger extends Signer {
   // when the device is ready
   private requestQueue = new RequestQueue()
   private statusPoller = setTimeout(() => {})
+  // device results that land after disconnect() must not change status or restart polling
+  private disconnected = false
 
   constructor(devicePath: string, model: string) {
     super()
@@ -107,6 +115,7 @@ export default class Ledger extends Signer {
     const transport = await TransportNodeHid.open(this.devicePath)
 
     this.eth = new LedgerEthereumApp(transport)
+    this.disconnected = false
 
     this.requestQueue.start()
   }
@@ -155,6 +164,7 @@ export default class Ledger extends Signer {
   }
 
   async disconnect() {
+    this.disconnected = true
     this.derivationGeneration += 1
     this.queuedLiveAccounts = 0
     if (this.status === Status.OK) {
@@ -179,6 +189,10 @@ export default class Ledger extends Signer {
   }
 
   private handleError(err: DeviceError) {
+    if (this.disconnected) {
+      return
+    }
+
     const errorStatus = getStatusForError(err)
 
     if (errorStatus === Status.LOCKED && this.status !== Status.LOCKED) {
@@ -235,6 +249,10 @@ export default class Ledger extends Signer {
     })
 
     return check.then((err) => {
+      if (this.disconnected) {
+        return err?.statusCode ?? 0
+      }
+
       if (!err) {
         // success, handle different status state transitions
 
@@ -350,6 +368,7 @@ export default class Ledger extends Signer {
               this.addresses = [...this.addresses, address]
 
               this.emit('update')
+              this.continueLiveSearch()
             }
           } catch (e) {
             if (generation !== this.derivationGeneration) {
@@ -366,6 +385,17 @@ export default class Ledger extends Signer {
 
     this.queuedLiveAccounts = this.accountLimit
     this.enqueueRequests(...requests)
+  }
+
+  private continueLiveSearch() {
+    if (this.addresses.length < this.queuedLiveAccounts || this.addresses.length >= maxLiveAccounts) {
+      return
+    }
+    const derived = new Set(this.addresses.map((address) => address.toLowerCase()))
+    if ([...this.liveSearch].some((address) => !derived.has(address))) {
+      this.accountLimit = this.addresses.length + 1
+      this.deriveLiveAddresses()
+    }
   }
 
   private deriveHardwareAddresses() {

@@ -3,6 +3,7 @@ import type { ElectronApplication, Page } from 'playwright-core'
 import type { SafeDeployment } from '../../../apps/newframe/src/features/accounts/domain/safe.ts'
 import type { WalletStatusNotification } from '../../../apps/newframe/src/platform/state-sync/contract/projections.ts'
 import type { HarnessRuntime } from '../core/service.ts'
+import type { RabbyEmulator } from '../services/rabby-emulator.ts'
 import type { SafeSeedManifest } from '../services/safe-contracts.ts'
 import type { AnvilClient } from './anvil-client.ts'
 import type { NewframeDriver } from './driver.ts'
@@ -107,6 +108,9 @@ export type CurrentRequest = AppRequest & {
 }
 
 export type AppAccount = AccountInfo & {
+  profileId?: string
+  lastSignerType?: string
+  rabbySource?: { type: string; derivationPath?: string }
   signer?: string
   safe?: Record<string, SafeDeployment>
   aiSessionsEnabled?: boolean
@@ -143,12 +147,15 @@ export type AppState = {
   main?: {
     accounts?: Record<string, AppAccount>
     accountOrder?: string[]
+    addressBook?: Record<string, Record<string, string>>
+    currentProfile?: string
     activity?: Record<string, AppActivity>
     balances?: Record<string, AppBalance[]>
     currentAccount?: string
     extensionAccess?: Record<string, { all?: boolean; accounts?: string[] }>
     knownExtensions?: Record<string, boolean>
     chains?: { ethereum?: Record<string, AppChain> }
+    profiles?: Record<string, { id: string; name: string }>
     orders?: Record<string, FlashOrder>
     origins?: Record<string, AppOrigin>
     accountAccessGrants?: Record<string, Record<string, AppAccountAccessGrant>>
@@ -176,6 +183,7 @@ export type HarnessAccounts = {
 export type VisualHarnessContext = {
   anvil: AnvilClient
   safeSeed: SafeSeedManifest
+  rabby: RabbyEmulator
   app: ElectronApplication
   driver: NewframeDriver
   runtime: VisualHarnessRuntime

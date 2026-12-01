@@ -1166,7 +1166,12 @@ export class Accounts extends EventEmitter {
     })
   }
 
-  async add(address: Address, name = '', options = {}, cb: Callback<FrameAccount> = () => {}) {
+  async add(
+    address: Address,
+    name = '',
+    { explicitName = false, ...options }: { type?: string; explicitName?: boolean } = {},
+    cb: Callback<FrameAccount> = () => {}
+  ) {
     if (!address) {
       return cb(new Error('No address, will not add account'))
     }
@@ -1178,14 +1183,14 @@ export class Accounts extends EventEmitter {
 
       const created = 'new:' + this.dependencies.runtime.now()
       const accountMetaId = uuidv5(address, accountNS)
-      const accountMeta = (
+      const rememberedName = (
         this.store.getState().main.accountsMeta as Record<
           string,
           CanonicalStore['main']['accountsMeta'][string] | undefined
         >
-      )[accountMetaId] ?? { name }
+      )[accountMetaId]?.name
       const createdAccount = new FrameAccount(
-        { address, name: accountMeta.name, created, options },
+        { address, name: explicitName ? name : (rememberedName ?? name), created, options },
         this,
         this.store,
         this.dependencies.chainRpc,
@@ -1605,6 +1610,13 @@ export class Accounts extends EventEmitter {
 
     const setTxSent = () => {
       account.patchRequest<TransactionRequest>(requestId, (request) => {
+        // Losing the chain must not regress a mined tx back to an unmined, cancellable state.
+        const unmined =
+          !request.tx?.receipt &&
+          (request.status === RequestStatus.Verifying || request.status === RequestStatus.Sending)
+        if (!unmined) {
+          return
+        }
         request.status = RequestStatus.Sent
         request.notice = 'Sent'
         if (request.tx) {
@@ -1642,6 +1654,14 @@ export class Accounts extends EventEmitter {
 
           if (newHeadRes.error) {
             log.warn(newHeadRes.error)
+            const abandonMonitor = () => {
+              this.stopRequestActivityMonitor(activityId)
+              setTxSent()
+              this.dependencies.runtime.schedule(
+                () => this.has(account.address) && this.removeRequest(account, requestId),
+                60 * 1000
+              )
+            }
             const monitor = async () => {
               if (!isCurrentMonitor() || !this.has(account.address)) {
                 this.stopRequestActivityMonitor(activityId)
@@ -1694,12 +1714,7 @@ export class Accounts extends EventEmitter {
                   return
                 }
                 log.error('error awaiting confirmations', e)
-                this.stopRequestActivityMonitor(activityId)
-                setTxSent()
-                this.dependencies.runtime.schedule(
-                  () => this.has(account.address) && this.removeRequest(account, requestId),
-                  60 * 1000
-                )
+                abandonMonitor()
               }
             }
 
@@ -1712,8 +1727,7 @@ export class Accounts extends EventEmitter {
 
             const statusHandler = (status: string) => {
               if (!isChainAvailable(status)) {
-                setTxSent()
-                this.stopRequestActivityMonitor(activityId)
+                abandonMonitor()
               }
             }
 
@@ -2366,7 +2380,7 @@ export class Accounts extends EventEmitter {
     })
   }
 
-  remove(address = '') {
+  remove(address = '', keepName = false) {
     address = address.toLowerCase()
     this.stopChainMonitorsForAccount(address)
 
@@ -2394,7 +2408,7 @@ export class Accounts extends EventEmitter {
       handle.close()
     }
 
-    this.store.getState().removeAccount(address)
+    this.store.getState().removeAccount(address, keepName)
     delete this.accounts[address]
   }
 

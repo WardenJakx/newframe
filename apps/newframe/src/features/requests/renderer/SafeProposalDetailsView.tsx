@@ -1,18 +1,25 @@
+import { Button } from '@newframe/ui/button'
 import { Disclosure } from '@newframe/ui/disclosure'
+import { Icon } from '@newframe/ui/icon'
 import { Inline } from '@newframe/ui/inline'
 import { Stack } from '@newframe/ui/stack'
 import { Text } from '@newframe/ui/text'
 import { useState, type ReactNode } from 'react'
 
 import { getCalldataDigest } from '../../../shared/domain/calldata.ts'
-import { AddressIdentity, shortAddress } from '../../../shared/renderer/ui/AddressIdentity.tsx'
+import { AddressIdentity } from '../../../shared/renderer/ui/AddressIdentity.tsx'
 import type { SafeDeployment, SafeProposal, SafeProposalSimulation } from '../../accounts/domain/safe.ts'
+import { safeAppTransactionUrl } from '../../accounts/domain/safeChains.ts'
 import type { TransactionApprovalAdjustments } from '../../transactions/domain/approval.ts'
 import type { TransactionFeeField } from '../../transactions/domain/fees.ts'
 import { TxClassification, type SafeExecutionMetadata, type SigningCandidate } from '../contract/requests.ts'
-import type { useAssetRate, useAddressIdentities, useTokens } from './Account/Requests/state.ts'
+import type { useAssetRate, useTokens } from './Account/Requests/state.ts'
 import AdjustFee from './Account/Requests/TransactionRequest/AdjustFee.tsx'
-import { TxReviewView, type TxReviewData } from './Account/Requests/TransactionRequest/TxReview.tsx'
+import {
+  callSection,
+  TxReviewView,
+  type TxReviewData
+} from './Account/Requests/TransactionRequest/TxReview.tsx'
 import type { RequestTrayCapabilities } from './requestCapabilities.ts'
 import { RequestActions } from './ui/RequestActions.tsx'
 import { RequestSigningFooter } from './ui/RequestSigningFooter.tsx'
@@ -59,7 +66,6 @@ export type SafeProposalActionModel = {
 }
 
 export function SafeProposalDetailsView({
-  renderAddress,
   deployment,
   proposal,
   simulation,
@@ -69,15 +75,12 @@ export function SafeProposalDetailsView({
   decimals = 18,
   originName,
   favicon,
-  accountName,
   isTestnet = false,
   nativeCurrencyRate,
-  identities,
   tokens,
   capabilities,
   actions
 }: {
-  renderAddress?: (address: string) => ReactNode
   deployment: SafeDeployment
   proposal: SafeProposal
   simulation: SafePreview
@@ -87,10 +90,8 @@ export function SafeProposalDetailsView({
   decimals?: number
   originName?: string
   favicon?: string
-  accountName?: string
   isTestnet?: boolean
   nativeCurrencyRate?: ReturnType<typeof useAssetRate>
-  identities?: ReturnType<typeof useAddressIdentities>
   tokens?: ReturnType<typeof useTokens>
   capabilities: Pick<RequestTrayCapabilities, 'external'>
   actions?: SafeProposalActionModel
@@ -129,16 +130,9 @@ export function SafeProposalDetailsView({
   }
   const effectsNotice =
     simulation.status === 'error' || simulation.status === 'unavailable' ? simulation.error : undefined
-  const addressValue = (address: string) =>
-    renderAddress?.(address) ?? (
-      <AddressIdentity
-        address={address}
-        accountType={address.toLowerCase() === proposal.safe.toLowerCase() ? 'safe' : undefined}
-        clipboard={capabilities.external}
-        nickname={shortAddress(address)}
-        showFullAddress
-      />
-    )
+  const addressValue = (address: string, name?: string) => (
+    <AddressIdentity address={address} clipboard={capabilities.external} name={name} />
+  )
   const nativeTransfer = proposal.data === '0x' && proposal.operation === 0
   const review: TxReviewData = {
     origin: proposal.local?.origin ?? 'Safe proposal',
@@ -153,9 +147,33 @@ export function SafeProposalDetailsView({
     classification: nativeTransfer ? TxClassification.NATIVE_TRANSFER : TxClassification.CONTRACT_CALL,
     // Local decoding has no verified ABI signature. Keep it as generic method/argument display.
     decodedData: proposal.localDecoded
-      ? { method: proposal.localDecoded.method, args: proposal.localDecoded.parameters }
+      ? {
+          method: proposal.localDecoded.method,
+          args: proposal.localDecoded.parameters,
+          contractName: proposal.localDecoded.contractName
+        }
       : undefined
   }
+  const sections = proposal.batch?.map((action) =>
+    callSection(
+      {
+        to: action.to,
+        value: action.value,
+        data: action.data,
+        decoded: action.decoded && {
+          method: action.decoded.method,
+          args: action.decoded.parameters,
+          contractName: action.decoded.contractName
+        },
+        delegatecall: action.operation === 1
+      },
+      { addressValue, symbol, decimals }
+    )
+  )
+  const published = !proposal.local || proposal.local.publication.status === 'published'
+  const safeAppUrl = published
+    ? safeAppTransactionUrl(deployment.chainId, proposal.safe, proposal.safeTxHash)
+    : undefined
   const verification = [
     { label: 'Safe transaction hash', value: proposal.safeTxHash },
     ...(actions?.outerTxHash ? [{ label: 'Outer transaction hash', value: actions.outerTxHash }] : []),
@@ -249,13 +267,12 @@ export function SafeProposalDetailsView({
       capabilities={capabilities}
       originName={originName ?? review.origin}
       favicon={favicon}
+      originIcon='safe'
       chain={{ name: chainName, isTestnet }}
       chainMetadata={{ nativeCurrency: { symbol, decimals } }}
       chainIcon={chainIcon}
       nativeCurrencyRate={nativeCurrencyRate}
-      identities={identities}
       tokens={tokens}
-      renderAddress={renderAddress}
       fee={
         reviewed
           ? {
@@ -267,22 +284,38 @@ export function SafeProposalDetailsView({
           : undefined
       }
       extensions={{
+        ...(sections ? { sections } : {}),
         statusDetails: (
-          <Disclosure
-            label={`${confirmations.length} / ${threshold} confirmations`}
-            open={confirmationsOpen}
-            onToggle={() => setConfirmationsOpen((open) => !open)}
-          >
-            <Stack gap='xsmall'>
-              {confirmations.length ? (
-                confirmations.map((address) => <div key={address}>{addressValue(address)}</div>)
-              ) : (
-                <Text variant='caption' tone='secondary'>
-                  No confirmations yet
-                </Text>
-              )}
-            </Stack>
-          </Disclosure>
+          <Stack align='center' gap='xsmall'>
+            <Disclosure
+              label={`${confirmations.length} / ${threshold} confirmations`}
+              open={confirmationsOpen}
+              onOpenChange={setConfirmationsOpen}
+            >
+              <Stack gap='xsmall'>
+                {confirmations.length ? (
+                  confirmations.map((address) => <div key={address}>{addressValue(address)}</div>)
+                ) : (
+                  <Text variant='caption' tone='secondary'>
+                    No confirmations yet
+                  </Text>
+                )}
+              </Stack>
+            </Disclosure>
+            {safeAppUrl ? (
+              <Button
+                appearance='ghost'
+                label='View in Safe app'
+                onPress={() => void capabilities.external.openUrl({ url: safeAppUrl })}
+                size='small'
+              >
+                <Inline align='center' gap='xsmall'>
+                  <Icon name='safe' size='small' />
+                  <Text variant='caption'>View in Safe app</Text>
+                </Inline>
+              </Button>
+            ) : null}
+          </Stack>
         ),
         verification,
         rawTransaction: JSON.stringify(
@@ -338,7 +371,7 @@ export function SafeProposalDetailsView({
                 </Text>
               </div>
             ) : null}
-            {proposal.operation === 1 ? (
+            {proposal.operation === 1 && !proposal.batch ? (
               <div role='alert' aria-label='Delegatecall warning'>
                 <Text tone='danger' variant='caption'>
                   Delegatecall runs code with this Safe&apos;s permissions.
@@ -349,13 +382,9 @@ export function SafeProposalDetailsView({
         )
       }}
       footer={
-        <RequestSigningFooter
-          account={{ address: proposal.safe, name: accountName, accountType: 'safe' }}
-          clipboard={capabilities.external}
-          label='Account'
-        >
+        <RequestSigningFooter address={proposal.safe} clipboard={capabilities.external} label='Account'>
           {reviewed && canAdjustFee && feesOpen && actions.onUpdateFee ? (
-            <Disclosure label='Adjust gas fee' open={feesOpen} onToggle={() => setFeesOpen(false)}>
+            <Disclosure label='Adjust gas fee' open={feesOpen} onOpenChange={setFeesOpen}>
               <AdjustFee
                 key={`${reviewed.from}:${reviewed.nonce}`}
                 req={{ data: reviewed }}
@@ -368,7 +397,7 @@ export function SafeProposalDetailsView({
             <Disclosure
               label='Execution details'
               open={executionDetailsOpen}
-              onToggle={() => setExecutionDetailsOpen((open) => !open)}
+              onOpenChange={setExecutionDetailsOpen}
             >
               <section aria-label='Reviewed executor transaction'>
                 <Stack gap='xsmall'>
