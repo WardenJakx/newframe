@@ -1,6 +1,12 @@
 import { requireAccounts } from '../../visual/stages/helpers.ts'
 import type { ExtensionStage } from '../types.ts'
-import { inPopup, selectPopupAccount, waitForDappOutput, waitForPopupAccount } from './helpers.ts'
+import {
+  inPopup,
+  popupAccountSelector,
+  selectPopupAccount,
+  waitForDappOutput,
+  waitForPopupAccount
+} from './helpers.ts'
 
 export const extensionSharesAnotherAccountStage: ExtensionStage = {
   name: 'extension shares another account',
@@ -10,7 +16,7 @@ export const extensionSharesAnotherAccountStage: ExtensionStage = {
     const { harness, vitalik } = await requireAccounts(context)
 
     await inPopup(extension, async (popup) => {
-      await popup.getByRole('button', { name: 'Account', exact: true }).click()
+      await popupAccountSelector(popup).click()
       await popup.getByRole('button', { name: 'Request more accounts' }).click()
       await driver.shareExtensionAccounts([harness.address, vitalik.address], 'ext-04-tray-share-vitalik.png')
       await driver.waitForState(

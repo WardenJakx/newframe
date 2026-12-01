@@ -58,7 +58,8 @@ export async function inPopup<T>(extension: ExtensionBrowser, use: (popup: Page)
   return value
 }
 
-const popupAccountSelector = (popup: Page) => popup.getByRole('button', { name: 'Account', exact: true })
+export const popupAccountSelector = (popup: Page) =>
+  popup.getByRole('combobox', { name: 'Account', exact: true })
 
 /** Waits until the popup's account selector shows `account`, or that the extension has no account. */
 export async function waitForPopupAccount(popup: Page, account: AccountInfo | undefined) {
