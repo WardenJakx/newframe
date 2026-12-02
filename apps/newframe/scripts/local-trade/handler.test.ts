@@ -10,7 +10,7 @@ import {
   FLASH_USDC_ADDRESS,
   FLASH_WETH_ADDRESS
 } from '@newframe/flash/constants'
-import { Interface, JsonRpcProvider, Wallet } from 'ethers'
+import { getAddress, Interface, JsonRpcProvider, Wallet } from 'ethers'
 
 import { LOCAL_MARKET_FILL_DELAY_MS } from './constants.ts'
 import { handleLocalTradeRequest, resetLocalTradeState, subscribeLocalTradeOrders } from './handler.ts'
@@ -677,6 +677,40 @@ describe('local trade service handler', () => {
     expect(sendTransaction.mock.calls).toHaveLength(1)
     expect(lookup).toMatchObject({ normalizedStatus: 'filled', open: false, cancellable: false })
     expect(lookup.fillTransactionHash).toBe(`0x${'1'.repeat(64)}`)
+  })
+
+  it('signs and delivers to the requested recipient, defaulting to the funder', async () => {
+    const recipient = getAddress('0x00000000000000000000000000000000000000aa')
+    const settlement = new Interface([
+      'function swapExactInput(address payer, address recipient, address inputToken, address outputToken, uint256 inputAmount, uint256 outputAmount)'
+    ])
+    for (const [overrides, expected] of [
+      [{}, FUNDER_ADDRESS],
+      [{ recipientAddress: recipient }, recipient]
+    ] as const) {
+      sendTransaction.mockClear()
+      const request = quoteRequest(overrides)
+      const quoted = await requestQuote(overrides)
+      const typedData = JSON.parse(quoted.body.evm.orderTypedData) as { message: { recipient: string } }
+      expect(typedData.message.recipient).toBe(expected)
+      const submitted = await json(
+        await post('/v1/order', {
+          ...request,
+          targetAsset: quoted.body.targetAsset,
+          contraAsset: quoted.body.contraAsset,
+          quoteId: quoted.body.quoteId,
+          userSignature: await signOrder(quoted.body.evm.orderTypedData),
+          evmOrderTypedData: quoted.body.evm.orderTypedData
+        })
+      )
+      expect(submitted.order).toMatchObject({ recipientAddress: expected })
+
+      timers.advanceTimersByTime(LOCAL_MARKET_FILL_DELAY_MS)
+      await Promise.resolve()
+      const call = settlement.parseTransaction({ data: String(sendTransaction.mock.calls[0]?.[0].data) })
+      expect(call?.args.payer).toBe(FUNDER_ADDRESS)
+      expect(call?.args.recipient).toBe(expected)
+    }
   })
 
   it('uses the settlement contract native token address for ETH output', async () => {

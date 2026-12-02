@@ -58,6 +58,7 @@ interface LocalQuoteRecord {
 
 interface LocalOrderRecord {
   accountAddress: string
+  recipientAddress: string
   bridgeQuoteId?: string
   cancellable: boolean
   chain: string
@@ -627,6 +628,7 @@ function buildSteps({
 
 function orderTypedData({
   accountAddress,
+  recipientAddress,
   chainId,
   isCrossChain,
   orderType,
@@ -636,6 +638,7 @@ function orderTypedData({
   qty
 }: {
   accountAddress: string
+  recipientAddress: string
   chainId: number
   isCrossChain: boolean
   orderType: FlashOrderType
@@ -660,6 +663,7 @@ function orderTypedData({
       Order: [
         { name: 'quoteId', type: 'string' },
         { name: 'funder', type: 'address' },
+        { name: 'recipient', type: 'address' },
         { name: 'side', type: 'string' },
         { name: 'orderType', type: 'string' },
         { name: 'qty', type: 'string' },
@@ -669,6 +673,7 @@ function orderTypedData({
     message: {
       quoteId,
       funder: accountAddress,
+      recipient: recipientAddress,
       side,
       orderType,
       qty,
@@ -720,9 +725,6 @@ async function buildQuote(body: Record<string, unknown>) {
   const accountAddress = checksumAddress(stringValue(body.funderAddress), 'funder')
   const recipient = stringValue(body.recipientAddress)
   const recipientAddress = recipient ? checksumAddress(recipient, 'recipient') : accountAddress
-  if (recipientAddress !== accountAddress) {
-    validationError('Local Flash recipientAddress must match funderAddress')
-  }
   const targetAsset = localAssetFromAddress(body.targetChain, body.targetAsset, 'target')
   const contraAsset = localAssetFromAddress(body.contraChain, body.contraAsset, 'contra')
   const side = localSide(body.side)
@@ -766,6 +768,7 @@ async function buildQuote(body: Record<string, unknown>) {
   const quoteId = chains.isCrossChain ? '' : `local-quote-${crypto.randomUUID()}`
   const typedData = orderTypedData({
     accountAddress,
+    recipientAddress,
     chainId: chains.spentChainId,
     isCrossChain: chains.isCrossChain,
     orderType,
@@ -1024,11 +1027,14 @@ function storeOrder(quoteRecord: LocalQuoteRecord, body: Record<string, unknown>
   const orderId = `local-order-${crypto.randomUUID()}`
   const orderType = quoteRecord.quote.orderType
   const chains = getFlashAssetPairChains(quoteRecord.quote)
+  const accountAddress = checksumAddress(
+    stringValue(quoteRecord.body.funderAddress) || stringValue(body.funderAddress),
+    'funder'
+  )
+  const recipient = stringValue(quoteRecord.body.recipientAddress)
   const order: LocalOrderRecord = {
-    accountAddress: checksumAddress(
-      stringValue(quoteRecord.body.funderAddress) || stringValue(body.funderAddress),
-      'funder'
-    ),
+    accountAddress,
+    recipientAddress: recipient ? checksumAddress(recipient, 'recipient') : accountAddress,
     bridgeQuoteId: stringValue(quoteRecord.response.bridgeQuoteId) || undefined,
     cancellable: orderType !== FLASH_MARKET_ORDER_TYPE || chains.isCrossChain,
     chain: getFlashChainSlug(chains.spentChainId),
@@ -1066,7 +1072,7 @@ async function fillMarketOrder(orderId: string) {
   try {
     const quote = order.quote
     const payer = checksumAddress(order.accountAddress, 'order account')
-    const recipient = payer
+    const recipient = checksumAddress(order.recipientAddress, 'order recipient')
     const inputAsset = settlementSpentAsset(quote.spentAsset)
     const inputToken = settlementInputToken(inputAsset)
     const outputToken = settlementOutputToken(quote.receiveAsset)

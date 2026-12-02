@@ -224,7 +224,7 @@ export function buildFlashQuoteBodyValidated(request: FlashBoundQuoteRequest, ru
 
   return {
     funderAddress: request.accountAddress,
-    recipientAddress: request.accountAddress,
+    recipientAddress: request.recipientAddress ?? request.accountAddress,
     targetChain: getFlashChainSlug(chains.targetChainId),
     contraChain: getFlashChainSlug(chains.contraChainId),
     targetAsset: toFlashApiAssetAddress(targetAsset),
