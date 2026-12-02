@@ -765,10 +765,7 @@ export function checkSource(file: string, source: string) {
       )
     }
 
-    if (
-      file.endsWith('.css') ||
-      (under(primitiveRoot)(file) && file.endsWith('.tsx') && file !== path.join(primitiveRoot, 'Icon.tsx'))
-    ) {
+    if (file.endsWith('.css') || (under(primitiveRoot)(file) && file.endsWith('.tsx'))) {
       const rawUnit = source.match(/(?<![A-Za-z0-9_-])-?\d+(?:\.\d+)?(?:px|rem|em|ms|s|deg)\b/)
       if (rawUnit?.index !== undefined) {
         violations.push(

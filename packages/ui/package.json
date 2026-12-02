@@ -172,6 +172,16 @@
       "import": "./dist/primitives/SearchField.js",
       "default": "./dist/primitives/SearchField.js"
     },
+    "./icons": {
+      "types": "./dist/icons.d.ts",
+      "import": "./dist/icons.js",
+      "default": "./dist/icons.js"
+    },
+    "./variants": {
+      "types": "./dist/variants.d.ts",
+      "import": "./dist/variants.js",
+      "default": "./dist/variants.js"
+    },
     "./tokens/*": {
       "types": "./dist/tokens/*.d.ts",
       "import": "./dist/tokens/*.js",

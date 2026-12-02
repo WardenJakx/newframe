@@ -2,6 +2,8 @@ import type { ReactNode } from 'react'
 
 import { cva } from '../styled-system/css/cva.js'
 import type { RecipeVariantProps } from '../styled-system/types/recipe.js'
+import type { SystemStyleObject } from '../styled-system/types/system-types.js'
+import type { TextTone, TextVariant } from '../variants.ts'
 
 export const textColorVariants = {
   primary: { color: 'text.primary' },
@@ -66,12 +68,12 @@ export const textRecipe = cva({
       },
       output: { fontFamily: 'mono', fontSize: 'heading', fontWeight: 'bold' },
       numeric: { fontFamily: 'mono', fontSize: 'label', fontWeight: 'medium' }
-    },
+    } satisfies Record<TextVariant, SystemStyleObject>,
     tone: {
       ...textColorVariants,
       disabled: { color: 'text.disabled' },
       inverse: { color: 'text.inverse' }
-    },
+    } satisfies Record<TextTone, SystemStyleObject>,
     align: {
       start: { textAlign: 'start' },
       center: { textAlign: 'center' },
