@@ -663,7 +663,8 @@ function orderTypedData({
       Order: [
         { name: 'quoteId', type: 'string' },
         { name: 'funder', type: 'address' },
-        { name: 'recipient', type: 'address' },
+        // Like Flash, a cross-network order signs no recipient; the service holds it.
+        ...(isCrossChain ? [] : [{ name: 'recipient', type: 'address' }]),
         { name: 'side', type: 'string' },
         { name: 'orderType', type: 'string' },
         { name: 'qty', type: 'string' },
@@ -673,7 +674,7 @@ function orderTypedData({
     message: {
       quoteId,
       funder: accountAddress,
-      recipient: recipientAddress,
+      ...(isCrossChain ? {} : { recipient: recipientAddress }),
       side,
       orderType,
       qty,
@@ -721,10 +722,14 @@ function localBridgeQuoteId({
   return `local-bridge-${createHash('sha256').update(serialized).digest('hex')}`
 }
 
+function localRecipientAddress(body: Record<string, unknown>, accountAddress: string) {
+  const recipient = stringValue(body.recipientAddress)
+  return recipient ? checksumAddress(recipient, 'recipient') : accountAddress
+}
+
 async function buildQuote(body: Record<string, unknown>) {
   const accountAddress = checksumAddress(stringValue(body.funderAddress), 'funder')
-  const recipient = stringValue(body.recipientAddress)
-  const recipientAddress = recipient ? checksumAddress(recipient, 'recipient') : accountAddress
+  const recipientAddress = localRecipientAddress(body, accountAddress)
   const targetAsset = localAssetFromAddress(body.targetChain, body.targetAsset, 'target')
   const contraAsset = localAssetFromAddress(body.contraChain, body.contraAsset, 'contra')
   const side = localSide(body.side)
@@ -1031,10 +1036,9 @@ function storeOrder(quoteRecord: LocalQuoteRecord, body: Record<string, unknown>
     stringValue(quoteRecord.body.funderAddress) || stringValue(body.funderAddress),
     'funder'
   )
-  const recipient = stringValue(quoteRecord.body.recipientAddress)
   const order: LocalOrderRecord = {
     accountAddress,
-    recipientAddress: recipient ? checksumAddress(recipient, 'recipient') : accountAddress,
+    recipientAddress: localRecipientAddress(quoteRecord.body, accountAddress),
     bridgeQuoteId: stringValue(quoteRecord.response.bridgeQuoteId) || undefined,
     cancellable: orderType !== FLASH_MARKET_ORDER_TYPE || chains.isCrossChain,
     chain: getFlashChainSlug(chains.spentChainId),

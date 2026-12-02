@@ -8,7 +8,7 @@
   },
   "scripts": {
     "start": "bun src/index.ts",
-    "test": "bun test",
+    "test": "bun --cwd ../../packages/flash build && bun test",
     "typecheck": "bun --cwd ../../packages/flash build && bun check"
   },
   "dependencies": {

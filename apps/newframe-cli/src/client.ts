@@ -37,9 +37,9 @@ export interface ClientOptions {
   receiptTimeoutMs?: number
 }
 
-function requireAddress(address: string) {
+function requireAddress(address: string, label = 'account') {
   if (!addressPattern.test(address)) {
-    throw new Error('Invalid account address')
+    throw new Error(`Invalid ${label} address`)
   }
   return address.toLowerCase()
 }
@@ -47,7 +47,7 @@ function requireAddress(address: string) {
 function assertSessionRecipient(request: FlashQuoteRequest, account: string) {
   if (
     request.recipientAddress !== undefined &&
-    requireAddress(request.recipientAddress) !== requireAddress(account)
+    requireAddress(request.recipientAddress, 'recipient') !== requireAddress(account)
   ) {
     throw new Error('Quote recipient does not match the approved session account')
   }

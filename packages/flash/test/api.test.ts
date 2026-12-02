@@ -123,5 +123,9 @@ describe('Flash API client', () => {
     for (const body of bodies) {
       expect(body).toMatchObject({ funderAddress: account, recipientAddress: expected })
     }
+    for (const invalid of ['', '0x1234']) {
+      expect(api.quote({ ...quoteRequest, recipientAddress: invalid })).rejects.toThrow()
+    }
+    expect(fetcher).toHaveBeenCalledTimes(2)
   })
 })

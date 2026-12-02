@@ -41,6 +41,7 @@ describe('NewframeClient recipient', () => {
       expect(client.submit({ request, quote: {}, flash: null })).rejects.toThrow(
         'Quote recipient does not match the approved session account'
       )
+      expect(client.quote({ ...request, recipientAddress: '' })).rejects.toThrow('Invalid recipient address')
       expect(fetcher).not.toHaveBeenCalled()
     } finally {
       await rm(stateDir, { recursive: true, force: true })

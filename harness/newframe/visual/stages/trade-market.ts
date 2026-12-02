@@ -99,13 +99,13 @@ export const tradeMarketStage: VisualStage = {
         `Market Flash order ${orderId} ended ${order.status}: ${JSON.stringify(order.rawStatusPayload ?? order.rawPayload)}`
       )
     }
-    const accountAddress = typeof order.accountAddress === 'string' ? order.accountAddress.toLowerCase() : ''
+    const accountAddress = (order.accountAddress as string).toLowerCase()
     const placed = (await (
       await fetch(
         `${localTradeServiceUrl}/v1/orders/${encodeURIComponent(orderId)}?funderAddress=${accountAddress}`
       )
     ).json()) as { recipientAddress?: string }
-    if (!accountAddress || placed.recipientAddress?.toLowerCase() !== accountAddress) {
+    if (placed.recipientAddress?.toLowerCase() !== accountAddress) {
       return driver.fail(`Market Flash order ${orderId} did not pay the trading account`)
     }
     const terminalState = await driver.waitForState(
