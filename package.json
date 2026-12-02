@@ -65,6 +65,7 @@
     "format:check": "bun fmt --check",
     "verify": "bun run format:check && bun run typecheck && bun run lint && bun run knip && bun run test",
     "dep:report": "bun scripts/dep-report.ts",
+    "styles:compare": "bun scripts/compare-styles.ts",
     "visual:harness:newframe": "scripts/with-lock.sh node_modules/.visual-harness.lock bun run visual:harness:newframe:unlocked",
     "visual:harness:newframe:unlocked": "bun run flash:build && bun exec 'node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON harness/newframe/run-visual-harness.ts'",
     "visual:harness:extension": "scripts/with-lock.sh node_modules/.visual-harness.lock bun run visual:harness:extension:unlocked",
