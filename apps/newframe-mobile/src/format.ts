@@ -20,7 +20,8 @@ export function splitMoney(value: number, currency: Currency) {
 export const shortAddress = (address: string) => `${address.slice(0, 6)}…${address.slice(-4)}`
 
 /** The full address in groups of four, as the review shows it. */
-export const groupedAddress = (address: string) => address.match(/.{1,4}/g)?.join(' ') ?? address
+export const groupedAddress = (address: string) =>
+  [address.slice(0, 6), ...(address.slice(6).match(/.{1,4}/g) ?? [])].join(' ')
 
 export function relativeDay(time: number, now = Date.now()) {
   const date = new Date(time)
