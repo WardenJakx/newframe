@@ -8,10 +8,10 @@ import { flashUrl } from '../config.ts'
 import { flash, flashRuntime } from '../data/flash.ts'
 import { nodeProvider } from '../data/node.ts'
 import { queryClient, refreshLocal } from '../data/queries.ts'
-import { getSetting, listActivity, listPeople, saveActivity, savePerson } from '../db.ts'
+import { getSetting, listActivity, listPeople, saveActivity, savePerson, type ActivityRow } from '../db.ts'
 import { readKey } from '../keys/keychain.ts'
 import type { Review } from './review.ts'
-import { NOT_SENT, reconcile, runPayment, type Outcome, type PaymentPorts } from './run.ts'
+import { NOT_SENT, reconcile, runPayment, type Outcome, type PaymentPorts, type PlacedOrder } from './run.ts'
 import type { signableTypedData } from './typedData.ts'
 
 type PaymentStatus = { review: Review } & (Outcome | { state: 'started' })
@@ -71,13 +71,30 @@ function orderChanged(payer: string) {
   })
 }
 
+const readDetail = (row: ActivityRow): Record<string, unknown> => {
+  try {
+    return JSON.parse(row.detail) as Record<string, unknown>
+  } catch {
+    return {}
+  }
+}
+const otherRows = (exceptRow: string) =>
+  listActivity()
+    .filter((row) => row.id !== exceptRow)
+    .map((row) => ({ row, detail: readDetail(row) }))
+
 const livePorts: PaymentPorts = {
   readKey,
   async signTransaction(key, chainId, transaction) {
     const wallet = new Wallet(key, provider(chainId))
-    const populated = await wallet.populateTransaction(transaction)
+    // Nonce, gas and fees come from the node: a node that does not answer is not a signing failure.
+    const prepare = <T>(work: Promise<T>) =>
+      work.catch((error: unknown) => {
+        throw Object.assign(error instanceof Error ? error : new Error(String(error)), { stage: 'prepare' })
+      })
+    const populated = await prepare(wallet.populateTransaction(transaction))
     const fee = BigInt(populated.gasLimit ?? 0n) * BigInt(populated.maxFeePerGas ?? populated.gasPrice ?? 0n)
-    if ((await provider(chainId).getBalance(wallet.address)) < fee + BigInt(populated.value ?? 0n)) {
+    if ((await prepare(provider(chainId).getBalance(wallet.address))) < fee + BigInt(populated.value ?? 0n)) {
       throw Object.assign(new Error('Not enough ether for the network fee'), {
         code: 'INSUFFICIENT_FUNDS'
       })
@@ -98,12 +115,21 @@ const livePorts: PaymentPorts = {
     return receipt ? { status: receipt.status ?? 0 } : null
   },
   minedNonce: (address, chainId) => provider(chainId).getTransactionCount(address, 'latest'),
+  async transaction(hash, chainId) {
+    const known = await provider(chainId).getTransaction(hash)
+    return known ? { blockNumber: known.blockNumber } : null
+  },
   async signTypedData(key, typedData) {
     const { domain, types, message } = typedData as ReturnType<typeof signableTypedData>
     return new Wallet(key).signTypedData(domain, types, message)
   },
   submitOrder: (request) => flash.submitOrder(request),
-  orders: async (payer) => (await flash.listOrders(payer, { pageSize: 20 })).orders,
+  async orders(payer, pageToken) {
+    const page = await flash.listOrders(payer, { pageSize: 50, ...(pageToken ? { pageToken } : {}) })
+    const next =
+      'nextPageToken' in page && typeof page.nextPageToken === 'string' ? page.nextPageToken : undefined
+    return { orders: page.orders, ...(next ? { next } : {}) }
+  },
   async order(payer, orderId) {
     try {
       return (await flash.getOrder(payer, orderId)).order
@@ -115,17 +141,24 @@ const livePorts: PaymentPorts = {
     }
   },
   takenOrderIds: (exceptRow) =>
-    listActivity().flatMap((row) => {
-      if (row.id === exceptRow) {
-        return []
-      }
-      try {
-        const { orderId } = JSON.parse(row.detail) as { orderId?: unknown }
-        return typeof orderId === 'string' ? [orderId] : []
-      } catch {
-        return []
-      }
-    }),
+    otherRows(exceptRow).flatMap(({ detail }) =>
+      typeof detail.orderId === 'string' ? [detail.orderId] : []
+    ),
+  searchingOrders: (exceptRow) =>
+    otherRows(exceptRow).flatMap(({ row, detail }) =>
+      row.status === 'sending' &&
+      detail.orderId === undefined &&
+      detail.order &&
+      typeof detail.order === 'object'
+        ? [detail.order as PlacedOrder]
+        : []
+    ),
+  claimOrder(rowId, orderId) {
+    const row = listActivity().find((candidate) => candidate.id === rowId)
+    if (row) {
+      saveActivity({ ...row, detail: JSON.stringify({ ...readDetail(row), orderId }) })
+    }
+  },
   orderChanged: (payer) => orderChanged(payer),
   record: (row) => {
     saveActivity(row)

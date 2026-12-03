@@ -3,6 +3,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useState } from 'react'
 import { Share, StyleSheet, View } from 'react-native'
 
+import { parseAmount } from '../address.ts'
 import { CURRENCIES, currencyInfo, type Currency } from '../currencies.ts'
 import { useSelectedAccount, useYourCurrency } from '../data/queries.ts'
 import { groupTyped } from '../format.ts'
@@ -38,7 +39,7 @@ export default function Request() {
     v: 1,
     recipient: account.address,
     currency,
-    ...(amount ? { amount } : {}),
+    ...(parseAmount(amount) ? { amount: parseAmount(amount) } : {}),
     ...(note ? { note } : {}),
     name: account.name
   })

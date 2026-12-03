@@ -1,6 +1,7 @@
 import { useRouter } from 'expo-router'
 import { StyleSheet, View } from 'react-native'
 
+import { parseAmount } from '../../address.ts'
 import { currencyInfo } from '../../currencies.ts'
 import { useSideValue } from '../../data/money.ts'
 import { canSend, useHoldings, useSelectedAccount } from '../../data/queries.ts'
@@ -52,11 +53,14 @@ export default function HowMuch() {
   }
 
   const next = () => {
+    // `20.` is 20 from here on: the draft, the review and the payment all hold the settled amount.
+    const settled = parseAmount(draft.amount) ?? '0'
+    useDraft.setState({ amount: settled })
     const base = {
       payer: { address: account.address, name: account.name },
       recipient,
       currency: draft.currency,
-      amount: draft.amount,
+      amount: settled,
       note: draft.note
     }
     if (holding) {

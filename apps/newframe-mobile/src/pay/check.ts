@@ -145,10 +145,15 @@ function checkActions(review: Review) {
  * schema had `minToAmount`. Any of these, where a quote or order states them, is read here.
  */
 export function statedTolerance(...payloads: unknown[]) {
-  const found: Array<{ field: 'maxSlippage' | 'minToAmount'; value: unknown }> = []
+  // `unread`: the answer nests deeper than this search goes, so what it states there is not known.
+  const found: Array<{ field: 'maxSlippage' | 'minToAmount' | 'unread'; value: unknown }> = []
   const seen = new Set<unknown>()
   const walk = (value: unknown, depth: number) => {
-    if (!value || typeof value !== 'object' || seen.has(value) || depth > 8) {
+    if (!value || typeof value !== 'object' || seen.has(value)) {
+      return
+    }
+    if (depth > 8) {
+      found.push({ field: 'unread', value })
       return
     }
     seen.add(value)
@@ -240,7 +245,7 @@ export function checkConversion(review: Review, now = Date.now()) {
   // Only an absent field means Flash states nothing. Wherever its answer carries one, a tolerance must be exactly the
   // one sent and a bound must meet the floor; any other value, of any type, refuses.
   for (const { field, value } of statedTolerance(conversion.flash, conversion.quote)) {
-    const decimal = decimalOf(value)
+    const decimal = field === 'unread' ? undefined : decimalOf(value)
     ensure(decimal !== undefined, 'price tolerance')
     ensure(
       field === 'maxSlippage'

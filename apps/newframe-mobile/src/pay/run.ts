@@ -1,7 +1,7 @@
 import type { FlashSubmitOrderRequest } from '@newframe/flash/contracts'
 import { buildFlashActionTransaction, buildFlashSubmitRequest, flashObject } from '@newframe/flash/execution'
 
-import { ADDRESS_REFUSED, AMOUNT_REFUSED, payableAddress, payableAmount } from '../address.ts'
+import { ADDRESS_REFUSED, AMOUNT_REFUSED, parseAmount, payableAddress, payableAmount } from '../address.ts'
 import type { ActivityRow } from '../db.ts'
 import {
   MAX_ORDER_LIFETIME_SECONDS,
@@ -38,14 +38,23 @@ export type PaymentPorts = {
   receipt(hash: string, chainId: number): Promise<{ status: number } | null>
   /** How many transactions from this address the network has mined. */
   minedNonce(address: string, chainId: number): Promise<number>
+  /**
+   * The transaction as the node knows it: its block once mined, null while queued; null overall when the node does
+   * not know the hash. Throws when the node cannot say. Nodes keep receipts for less time than transactions.
+   */
+  transaction(hash: string, chainId: number): Promise<{ blockNumber: number | null } | null>
   signTypedData(key: string, typedData: unknown): Promise<string>
   submitOrder(request: FlashSubmitOrderRequest): Promise<{ orderId: string }>
-  /** The payer's orders, most recent first; throws when Flash cannot say. */
-  orders(payer: string): Promise<unknown[]>
+  /** One page of the payer's orders, most recent first, and the token for the next; throws when Flash cannot say. */
+  orders(payer: string, pageToken?: string): Promise<{ orders: unknown[]; next?: string }>
   /** The order as Flash reports it now, or null when Flash does not know it; throws when Flash cannot say. */
   order(payer: string, orderId: string): Promise<unknown>
   /** Order ids already on other activity rows: never taken for this payment's order. */
   takenOrderIds(exceptRow: string): string[]
+  /** Other rows still looking for an order whose submit got no clear answer. */
+  searchingOrders(exceptRow: string): PlacedOrder[]
+  /** Saves an order id on a row at once, before anything else can look. */
+  claimOrder(rowId: string, orderId: string): void
   /** Resolves when the order may have changed (a stream update), or after a fallback delay. */
   orderChanged(payer: string, orderId: string): Promise<void>
   record(row: ActivityRow): void
@@ -57,10 +66,11 @@ export type Outcome =
   | { state: 'sent'; delivered: string; order?: unknown }
   | { state: 'short'; delivered: string; partial: boolean; order?: unknown }
   | { state: 'failed'; message: string }
-  | { state: 'sending' }
+  | { state: 'sending'; unknownStatus?: boolean }
 
 export const NOT_SENT = 'Nothing left your balance.'
 const FEE = 'This account could not cover the network fee.'
+const NO_NODE = 'The network did not answer while the payment was being prepared, so nothing was signed.'
 /** Why a payment ended without being sent, as Activity says it. */
 export const REASONS = {
   refused: 'The network refused it.',
@@ -71,21 +81,38 @@ export const REASONS = {
   closed: 'The app closed before it was sent.',
   fee: 'This account could not cover the network fee.',
   unsigned: 'It could not be signed on this phone.',
+  noNode: 'The network did not answer while it was being prepared.',
   stepRefused: 'The network refused a step before the order.',
   stepPending: 'A step before the order had not gone through.'
 } as const
 export type Reason = keyof typeof REASONS
-/** Reads of a just-placed order can trail it; an order is gone only this long after its deadline. */
+/** Reads of a just-placed order can trail it. */
 const ORDER_GRACE_MS = 60_000
+/**
+ * An order is gone only this long after this phone submitted it, by this phone's own clock: by then its deadline
+ * (at most the longest order lifetime after its quote) has passed however far the phone's clock is from Flash's.
+ */
+const ORDER_GONE_AFTER_MS = MAX_ORDER_LIFETIME_SECONDS * 1000 + ORDER_GRACE_MS
+/** Pages of the payer's orders read when looking for one; past this the answer is unknown, never gone. */
+const MAX_ORDER_PAGES = 10
+/**
+ * How long after signing a node can be expected to still know a transaction it never saw mined: well under the
+ * roughly 50,000 blocks public nodes keep (about a day on Base, a week on Ethereum).
+ */
+const NODE_MEMORY_MS = 12 * 60 * 60_000
 /** A signed transfer the network has not taken is handed over again only this long after signing. */
 export const REBROADCAST_MS = 10 * 60_000
 /** Why a row stays Sending without an answer, as Activity says it. */
 export const UNCONFIRMED = {
   order: 'Flash no longer finds this order, so it could not be confirmed.',
+  ambiguous: 'Another payment matches the same order, so this one could not be confirmed.',
+  status: 'Flash reports a state this app does not know, so it could not be confirmed.',
   transfer:
-    'The network has not taken this payment. It is no longer offered again; it is settled when this account sends another.'
+    'Not confirmed yet. It is no longer offered to the network again; it settles with this account’s next transaction.',
+  forgotten: 'The network no longer reports this payment, so it could not be confirmed.'
 } as const
 
+/** The token a step handles, in words: an approval on a payment with ether approves wrapped ether. */
 type Step = { kind: 'wrap' | 'approval'; symbol: string }
 const stepText = (step: Step) =>
   step.kind === 'wrap' ? 'turns your ether into wrapped ether' : `lets Flash use your ${step.symbol}`
@@ -111,9 +138,9 @@ export function filledAmount(order: unknown) {
  * Only a status Flash is known to end orders with counts: anything else, including a status this app does not know,
  * leaves the payment Sending.
  */
-function orderState(status: unknown): 'filled' | 'ended' | 'open' {
+function orderState(status: unknown): 'filled' | 'ended' | 'open' | 'unknown' {
   if (typeof status !== 'string') {
-    return 'open'
+    return 'unknown'
   }
   const value = status
     .trim()
@@ -123,14 +150,17 @@ function orderState(status: unknown): 'filled' | 'ended' | 'open' {
   if (value === 'filled') {
     return 'filled'
   }
-  return ['cancelled', 'canceled', 'rejected', 'expired', 'terminated'].includes(value) ? 'ended' : 'open'
+  if (['cancelled', 'canceled', 'rejected', 'expired', 'terminated'].includes(value)) {
+    return 'ended'
+  }
+  return ['pending', 'accepted', 'partially-filled', 'open'].includes(value) ? 'open' : 'unknown'
 }
 
 /** The one terminal reading of an order: filled with what arrived, ended after part of it, or ended unfilled. */
 export function orderOutcome(order: unknown, review: Pick<Review, 'amount' | 'conversion'>): Outcome {
   const state = orderState(flashObject(order).status)
-  if (state === 'open') {
-    return { state: 'sending' }
+  if (state === 'open' || state === 'unknown') {
+    return { state: 'sending', ...(state === 'unknown' ? { unknownStatus: true } : {}) }
   }
   const filled = filledAmount(order)
   if (state === 'ended') {
@@ -144,31 +174,43 @@ export function orderOutcome(order: unknown, review: Pick<Review, 'amount' | 'co
     : { state: 'sent', delivered, order }
 }
 
-type TransactionState = 'mined' | 'reverted' | 'nonceUsed' | 'pending'
 /**
- * A used nonce with no receipt is a replacement only once it has stayed that way this long: a node can report the
- * nonce before the receipt, and a pool of nodes can answer the two from different machines.
+ * `nonceUsed`: its nonce is used and the node does not know this hash, on a row young enough that it would. `forgotten`:
+ * the same on a row too old for the node to remember it: no evidence either way.
+ */
+type TransactionState = 'mined' | 'reverted' | 'pending' | 'nonceUsed' | 'forgotten'
+/**
+ * A used nonce with an unknown hash is a replacement only once it has stayed that way this long: a node can report the
+ * nonce before the transaction, and a pool of nodes can answer the two from different machines.
  */
 export const REPLACED_AFTER_MS = 60_000
 
-/** One look at a signed transaction. `nonceUsed`: its nonce is used and no receipt for it was found, yet. */
-async function transactionState(ports: Pick<PaymentPorts, 'receipt' | 'minedNonce'>, sent: Sent) {
-  const status = async (): Promise<TransactionState | undefined> => {
-    const receipt = await ports.receipt(sent.hash, sent.chainId)
-    if (!receipt) {
-      return undefined
-    }
+/**
+ * One look at a signed transaction. Sent on a receipt, or on the node knowing the hash in a block (receipts are
+ * pruned sooner than transactions). Not sent only on a reverted receipt, or a hash the node does not know while the
+ * nonce is used, on a row it would still remember.
+ */
+async function transactionState(
+  ports: Pick<PaymentPorts, 'receipt' | 'minedNonce' | 'transaction' | 'now'>,
+  sent: Sent
+): Promise<TransactionState> {
+  const receipt = await ports.receipt(sent.hash, sent.chainId)
+  if (receipt) {
     return receipt.status === 1 ? 'mined' : 'reverted'
   }
-  const first = await status()
-  if (first) {
-    return first
+  const known = await ports.transaction(sent.hash, sent.chainId)
+  if (known) {
+    return known.blockNumber === null ? 'pending' : 'mined'
   }
   if ((await ports.minedNonce(sent.from, sent.chainId)) <= sent.nonce) {
     return 'pending'
   }
-  // The nonce is used: by this transaction mined since the first look, or by another one.
-  return (await status()) ?? 'nonceUsed'
+  // Mined since the first look, or replaced: look once more before calling the hash unknown.
+  const again = await ports.receipt(sent.hash, sent.chainId)
+  if (again) {
+    return again.status === 1 ? 'mined' : 'reverted'
+  }
+  return ports.now() - (sent.signedAt ?? 0) < NODE_MEMORY_MS ? 'nonceUsed' : 'forgotten'
 }
 
 async function followTransaction(ports: PaymentPorts, sent: Sent, until: number) {
@@ -192,7 +234,7 @@ async function followTransaction(ports: PaymentPorts, sent: Sent, until: number)
 }
 
 /** The signed order as it can be recognised in the payer's order list, and when it can no longer settle. */
-type PlacedOrder = {
+export type PlacedOrder = {
   deadline: number
   /** The token Flash takes (wrapped ether when paying with ether) and the one the payer chose; either may be listed. */
   fromTokens: string[]
@@ -209,44 +251,104 @@ const orderId = (order: unknown) => {
 const sameAddress = (asset: unknown, address: string) =>
   text(flashObject(asset).address).toLowerCase() === address.toLowerCase()
 
+const placedAtOf = (order: Record<string, unknown>) =>
+  Date.parse(text(order.placedAt) || text(order.createdAt))
+/** A deadline or expiry the listed order carries, in milliseconds, when it carries one. */
+function listedDeadline(order: Record<string, unknown>) {
+  for (const field of ['deadline', 'expireTime', 'expiresAt']) {
+    const value = order[field]
+    const number = typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : value
+    if (typeof number === 'number' && Number.isFinite(number)) {
+      return number < 1e12 ? number * 1000 : number
+    }
+    if (typeof value === 'string' && !Number.isNaN(Date.parse(value))) {
+      return Date.parse(value)
+    }
+  }
+  return undefined
+}
+
 /**
- * The payer's order that is this one: same tokens and amount, placed within the order's own lifetime by Flash's clock
- * (its deadline is Flash's), and not an order another activity row already holds.
+ * Whether a listed order can be this signed order: same tokens and amount, placed within the order's own lifetime by
+ * Flash's clock (its deadline is Flash's), and the same deadline where the list carries one.
  */
-export function matchOrder(orders: unknown[], placed: PlacedOrder, taken: string[]) {
-  return orders.find((candidate) => {
-    const order = flashObject(candidate)
-    const placedAt = Date.parse(text(order.placedAt) || text(order.createdAt))
-    return (
-      !taken.includes(orderId(candidate)) &&
-      placed.fromTokens.some((token) => sameAddress(order.targetAsset, token)) &&
-      sameAddress(order.contraAsset, placed.toToken) &&
-      Number(order.qty) === Number(placed.qty) &&
-      placedAt >= placed.deadline - MAX_ORDER_LIFETIME_SECONDS * 1000 &&
-      placedAt <= placed.deadline + ORDER_GRACE_MS
-    )
-  })
+function fits(candidate: unknown, placed: PlacedOrder) {
+  const order = flashObject(candidate)
+  const placedAt = placedAtOf(order)
+  const deadline = listedDeadline(order)
+  return (
+    placed.fromTokens.some((token) => sameAddress(order.targetAsset, token)) &&
+    sameAddress(order.contraAsset, placed.toToken) &&
+    Number(order.qty) === Number(placed.qty) &&
+    placedAt >= placed.deadline - MAX_ORDER_LIFETIME_SECONDS * 1000 &&
+    placedAt <= placed.deadline + ORDER_GRACE_MS &&
+    (deadline === undefined || deadline === placed.deadline)
+  )
+}
+
+/**
+ * The payer's listed order that is this one. Never an order another row holds; and no guess when two listed orders
+ * fit, or the one that fits also fits another row still looking: then it is ambiguous.
+ */
+export function matchOrder(
+  orders: unknown[],
+  placed: PlacedOrder,
+  taken: string[],
+  others: PlacedOrder[] = []
+): { id?: string; ambiguous?: true } {
+  const fitting = orders.filter(
+    (order) => orderId(order) && !taken.includes(orderId(order)) && fits(order, placed)
+  )
+  if (fitting.length > 1 || (fitting.length === 1 && others.some((other) => fits(fitting[0], other)))) {
+    return { ambiguous: true }
+  }
+  return fitting.length === 1 ? { id: orderId(fitting[0]) } : {}
 }
 
 const orderGone = (ports: Pick<PaymentPorts, 'now'>, placed: PlacedOrder) =>
-  ports.now() > placed.deadline + ORDER_GRACE_MS
+  ports.now() > placed.submittedAt + ORDER_GONE_AFTER_MS
+
+type Look = { found?: string; gone?: true; ambiguous?: true }
 
 /**
- * One look in the payer's list for an order whose submit got no clear answer. Gone only when Flash answered, after
- * the order's deadline, with a list that does not hold it; a list Flash could not give proves nothing.
+ * One look in the payer's list for an order whose submit got no clear answer, page by page until the listed orders
+ * are older than this one could be. A found order is claimed for the row before anything else can look. Gone only
+ * when Flash answered every page, long after the order's deadline, without it; an unread page, or the page bound,
+ * proves nothing.
  */
 async function lookForOrder(
-  ports: Pick<PaymentPorts, 'orders' | 'now' | 'takenOrderIds'>,
+  ports: Pick<PaymentPorts, 'orders' | 'now' | 'takenOrderIds' | 'searchingOrders' | 'claimOrder'>,
   payer: string,
   placed: PlacedOrder,
   rowId: string
-): Promise<{ found?: string; gone?: true }> {
+): Promise<Look> {
   const late = orderGone(ports, placed)
-  const found = matchOrder(await ports.orders(payer), placed, ports.takenOrderIds(rowId))
-  if (found && orderId(found)) {
-    return { found: orderId(found) }
+  const listed: unknown[] = []
+  let token: string | undefined
+  let complete = false
+  for (let page = 0; page < MAX_ORDER_PAGES; page += 1) {
+    const { orders, next } = await ports.orders(payer, token)
+    listed.push(...orders)
+    const oldest = orders.at(-1)
+    const pastIt =
+      oldest !== undefined &&
+      placedAtOf(flashObject(oldest)) < placed.deadline - MAX_ORDER_LIFETIME_SECONDS * 1000
+    if (!next || pastIt) {
+      complete = true
+      break
+    }
+    token = next
   }
-  return late ? { gone: true } : {}
+  // Matching and claiming run together, with no wait between them, so two rows never take one order.
+  const match = matchOrder(listed, placed, ports.takenOrderIds(rowId), ports.searchingOrders(rowId))
+  if (match.ambiguous) {
+    return { ambiguous: true }
+  }
+  if (match.id) {
+    ports.claimOrder(rowId, match.id)
+    return { found: match.id }
+  }
+  return late && complete ? { gone: true } : {}
 }
 
 /** Looks until the order is found, Flash says it is gone, or the screen stops waiting. */
@@ -256,11 +358,11 @@ async function findOrder(
   placed: PlacedOrder,
   rowId: string,
   until: number
-) {
+): Promise<Look> {
   while (ports.now() < until) {
     try {
       const look = await lookForOrder(ports, payer, placed, rowId)
-      if (look.found || look.gone) {
+      if (look.found || look.gone || look.ambiguous) {
         return look
       }
     } catch {
@@ -278,6 +380,7 @@ async function followOrder(
   placed: PlacedOrder,
   until: number
 ): Promise<Outcome> {
+  let unknownStatus = false
   while (ports.now() < until) {
     try {
       const order = await ports.order(review.payer.address, id)
@@ -293,12 +396,21 @@ async function followOrder(
       if (outcome.state !== 'sending') {
         return outcome
       }
+      unknownStatus = outcome.unknownStatus === true
     } catch {
       // Flash could not say this time; the order exists, so keep following it.
     }
     await ports.orderChanged(review.payer.address, id)
   }
-  return { state: 'sending' }
+  return { state: 'sending', unknownStatus }
+}
+
+function settledAmounts(review: Review): Review {
+  const amount = parseAmount(review.amount) ?? review.amount
+  const spendAmount = parseAmount(review.spendAmount) ?? review.spendAmount
+  return amount === review.amount && spendAmount === review.spendAmount
+    ? review
+    : { ...review, amount, spendAmount }
 }
 
 /** Only a definite refusal: Flash answered and turned the order down. Anything else may have placed it. */
@@ -332,13 +444,15 @@ export async function runPayment(
 }
 
 async function run(
-  review: Review,
+  typed: Review,
   ports: PaymentPorts,
   id: string,
   waitMs: number,
   markOut: () => void
 ): Promise<Outcome> {
   const until = ports.now() + waitMs
+  // Amounts are read one way everywhere: `20.` is 20.
+  const review = settledAmounts(typed)
   // Whatever the entry point, the runner itself pays no zero address and no zero amount.
   if (!payableAddress(review.recipient.address)) {
     return { state: 'failed', message: `${ADDRESS_REFUSED} ${NOT_SENT}` }
@@ -373,6 +487,17 @@ async function run(
       message: error instanceof Error ? error.message : NOT_SENT
     }
   }
+  // Face ID can take a while: the quote's age and the order's deadline are checked again before anything is signed.
+  if (review.conversion) {
+    if (ports.now() - review.conversion.quotedAt > STALE_MS) {
+      return { state: 'failed', message: `The price was out of date, so nothing was signed. ${NOT_SENT}` }
+    }
+    try {
+      checkConversion(review, ports.now())
+    } catch {
+      return { state: 'failed', message: `The order’s time ran out, so nothing was signed. ${NOT_SENT}` }
+    }
+  }
   const row: ActivityRow = {
     id,
     kind: 'sent',
@@ -399,15 +524,21 @@ async function run(
     })
     ports.record({ ...row })
   }
+  /** A final row keeps no signed bytes: they are only ever needed to hand a Sending transfer over again. */
+  const withoutBytes = () => {
+    const { raw: _raw, ...tx } = flashObject(detail().tx)
+    return Object.keys(tx).length ? { tx } : {}
+  }
   const fail = (message: string, reason: Reason): Outcome => {
-    save('failed', { reason })
+    save('failed', { reason, ...withoutBytes() })
     return { state: 'failed', message }
   }
   const finish = (outcome: Outcome): Outcome => {
     if (outcome.state === 'sent' || outcome.state === 'short') {
       save('sent', {
         delivered: outcome.delivered,
-        short: outcome.state === 'short'
+        short: outcome.state === 'short',
+        ...withoutBytes()
       })
     }
     return outcome
@@ -434,9 +565,14 @@ async function run(
     }
     return sent
   }
-  /** Why signing failed, in the person's words: the fee, or the signing itself. */
-  const unsigned = (error: unknown): [string, Reason] =>
-    flashObject(error).code === 'INSUFFICIENT_FUNDS' ? [FEE, 'fee'] : [REASONS.unsigned, 'unsigned']
+  /** Why nothing was signed, in the person's words: the fee, a node that did not answer, or the signing itself. */
+  const unsigned = (error: unknown): [string, Reason] => {
+    const raw = flashObject(error)
+    if (raw.code === 'INSUFFICIENT_FUNDS') {
+      return [FEE, 'fee']
+    }
+    return raw.stage === 'prepare' ? [NO_NODE, 'noNode'] : [REASONS.unsigned, 'unsigned']
+  }
   // Recent shows the payment as Sending from the moment Face ID unlocks the key.
   save('sending', {})
 
@@ -456,7 +592,10 @@ async function run(
       )
     }
     if (state === 'dropped') {
-      return fail(`${REASONS.replaced} This payment was not sent. ${NOT_SENT}`, 'replaced')
+      return fail(
+        `${REASONS.replaced} This payment was not sent, and none of its amount left your balance.`,
+        'replaced'
+      )
     }
     return state === 'pending' ? { state: 'sending' } : finish({ state: 'sent', delivered: review.amount })
   }
@@ -474,7 +613,7 @@ async function run(
     if (!action) {
       continue
     }
-    const step: Step = { kind, symbol: review.spend.symbol }
+    const step: Step = { kind, symbol: review.spend.isNative ? 'wrapped ether' : review.spend.symbol }
     let sent: Sent
     try {
       sent = await send(buildFlashActionTransaction(action, review.spend.chainId).transaction, kind)
@@ -539,9 +678,19 @@ async function run(
     }
   }
   if (!placedId) {
-    const found = await findOrder(ports, review.payer.address, placed, id, until)
+    const found = await findOrder(
+      { ...ports, claimOrder: (_row, orderId) => save('sending', { orderId }) },
+      review.payer.address,
+      placed,
+      id,
+      until
+    )
     if (found.gone) {
       return fail(`${REASONS.noRecord} ${notSent()}`, 'noRecord')
+    }
+    if (found.ambiguous) {
+      save('sending', { unconfirmed: 'ambiguous' })
+      return { state: 'sending' }
     }
     if (!found.found) {
       return { state: 'sending' }
@@ -550,6 +699,9 @@ async function run(
   }
   save('sending', { orderId: placedId })
   const outcome = await followOrder(ports, review, placedId, placed, until)
+  if (outcome.state === 'sending' && outcome.unknownStatus) {
+    save('sending', { unconfirmed: 'status' })
+  }
   if (outcome.state === 'failed') {
     return fail(`${outcome.message} ${notSent()}`, 'unfilled')
   }
@@ -558,27 +710,61 @@ async function run(
 
 type ReconcilePorts = Pick<
   PaymentPorts,
-  'receipt' | 'minedNonce' | 'broadcast' | 'order' | 'orders' | 'now' | 'takenOrderIds'
+  | 'receipt'
+  | 'minedNonce'
+  | 'transaction'
+  | 'broadcast'
+  | 'order'
+  | 'orders'
+  | 'now'
+  | 'takenOrderIds'
+  | 'searchingOrders'
+  | 'claimOrder'
 >
 
 /**
- * One look at a Sending row the app is not already following. Returns the row updated, or null while still unknown.
+ * One look at a Sending row the app is not already following. Returns the row updated, or null while nothing changed.
  * A row is called not sent only for a reason the network or Flash gave, or because nothing ever went out: a
- * transaction's hash and an order's details are saved before either is sent.
+ * transaction's hash and an order's details are saved before either is sent. With no evidence either way it stays
+ * Sending and says it could not be confirmed.
  */
 export async function reconcile(row: ActivityRow, ports: ReconcilePorts): Promise<ActivityRow | null> {
-  const detail = flashObject(JSON.parse(row.detail))
-  const update = (status: ActivityRow['status'], change: Record<string, unknown>) => ({
-    ...row,
-    status,
-    detail: JSON.stringify({ ...detail, ...change })
-  })
-  const payer = typeof detail.payer === 'string' ? detail.payer : row.account
   try {
+    const detail = flashObject(JSON.parse(row.detail))
+    const update = (status: ActivityRow['status'], change: Record<string, unknown>) => ({
+      ...row,
+      status,
+      detail: JSON.stringify({ ...detail, ...change })
+    })
+    const note = (unconfirmed: keyof typeof UNCONFIRMED, change: Record<string, unknown> = {}) =>
+      detail.unconfirmed === unconfirmed && Object.keys(change).length === 0
+        ? null
+        : update('sending', { ...change, unconfirmed })
+    const payer = typeof detail.payer === 'string' ? detail.payer : row.account
     const tx = flashObject(detail.tx)
     if (typeof tx.hash === 'string') {
       const sent = tx as unknown as Sent
+      const { raw: _raw, ...kept } = sent
       const state = await transactionState(ports, sent)
+      if (state === 'mined') {
+        return update('sent', {
+          tx: kept,
+          delivered: row.amount,
+          unconfirmed: undefined,
+          nonceUsedAt: undefined
+        })
+      }
+      if (state === 'reverted') {
+        return update('failed', {
+          tx: kept,
+          reason: 'refused',
+          unconfirmed: undefined,
+          nonceUsedAt: undefined
+        })
+      }
+      if (state === 'forgotten') {
+        return note('forgotten', typeof sent.raw === 'string' ? { tx: kept } : {})
+      }
       if (state === 'nonceUsed') {
         const since = typeof detail.nonceUsedAt === 'number' ? detail.nonceUsedAt : undefined
         if (since === undefined) {
@@ -587,28 +773,25 @@ export async function reconcile(row: ActivityRow, ports: ReconcilePorts): Promis
         if (ports.now() - since < REPLACED_AFTER_MS) {
           return null
         }
+        return update('failed', {
+          tx: kept,
+          reason: 'replaced',
+          unconfirmed: undefined,
+          nonceUsedAt: undefined
+        })
       }
-      if (state === 'pending') {
-        if (typeof sent.raw !== 'string') {
-          return null
-        }
-        if (ports.now() - (sent.signedAt ?? 0) < REBROADCAST_MS) {
-          // It may never have reached the network: hand it over again. A copy the node already has changes nothing.
-          await ports.broadcast(sent.raw, sent.chainId).catch(() => undefined)
-          return null
-        }
+      // Pending: a used-nonce mark from an earlier look no longer holds.
+      const cleared = detail.nonceUsedAt === undefined ? {} : { nonceUsedAt: undefined }
+      if (typeof sent.raw === 'string' && ports.now() - (sent.signedAt ?? 0) < REBROADCAST_MS) {
+        // It may never have reached the network: hand it over again. A copy the node already has changes nothing.
+        await ports.broadcast(sent.raw, sent.chainId).catch(() => undefined)
+        return Object.keys(cleared).length ? update('sending', cleared) : null
+      }
+      if (typeof sent.raw === 'string') {
         // Too old to send now: the bytes go, and the nonce settles it (this hash mined: sent; another: not sent).
-        const { raw: _raw, ...kept } = sent
-        return update('sending', { tx: kept, unconfirmed: 'transfer' })
+        return update('sending', { ...cleared, tx: kept, unconfirmed: 'transfer' })
       }
-      const { raw: _raw, ...kept } = sent
-      if (state === 'nonceUsed') {
-        return update('failed', { tx: kept, unconfirmed: undefined, reason: 'replaced' })
-      }
-      if (state === 'mined') {
-        return update('sent', { tx: kept, delivered: row.amount, unconfirmed: undefined })
-      }
-      return update('failed', { tx: kept, unconfirmed: undefined, reason: 'refused' })
+      return Object.keys(cleared).length ? update('sending', cleared) : null
     }
     const placed = flashObject(detail.order) as unknown as PlacedOrder | undefined
     if (!placed || typeof placed.deadline !== 'number') {
@@ -621,25 +804,32 @@ export async function reconcile(row: ActivityRow, ports: ReconcilePorts): Promis
       if (look.gone) {
         return update('failed', { reason: 'noRecord' })
       }
+      if (look.ambiguous) {
+        return note('ambiguous')
+      }
       if (!look.found) {
         return null
       }
       id = look.found
     }
+    const claimed = id === detail.orderId ? {} : { orderId: id }
     const order = await ports.order(payer, id)
     if (order === null) {
       // Flash no longer finds an order it took: not proof nothing was sent. It stays Sending, unconfirmed.
-      if (orderGone(ports, placed) && detail.unconfirmed !== 'order') {
-        return update('sending', { orderId: id, unconfirmed: 'order' })
+      if (orderGone(ports, placed)) {
+        return note('order', claimed)
       }
-      return id === detail.orderId ? null : update('sending', { orderId: id })
+      return Object.keys(claimed).length ? update('sending', claimed) : null
     }
     const outcome = orderOutcome(order, { amount: row.amount, conversion: undefined })
     if (outcome.state === 'failed') {
       return update('failed', { orderId: id, reason: 'unfilled', unconfirmed: undefined })
     }
     if (outcome.state === 'sending') {
-      return id === detail.orderId ? null : update('sending', { orderId: id })
+      if (outcome.unknownStatus) {
+        return note('status', claimed)
+      }
+      return Object.keys(claimed).length ? update('sending', claimed) : null
     }
     return update('sent', {
       orderId: id,
@@ -648,7 +838,7 @@ export async function reconcile(row: ActivityRow, ports: ReconcilePorts): Promis
       unconfirmed: undefined
     })
   } catch {
-    // Still unknown; looked at again next time.
+    // Unreadable or still unknown; looked at again next time.
   }
   return null
 }

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, jest } from 'bun:test'
 
 import { FLASH_REQUESTS_PER_SECOND, rateLimited } from '../data/rate.ts'
-import { STALE_MS, renewEvery, reviewFreshness } from './renew.ts'
+import { CHANGE_HOLD_MS, RENEW_MS, STALE_MS, renewAtOnce, renewEvery, reviewFreshness } from './renew.ts'
 
 afterEach(() => {
   jest.useRealTimers()
@@ -84,7 +84,7 @@ describe('a review’s age', () => {
   it('says so when renewals keep failing', () => {
     expect(reviewFreshness({ quotedAt, now: quotedAt + STALE_MS + 1, failures: 1 }).note).toBeUndefined()
     expect(reviewFreshness({ quotedAt, now: quotedAt + STALE_MS + 1, failures: 2 }).note).toMatch(
-      /could not be updated/
+      /did not answer/
     )
   })
 
@@ -98,5 +98,28 @@ describe('a review’s age', () => {
     await minute()
     renewal.stop()
     expect(results).toEqual([false, false, false, false])
+  })
+})
+
+describe('the review after a renewal', () => {
+  const quotedAt = 1_000_000
+  it('holds Pay for a moment after the cost changed, then shows the new cost payable', () => {
+    const changedAt = quotedAt
+    expect(reviewFreshness({ quotedAt, now: quotedAt + 200, changedAt, failures: 0 }).payable).toBe(false)
+    expect(
+      reviewFreshness({ quotedAt, now: quotedAt + CHANGE_HOLD_MS, changedAt, failures: 0 }).payable
+    ).toBe(true)
+  })
+
+  it('renews at once when it opens on a quote older than one interval', () => {
+    expect(renewAtOnce(quotedAt, quotedAt + RENEW_MS)).toBe(false)
+    expect(renewAtOnce(quotedAt, quotedAt + RENEW_MS + 1)).toBe(true)
+  })
+
+  it('says what went wrong with the renewals', () => {
+    const stale = { quotedAt, now: quotedAt + STALE_MS + 1, failures: 2 }
+    expect(reviewFreshness({ ...stale, failure: 'not-enough' }).note).toMatch(/no longer covers/)
+    expect(reviewFreshness({ ...stale, failure: 'no-converge' }).note).toMatch(/no price/)
+    expect(reviewFreshness({ ...stale, failure: 'error' }).note).toMatch(/did not answer/)
   })
 })

@@ -29,7 +29,9 @@ const OrderIdSchema = z.string().min(1)
 const SignatureSchema = z.string().min(1)
 const ListOptionsSchema = z.object({
   status: z.union([z.string(), z.array(z.string())]).optional(),
-  pageSize: z.number().int().positive().optional()
+  pageSize: z.number().int().positive().optional(),
+  /** Flash's `nextPageToken` from the page before. */
+  pageToken: z.string().min(1).optional()
 })
 const QuoteFunction = z.function({
   input: [FlashBoundQuoteRequestSchema],
@@ -171,6 +173,9 @@ export function createFlashApi(options: FlashApiOptions = {}) {
       }
       if (options.pageSize) {
         query.set('pageSize', String(Math.min(200, options.pageSize)))
+      }
+      if (options.pageToken) {
+        query.set('pageToken', options.pageToken)
       }
       return FlashListOrdersResponseSchema.parse(await request(`/orders?${query}`))
     }),

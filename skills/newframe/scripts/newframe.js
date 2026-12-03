@@ -6432,7 +6432,10 @@ var FlashSubmitResponseSchema = looseObject({
   ...response,
   orderId: string2().parse(response.orderId ?? response.order?.orderId ?? response.order?.id ?? response.id)
 }));
-var FlashListOrdersResponseSchema = union([array(FlashWireOrderSchema), looseObject({ orders: array(FlashWireOrderSchema) })]).transform((response) => Array.isArray(response) ? { orders: response } : response);
+var FlashListOrdersResponseSchema = union([
+  array(FlashWireOrderSchema),
+  looseObject({ orders: array(FlashWireOrderSchema), nextPageToken: string2().nullish() })
+]).transform((response) => Array.isArray(response) ? { orders: response } : response);
 var FlashGetOrderResponseSchema = union([
   looseObject({
     order: FlashWireOrderSchema,
@@ -6964,7 +6967,8 @@ var OrderIdSchema = string2().min(1);
 var SignatureSchema = string2().min(1);
 var ListOptionsSchema = object({
   status: union([string2(), array(string2())]).optional(),
-  pageSize: number2().int().positive().optional()
+  pageSize: number2().int().positive().optional(),
+  pageToken: string2().min(1).optional()
 });
 var QuoteFunction = _function({
   input: [FlashBoundQuoteRequestSchema],
@@ -7068,6 +7072,9 @@ function createFlashApi(options = {}) {
       }
       if (options.pageSize) {
         query.set("pageSize", String(Math.min(200, options.pageSize)));
+      }
+      if (options.pageToken) {
+        query.set("pageToken", options.pageToken);
       }
       return FlashListOrdersResponseSchema.parse(await request(`/orders?${query}`));
     }),

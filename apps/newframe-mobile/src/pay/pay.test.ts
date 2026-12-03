@@ -21,7 +21,8 @@ import {
   UNCONFIRMED,
   reconcile,
   runPayment,
-  type PaymentPorts
+  type PaymentPorts,
+  type PlacedOrder
 } from './run.ts'
 import { typedDataHash } from './typedData.ts'
 
@@ -370,8 +371,10 @@ describe('running a payment', () => {
     fill = { status: 'ORDER_STATUS_FILLED', filledOutputAmount: '20.003' },
     stepStatus = 1,
     listFails = false,
-    taken = []
+    taken = [],
+    searching = []
   }: {
+    searching?: PlacedOrder[]
     listFails?: boolean
     taken?: string[]
     broadcast?: 'takes' | 'takes-then-throws' | 'refuses'
@@ -386,6 +389,8 @@ describe('running a payment', () => {
     const receipts = new Map<string, number>()
     const orders: Array<Record<string, unknown>> = []
     const rows: ActivityRow[] = []
+    const claims: Record<string, string> = {}
+    const broadcasted = new Set<string>()
     const calls = { readKey: 0, broadcasts: [] as string[], submits: 0 }
     const take = (raw: string) => {
       const entry = mempool.get(raw)
@@ -426,6 +431,7 @@ describe('running a payment', () => {
           mempool.set(raw, { nonce: 0, step: false })
         }
         if (broadcast !== 'refuses') {
+          broadcasted.add(raw)
           take(raw)
         }
         if (broadcast !== 'takes') {
@@ -462,9 +468,19 @@ describe('running a payment', () => {
         if (listFails) {
           throw new Error('Network request failed')
         }
-        return orders
+        return { orders }
       },
-      takenOrderIds: () => taken,
+      takenOrderIds: () => [...taken, ...Object.values(claims)],
+      searchingOrders: () => searching,
+      claimOrder: (row, id) => {
+        claims[row] = id
+      },
+      transaction: async (hash) => {
+        if (receipts.has(hash)) {
+          return { blockNumber: 1 }
+        }
+        return broadcasted.has(hash) ? { blockNumber: null } : null
+      },
       order: async (_payer, id) => {
         const order = orders.find((candidate) => candidate.orderId === id)
         return order && fill ? { ...order, ...fill } : (order ?? null)
@@ -541,10 +557,15 @@ describe('running a payment', () => {
   })
 
   it('stays Sending while nothing says otherwise, and a timer alone never calls it not sent', async () => {
-    const { ports, last, advance } = world({ mined: 'never' })
+    const { ports, last, advance, detail } = world({ mined: 'never' })
     expect((await runPayment(transfer(), ports, 'p3', 10_000)).state).toBe('sending')
     advance(24 * 60 * 60_000)
-    expect((await reconcile(last(), ports))?.status ?? 'sending').toBe('sending')
+    const day = await reconcile(last(), ports)
+    expect(day).toMatchObject({ status: 'sending' })
+    expect(detail(day!)).toMatchObject({ unconfirmed: 'transfer' })
+    expect(detail(day!).tx?.raw).toBeUndefined()
+    // Nothing changes on the next look: still Sending, no new row written.
+    expect(await reconcile(day!, ports)).toBeNull()
   })
 
   it('killed after saving the hash but before broadcasting: the next look broadcasts it again', async () => {
@@ -614,7 +635,7 @@ describe('running a payment', () => {
     expect((await runPayment(conversion(), ports, 'p9', 10_000)).state).toBe('sending')
     expect(detail().order?.hash).toBe(typedDataHash(order()))
     expect(await reconcile(last(), ports)).toBeNull()
-    advance(10 * 60_000)
+    advance(17 * 60_000)
     const gone = await reconcile(last(), ports)
     expect(gone).toMatchObject({ status: 'failed' })
     expect(detail(gone!).reason).toBe('noRecord')
@@ -625,7 +646,7 @@ describe('running a payment', () => {
     expect((await runPayment(conversion(), ports, 'p10', 10_000)).state).toBe('sending')
     forget()
     expect(await reconcile(last(), ports)).toBeNull()
-    advance(10 * 60_000)
+    advance(17 * 60_000)
     const unconfirmed = await reconcile(last(), ports)
     expect(unconfirmed).toMatchObject({ status: 'sending' })
     expect(detail(unconfirmed!)).toMatchObject({ orderId: 'order-1', unconfirmed: 'order' })
@@ -653,21 +674,28 @@ describe('running a payment', () => {
     expect(bob.detail().orderId).toBeUndefined()
   })
 
-  it('finds its order however far the phone’s clock is from Flash’s', async () => {
-    const { ports, orders, detail } = world({ submit: 'takes-then-times-out' })
-    // Flash placed it ten minutes before this phone thinks it submitted, still within the order's own lifetime.
-    const skewed = {
-      ...ports,
-      submitOrder: async (request: never) => {
-        const result = ports.submitOrder(request)
-        await result.catch(() => undefined)
-        orders[0] = { ...orders[0], placedAt: new Date(NOW - 10 * 60_000).toISOString() }
-        return result
-      }
-    }
+  it('a phone clock minutes ahead of Flash’s neither misses the order nor calls it gone early', async () => {
+    // Flash's clock: the order is placed at NOW with a deadline five minutes on. The phone reads four minutes later.
+    const { ports, orders, last, advance } = world({ submit: 'unreachable' })
+    const ahead = { ...ports, now: () => ports.now() + 4 * 60_000 }
     const typed = order({ deadline: String(NOW / 1000 + 300) })
-    expect((await runPayment(conversion({ typed }), skewed, 'p16')).state).toBe('sent')
-    expect(detail().orderId).toBe('order-1')
+    const review = conversion({ typed })
+    // Quoted just now, by the phone's own clock.
+    review.conversion!.quotedAt = ahead.now()
+    expect((await runPayment(review, ahead, 'p16', 5_000)).state).toBe('sending')
+    // By the phone's clock the deadline and its grace have passed; Flash's list does not hold the order yet.
+    advance(3 * 60_000)
+    expect(await reconcile(last(), ahead)).toBeNull()
+    orders.push({
+      orderId: 'late',
+      targetAsset: { address: usdc.address },
+      contraAsset: { address: eurc.address },
+      qty: '22.017615',
+      placedAt: new Date(NOW).toISOString(),
+      status: 'ORDER_STATUS_FILLED',
+      filledOutputAmount: '20.003'
+    })
+    expect(await reconcile(last(), ahead)).toMatchObject({ status: 'sent' })
   })
 
   it('a reverted or unconfirmed approval never says the step went through', async () => {
@@ -813,6 +841,261 @@ describe('running a payment', () => {
 
     const reverted = await runPayment(transfer(), world({ mined: 0 }).ports, 'p23')
     expect(reverted.state === 'failed' && /network fee was paid/.test(reverted.message)).toBe(true)
+  })
+
+  describe('a transfer after the node prunes its receipt', () => {
+    const sentRow = (detail: Record<string, unknown>): ActivityRow => ({
+      id: 'old',
+      kind: 'sent',
+      account: payer,
+      counterparty: maya,
+      amount: '20',
+      currency: 'USD',
+      chainId: FLASH_ANVIL_CHAIN_ID,
+      note: '',
+      status: 'sending',
+      detail: JSON.stringify({ payer, ...detail }),
+      createdAt: NOW
+    })
+    const tx = (signedAt: number) => ({
+      tx: { hash: '0xabc', nonce: 0, from: payer, chainId: FLASH_ANVIL_CHAIN_ID, signedAt }
+    })
+
+    it('is sent when the node knows the hash in a block, with no receipt', async () => {
+      const { ports } = world()
+      const known = {
+        ...ports,
+        receipt: async () => null,
+        transaction: async () => ({ blockNumber: 19_000_000 }),
+        minedNonce: async () => 5
+      }
+      expect(await reconcile(sentRow(tx(NOW - 8 * 24 * 60 * 60_000)), known)).toMatchObject({
+        status: 'sent'
+      })
+    })
+
+    it('is not sent when a recent row’s hash is unknown and its nonce used, after a minute', async () => {
+      const { ports, advance } = world()
+      const unknown = {
+        ...ports,
+        receipt: async () => null,
+        transaction: async () => null,
+        minedNonce: async () => 5
+      }
+      const seen = await reconcile(sentRow(tx(NOW)), unknown)
+      expect(seen).toMatchObject({ status: 'sending' })
+      advance(REPLACED_AFTER_MS)
+      expect(await reconcile(seen!, unknown)).toMatchObject({ status: 'failed' })
+    })
+
+    it('could not be confirmed when an old row’s hash is unknown: no evidence either way', async () => {
+      const { ports, advance } = world()
+      const unknown = {
+        ...ports,
+        receipt: async () => null,
+        transaction: async () => null,
+        minedNonce: async () => 5
+      }
+      const row = sentRow(tx(NOW))
+      advance(8 * 24 * 60 * 60_000)
+      const old = await reconcile(row, unknown)
+      expect(old).toMatchObject({ status: 'sending' })
+      expect(JSON.parse(old!.detail)).toMatchObject({ unconfirmed: 'forgotten' })
+      advance(REPLACED_AFTER_MS)
+      expect(await reconcile(old!, unknown)).toBeNull()
+    })
+
+    it('a pending look after a used-nonce look clears the mark', async () => {
+      const { ports } = world()
+      const used = {
+        ...ports,
+        receipt: async () => null,
+        transaction: async () => null,
+        minedNonce: async () => 5
+      }
+      const marked = await reconcile(sentRow(tx(NOW)), used)
+      expect(JSON.parse(marked!.detail)).toHaveProperty('nonceUsedAt')
+      const queued = { ...ports, receipt: async () => null, transaction: async () => ({ blockNumber: null }) }
+      const cleared = await reconcile(marked!, queued)
+      expect(JSON.parse(cleared!.detail)).not.toHaveProperty('nonceUsedAt')
+    })
+  })
+
+  it('pays “20.” as 20', async () => {
+    const { ports } = world()
+    const review = transferReview(
+      {
+        payer: { address: payer },
+        recipient: { address: maya, known: true },
+        currency: 'USD',
+        amount: '20.',
+        note: ''
+      },
+      { chainId: FLASH_ANVIL_CHAIN_ID }
+    )
+    expect(await runPayment(review, ports, 'p25')).toEqual({ state: 'sent', delivered: '20' })
+  })
+
+  describe('identical payments and their orders', () => {
+    const listed = (orderId: string, extra: Record<string, unknown> = {}) => ({
+      orderId,
+      funderAddress: payer,
+      targetAsset: { address: usdc.address },
+      contraAsset: { address: eurc.address },
+      qty: '22.017615',
+      placedAt: new Date(NOW).toISOString(),
+      status: 'ORDER_STATUS_FILLED',
+      filledOutputAmount: '20.003',
+      ...extra
+    })
+
+    it('two listed orders that both fit: no guess, the row could not be confirmed', async () => {
+      const { ports, orders, detail } = world({ submit: 'unreachable' })
+      orders.push(listed('a'), listed('b'))
+      expect((await runPayment(conversion(), ports, 'p26', 10_000)).state).toBe('sending')
+      expect(detail()).toMatchObject({ unconfirmed: 'ambiguous' })
+      expect(detail().orderId).toBeUndefined()
+    })
+
+    it('one order that fits this row and another still looking: no guess', async () => {
+      const typed = order()
+      const placed: PlacedOrder = {
+        deadline: Number(typed.message.deadline) * 1000,
+        fromTokens: [usdc.address],
+        toToken: eurc.address,
+        qty: '22.017615',
+        submittedAt: NOW
+      }
+      const { ports, orders, detail } = world({ submit: 'unreachable', searching: [placed] })
+      orders.push(listed('a'))
+      expect((await runPayment(conversion({ typed }), ports, 'p27', 10_000)).state).toBe('sending')
+      expect(detail()).toMatchObject({ unconfirmed: 'ambiguous' })
+    })
+
+    it('a listed deadline picks this order out of identical ones', async () => {
+      const typed = order()
+      const deadline = Number(typed.message.deadline)
+      const { ports, orders, detail } = world({ submit: 'unreachable' })
+      orders.push(listed('other', { deadline: deadline + 30 }), listed('mine', { deadline }))
+      expect((await runPayment(conversion({ typed }), ports, 'p28')).state).toBe('sent')
+      expect(detail().orderId).toBe('mine')
+    })
+
+    it('the claim is saved before Flash is asked about the order', async () => {
+      const { ports, orders, rows } = world({ submit: 'unreachable' })
+      orders.push(listed('a'))
+      let claimedFirst = false
+      const watched = {
+        ...ports,
+        order: async (who: string, id: string) => {
+          claimedFirst = (JSON.parse(rows.at(-1)?.detail ?? '{}') as { orderId?: string }).orderId === id
+          return ports.order(who, id)
+        }
+      }
+      await runPayment(conversion(), watched, 'p29')
+      expect(claimedFirst).toBe(true)
+    })
+  })
+
+  describe('reading the order list page by page', () => {
+    const newer = (index: number) => ({
+      orderId: `desk-${index}`,
+      targetAsset: { address: FLASH_WETH_ADDRESS },
+      contraAsset: { address: usdc.address },
+      qty: '1',
+      placedAt: new Date(NOW + 60_000).toISOString(),
+      status: 'ORDER_STATUS_FILLED'
+    })
+    it('finds the order behind twenty newer ones from the desktop', async () => {
+      const { ports, orders, detail } = world({ submit: 'takes-then-times-out' })
+      const paged = {
+        ...ports,
+        orders: async (_payer: string, token?: string) =>
+          token ? { orders } : { orders: Array.from({ length: 20 }, (_, index) => newer(index)), next: 'p2' }
+      }
+      expect((await runPayment(conversion(), paged, 'p30')).state).toBe('sent')
+      expect(detail().orderId).toBe('order-1')
+    })
+
+    it('when every page Flash gives is newer and the page bound is hit, the order is unknown, not gone', async () => {
+      const { ports, last, advance } = world({ submit: 'unreachable' })
+      expect((await runPayment(conversion(), ports, 'p31', 5_000)).state).toBe('sending')
+      advance(17 * 60_000)
+      const endless = { ...ports, orders: async () => ({ orders: [newer(0)], next: 'more' }) }
+      expect(await reconcile(last(), endless)).toBeNull()
+    })
+  })
+
+  it('checks the quote’s age and the deadline again after Face ID', async () => {
+    const { ports, calls } = world()
+    const slow = {
+      ...ports,
+      readKey: async (address: string) => {
+        const key = await ports.readKey(address)
+        await ports.sleep(STALE_MS + 1)
+        return key
+      }
+    }
+    const outcome = await runPayment(conversion(), slow, 'p32')
+    expect(outcome.state === 'failed' && /out of date/.test(outcome.message)).toBe(true)
+    expect(calls.submits).toBe(0)
+  })
+
+  it('small cases: an unreadable row, bytes on final rows, wrapped ether named, a node that did not answer', async () => {
+    const { ports } = world()
+    expect(
+      await reconcile(
+        {
+          id: 'bad',
+          kind: 'sent',
+          account: payer,
+          counterparty: maya,
+          amount: '1',
+          currency: 'USD',
+          chainId: 1,
+          note: '',
+          status: 'sending',
+          detail: '{not json',
+          createdAt: NOW
+        },
+        ports
+      )
+    ).toBeNull()
+
+    const sent = world()
+    await runPayment(transfer(), sent.ports, 'p33')
+    expect(sent.detail().tx?.raw).toBeUndefined()
+
+    const amount = parseUnits('0.0092', 18)
+    const withEther = conversion({
+      spend: ether,
+      spendAmount: '0.0092',
+      typed: order({ fromToken: FLASH_WETH_ADDRESS, fromAmount: amount.toString() }),
+      actions: { approval: approve(flashContract, amount, FLASH_WETH_ADDRESS) }
+    })
+    const refused = await runPayment(withEther, world({ stepStatus: 0 }).ports, 'p34')
+    expect(refused.state === 'failed' && /wrapped ether/.test(refused.message)).toBe(true)
+
+    const quiet = world()
+    const timeout = await runPayment(
+      transfer(),
+      {
+        ...quiet.ports,
+        signTransaction: async () => Promise.reject(Object.assign(new Error('timeout'), { stage: 'prepare' }))
+      },
+      'p35'
+    )
+    expect(
+      timeout.state === 'failed' &&
+        /did not answer/.test(timeout.message) &&
+        !/signed on this phone/.test(timeout.message)
+    ).toBe(true)
+  })
+
+  it('an order in a state the app does not know stays Sending, with a note', async () => {
+    const { ports, detail } = world({ fill: { status: 'ORDER_STATUS_SOMETHING_NEW' } })
+    expect((await runPayment(conversion(), ports, 'p36', 10_000)).state).toBe('sending')
+    expect(detail()).toMatchObject({ unconfirmed: 'status' })
   })
 
   it('a row that never got as far as signing is not sent, at once', async () => {

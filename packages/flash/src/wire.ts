@@ -52,7 +52,10 @@ export const FlashSubmitResponseSchema = z
   }))
 
 export const FlashListOrdersResponseSchema = z
-  .union([z.array(FlashWireOrderSchema), z.looseObject({ orders: z.array(FlashWireOrderSchema) })])
+  .union([
+    z.array(FlashWireOrderSchema),
+    z.looseObject({ orders: z.array(FlashWireOrderSchema), nextPageToken: z.string().nullish() })
+  ])
   .transform((response) => (Array.isArray(response) ? { orders: response } : response))
 
 export const FlashGetOrderResponseSchema = z

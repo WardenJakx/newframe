@@ -4,6 +4,7 @@ import { FLASH_ANVIL_CHAIN_ID, FLASH_USDC_ADDRESS } from '@newframe/flash/consta
 import { formatRequestCode } from '@newframe/schema/requestCode'
 import { getAddress } from 'ethers'
 
+import { parseAmount, payableAmount } from './address.ts'
 import { redirectSystemPath } from './app/+native-intent.tsx'
 import { readScan } from './scan.ts'
 
@@ -82,5 +83,19 @@ describe('links from other apps', () => {
       expect(redirectSystemPath({ path, initial: false })).toBeNull()
       expect(redirectSystemPath({ path, initial: true })).toBe('/')
     }
+  })
+})
+
+describe('amounts', () => {
+  it('reads “20.” as 20, everywhere the app reads an amount', () => {
+    expect(parseAmount('20.')).toBe('20')
+    expect(parseAmount('20.00')).toBe('20.00')
+    expect(parseAmount('.5')).toBe('0.5')
+    expect(parseAmount('007')).toBe('7')
+    expect(parseAmount('')).toBeUndefined()
+    expect(parseAmount('.')).toBeUndefined()
+    expect(parseAmount('1e3')).toBeUndefined()
+    expect(payableAmount('20.')).toBe(true)
+    expect(payableAmount('0.')).toBe(false)
   })
 })

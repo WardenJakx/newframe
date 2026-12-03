@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { AppState, Pressable, StyleSheet, View } from 'react-native'
 
 import { useSideValue } from '../../data/money.ts'
@@ -9,7 +9,7 @@ import { useDraft } from '../../pay/draft.ts'
 import { pay, usePayment } from '../../pay/execute.ts'
 import { useTransferFee } from '../../pay/fee.ts'
 import { deliveryChain } from '../../pay/plan.ts'
-import { renewEvery, reviewFreshness } from '../../pay/renew.ts'
+import { renewAtOnce, renewEvery, reviewFreshness, type RenewalFailure } from '../../pay/renew.ts'
 import { receivesLabel, spendText, type Review } from '../../pay/review.ts'
 import { AddressMark } from '../../ui/AddressMark.tsx'
 import { Amount } from '../../ui/Amount.tsx'
@@ -50,39 +50,57 @@ export default function ReviewSheet() {
   // A conversion's quote is renewed every 15 seconds while the review is open, for the balance chosen to pay with.
   const payWithKey = draft.payWith ? `${draft.payWith.chainId}:${draft.payWith.address}` : undefined
   const converting = Boolean(draft.review?.conversion)
-  // The quote's age, honestly: Pay waits for a renewal when it is old or the app was just in the background.
+  // The quote's age, honestly: Pay waits for a renewal when it is old or the app was just in the background, and
+  // for a moment after a renewal changed the cost.
   const [now, setNow] = useState(Date.now())
   const [resumedAt, setResumedAt] = useState<number | undefined>(undefined)
-  const [failures, setFailures] = useState(0)
+  const [changedAt, setChangedAt] = useState<number | undefined>(undefined)
+  const [failed, setFailed] = useState<{ count: number; kind?: RenewalFailure }>({ count: 0 })
+  // A press already handled: a double tap pays and opens the status screen once.
+  const pressed = useRef(false)
   useEffect(() => {
     if (!payWithKey || !converting || paid) {
       return undefined
     }
-    const renewal = renewEvery(
-      async () => {
-        const { review, payWith, chainId } = useDraft.getState()
-        if (!review || !payWith || usePayment.getState().status?.review === review) {
-          return false
-        }
-        const renewed = await conversionReview(review, payWith, deliveryChain(chainId))
-        // Once Pay is pressed, the review is what was signed: it is never replaced.
-        if (
-          renewed.kind === 'ok' &&
-          usePayment.getState().status?.review !== review &&
-          useDraft.getState().review === review
-        ) {
-          useDraft.setState({ review: renewed.review })
-          return true
-        }
+    // Each trip to the background starts a new epoch: a renewal begun in the last one is thrown away.
+    let epoch = 0
+    const renewal = renewEvery(async () => {
+      const started = epoch
+      const { review, payWith, chainId } = useDraft.getState()
+      if (!review || !payWith || usePayment.getState().status?.review === review) {
         return false
-      },
-      (renewed) => setFailures((count) => (renewed ? 0 : count + 1))
-    )
-    const clock = setInterval(() => setNow(Date.now()), 1_000)
+      }
+      const renewed = await conversionReview(review, payWith, deliveryChain(chainId))
+      if (renewed.kind !== 'ok') {
+        setFailed((previous) => ({ count: previous.count + 1, kind: renewed.kind }))
+        return false
+      }
+      // Once Pay is pressed, the review is what was signed: it is never replaced.
+      if (
+        started === epoch &&
+        usePayment.getState().status?.review !== review &&
+        useDraft.getState().review === review
+      ) {
+        if (renewed.review.spendAmount !== review.spendAmount) {
+          setChangedAt(Date.now())
+        }
+        useDraft.setState({ review: renewed.review })
+        setFailed({ count: 0 })
+        return true
+      }
+      return false
+    })
+    const quotedAt = useDraft.getState().review?.conversion?.quotedAt
+    if (quotedAt !== undefined && renewAtOnce(quotedAt, Date.now())) {
+      renewal.now()
+    }
+    const clock = setInterval(() => setNow(Date.now()), 250)
     const foreground = AppState.addEventListener('change', (state) => {
       if (state === 'active') {
         setResumedAt(Date.now())
         renewal.now()
+      } else {
+        epoch += 1
       }
     })
     return () => {
@@ -98,7 +116,14 @@ export default function ReviewSheet() {
   }
   const { recipient } = review
   const fresh = review.conversion
-    ? reviewFreshness({ quotedAt: review.conversion.quotedAt, now, resumedAt, failures })
+    ? reviewFreshness({
+        quotedAt: review.conversion.quotedAt,
+        now,
+        resumedAt,
+        changedAt,
+        failures: failed.count,
+        failure: failed.kind
+      })
     : { payable: true, note: undefined }
   let caption: string | undefined
   if (recipient.known && draft.recipient?.scanned) {
@@ -165,6 +190,10 @@ export default function ReviewSheet() {
         disabled={paying || !fresh.payable}
         icon={<Icon name='face' tone='text-inverse' />}
         onPress={() => {
+          if (pressed.current) {
+            return
+          }
+          pressed.current = true
           void pay(review)
           router.push('/send/status')
         }}

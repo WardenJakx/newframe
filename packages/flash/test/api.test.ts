@@ -40,6 +40,10 @@ describe('Flash API client', () => {
     expect(listUrl.searchParams.get('funderAddress')).toBe(account)
     expect(listUrl.searchParams.get('statuses')).toBe('ORDER_STATUS_PARTIALLY_FILLED,ORDER_STATUS_CANCELLED')
     expect(listUrl.searchParams.get('pageSize')).toBe('200')
+    expect(listUrl.searchParams.has('pageToken')).toBe(false)
+    await api.listOrders(account, { pageToken: 'next-1' })
+    const pagedUrl = fetcher.mock.calls.at(-1)?.[0]
+    expect(typeof pagedUrl === 'string' && new URL(pagedUrl).searchParams.get('pageToken')).toBe('next-1')
     expect(orderRequestUrl).toContain('/orders/order%2F1?')
     expect(cancelRequestUrl).toContain('/orders/order%2F1/cancel')
     const cancelInit = fetcher.mock.calls[2]?.[1]
