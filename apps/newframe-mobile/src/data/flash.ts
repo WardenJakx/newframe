@@ -5,6 +5,7 @@ import { FLASH_NATIVE_ETH_TOKEN_ADDRESS } from '@newframe/flash/constants'
 import { flashUrl, harness } from '../config.ts'
 import { tokenKey } from '../currencies.ts'
 import { networks } from '../networks.ts'
+import { NODE_TIMEOUT_MS } from './node.ts'
 import { recordPrice } from './prices.ts'
 import { rateLimited } from './rate.ts'
 
@@ -13,7 +14,16 @@ export const flashRuntime = { isDev: harness !== null }
 export const flash = createFlashApi({
   baseUrl: flashUrl,
   runtime: flashRuntime,
-  fetch: rateLimited((input: string | URL | Request, init?: RequestInit) => fetch(input, init))
+  // Every Flash call is bounded, like node calls, so a hung answer cannot hold a payment.
+  fetch: rateLimited(async (input: string | URL | Request, init?: RequestInit) => {
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), NODE_TIMEOUT_MS)
+    try {
+      return await fetch(input, { ...init, signal: controller.signal as RequestInit['signal'] })
+    } finally {
+      clearTimeout(timer)
+    }
+  })
 })
 
 export type Holding = {

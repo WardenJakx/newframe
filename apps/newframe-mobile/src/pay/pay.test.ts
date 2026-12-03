@@ -12,8 +12,9 @@ import { tokenFor, type Token } from '../currencies.ts'
 import type { ActivityRow } from '../db.ts'
 import { groupedAddress } from '../format.ts'
 import { PayloadMismatch, checkConversion, checkTransfer, transferTransaction } from './check.ts'
+import { STALE_MS } from './renew.ts'
 import { detailRows, transferReview, type Review } from './review.ts'
-import { REASONS, reconcile, runPayment, type PaymentPorts } from './run.ts'
+import { REASONS, REBROADCAST_MS, UNCONFIRMED, reconcile, runPayment, type PaymentPorts } from './run.ts'
 import { typedDataHash } from './typedData.ts'
 
 const NOW = 1_800_000_000_000
@@ -141,7 +142,8 @@ function conversion({
       flash,
       request: {} as never,
       orderTypedData: typed,
-      orderHash: typedDataHash(typed)
+      orderHash: typedDataHash(typed),
+      quotedAt: NOW
     }
   }
 }
@@ -284,6 +286,11 @@ describe('the order signed is the one reviewed', () => {
     expect(() => checkConversion(conversion({ flash: { minToAmount: '20.00' } }), NOW)).not.toThrow()
     refuses(conversion({ flash: { maxSlippage: '0.005' } }))
     refuses(conversion({ flash: { quote: { minToAmount: '19.9' } } }))
+    for (const malformed of ['', null, false, {}, [0.5], 'abc', '-0.01']) {
+      refuses(conversion({ flash: { maxSlippage: malformed } }))
+    }
+    refuses(conversion({ flash: { maxSlippage: '0', quote: { maxSlippage: '0.01' } } }))
+    refuses(conversion({ flash: { evm: { deep: { minToAmount: null } } } }))
   })
 
   it('refuses a quote that carries a permit, or any other action', () => {
@@ -353,8 +360,12 @@ describe('running a payment', () => {
     mined = 1,
     submit = 'takes',
     fill = { status: 'ORDER_STATUS_FILLED', filledOutputAmount: '20.003' },
-    stepStatus = 1
+    stepStatus = 1,
+    listFails = false,
+    taken = []
   }: {
+    listFails?: boolean
+    taken?: string[]
     broadcast?: 'takes' | 'takes-then-throws' | 'refuses'
     mined?: 1 | 0 | 'never'
     submit?: 'takes' | 'takes-then-times-out' | 'unreachable' | 'refuses'
@@ -439,7 +450,13 @@ describe('running a payment', () => {
         }
         return { orderId }
       },
-      orders: async () => orders,
+      orders: async () => {
+        if (listFails) {
+          throw new Error('Network request failed')
+        }
+        return orders
+      },
+      takenOrderIds: () => taken,
       order: async (_payer, id) => {
         const order = orders.find((candidate) => candidate.orderId === id)
         return order && fill ? { ...order, ...fill } : (order ?? null)
@@ -460,6 +477,7 @@ describe('running a payment', () => {
         order?: { hash: string }
         orderId?: string
         reason?: string
+        unconfirmed?: string
         delivered?: string
         short?: boolean
       }
@@ -518,7 +536,7 @@ describe('running a payment', () => {
     const { ports, last, advance } = world({ mined: 'never' })
     expect((await runPayment(transfer(), ports, 'p3', 10_000)).state).toBe('sending')
     advance(24 * 60 * 60_000)
-    expect(await reconcile(last(), ports)).toBeNull()
+    expect((await reconcile(last(), ports))?.status ?? 'sending').toBe('sending')
   })
 
   it('killed after saving the hash but before broadcasting: the next look broadcasts it again', async () => {
@@ -579,15 +597,54 @@ describe('running a payment', () => {
     expect(detail(gone!).reason).toBe('noRecord')
   })
 
-  it('an order Flash no longer knows is not sent once its deadline has passed', async () => {
-    const { ports, last, forget, advance } = world({
-      fill: { status: 'ORDER_STATUS_ACCEPTED' }
-    })
+  it('a known order Flash later answers 404 for stays Sending and says it could not be confirmed', async () => {
+    const { ports, last, forget, advance, detail } = world({ fill: { status: 'ORDER_STATUS_ACCEPTED' } })
     expect((await runPayment(conversion(), ports, 'p10', 10_000)).state).toBe('sending')
     forget()
     expect(await reconcile(last(), ports)).toBeNull()
     advance(10 * 60_000)
-    expect(await reconcile(last(), ports)).toMatchObject({ status: 'failed' })
+    const unconfirmed = await reconcile(last(), ports)
+    expect(unconfirmed).toMatchObject({ status: 'sending' })
+    expect(detail(unconfirmed!)).toMatchObject({ orderId: 'order-1', unconfirmed: 'order' })
+    expect(UNCONFIRMED.order).toMatch(/could not be confirmed/)
+  })
+
+  it('a lost answer and a Flash that never answers the list is not “not sent”, even past the deadline', async () => {
+    const { ports, last } = world({ submit: 'unreachable', listFails: true })
+    // A quote four minutes old: its deadline passes while the screen is still waiting.
+    const old = conversion({ typed: order({ deadline: String(NOW / 1000 + 60) }) })
+    const outcome = await runPayment(old, ports, 'p15', 5 * 60_000)
+    expect(outcome.state).toBe('sending')
+    expect(last().status).toBe('sending')
+    expect(await reconcile(last(), ports)).toBeNull()
+  })
+
+  it('never takes an order another row holds for this one', async () => {
+    // Alice was paid with order-1; Bob's submit never reached Flash, with the same tokens and amount.
+    const alice = world({ taken: ['order-1'] })
+    await alice.ports.submitOrder({} as never)
+    const { orders } = alice
+    const bob = world({ submit: 'unreachable', taken: ['order-1'] })
+    bob.orders.push(...orders)
+    expect((await runPayment(conversion(), bob.ports, 'bob', 10_000)).state).toBe('sending')
+    expect(bob.detail().orderId).toBeUndefined()
+  })
+
+  it('finds its order however far the phone’s clock is from Flash’s', async () => {
+    const { ports, orders, detail } = world({ submit: 'takes-then-times-out' })
+    // Flash placed it ten minutes before this phone thinks it submitted, still within the order's own lifetime.
+    const skewed = {
+      ...ports,
+      submitOrder: async (request: never) => {
+        const result = ports.submitOrder(request)
+        await result.catch(() => undefined)
+        orders[0] = { ...orders[0], placedAt: new Date(NOW - 10 * 60_000).toISOString() }
+        return result
+      }
+    }
+    const typed = order({ deadline: String(NOW / 1000 + 300) })
+    expect((await runPayment(conversion({ typed }), skewed, 'p16')).state).toBe('sent')
+    expect(detail().orderId).toBe('order-1')
   })
 
   it('a reverted or unconfirmed approval never says the step went through', async () => {
@@ -649,6 +706,88 @@ describe('running a payment', () => {
       delivered: '19.8',
       short: true
     })
+  })
+
+  it('a transfer the network never took is handed over again for ten minutes only, then settled by its nonce', async () => {
+    const { ports, last, advance, detail, calls } = world({ broadcast: 'refuses' })
+    expect((await runPayment(transfer(), ports, 'p17', 5_000)).state).toBe('sending')
+    const signed = last()
+    expect(await reconcile(signed, ports)).toBeNull()
+    expect(calls.broadcasts.length).toBe(2)
+    advance(REBROADCAST_MS)
+    const aged = await reconcile(signed, ports)
+    expect(calls.broadcasts.length).toBe(2)
+    expect(aged).toMatchObject({ status: 'sending' })
+    expect(detail(aged!).tx?.raw).toBeUndefined()
+    expect(detail(aged!)).toMatchObject({ unconfirmed: 'transfer' })
+    // Never broadcast again; another transaction using the nonce settles it as not sent.
+    expect(await reconcile(aged!, ports)).toBeNull()
+    expect(calls.broadcasts.length).toBe(2)
+    const replaced = await reconcile(aged!, { ...ports, minedNonce: async () => 1 })
+    expect(replaced).toMatchObject({ status: 'failed' })
+  })
+
+  it('refuses a stale quote, the zero address and a zero amount in the runner itself', async () => {
+    const { ports, calls } = world()
+    const stale = conversion()
+    stale.conversion!.quotedAt = NOW - STALE_MS - 1
+    expect(await runPayment(stale, ports, 'p18')).toMatchObject({ state: 'failed' })
+    const zero = transfer()
+    zero.recipient.address = '0x0000000000000000000000000000000000000000'
+    expect((await runPayment(zero, ports, 'p19')).state).toBe('failed')
+    const nothing = transferReview(
+      {
+        payer: { address: payer },
+        recipient: { address: maya, known: true },
+        currency: 'USD',
+        amount: '0',
+        note: ''
+      },
+      { chainId: FLASH_ANVIL_CHAIN_ID }
+    )
+    expect((await runPayment(nothing, ports, 'p20')).state).toBe('failed')
+    expect(calls.readKey).toBe(0)
+  })
+
+  it('after money moved, says so: a wrap and its fee, a fee shortfall, a reverted transfer’s fee', async () => {
+    const amount = parseUnits('0.0092', 18)
+    const paying = conversion({
+      spend: ether,
+      spendAmount: '0.0092',
+      typed: order({ fromToken: FLASH_WETH_ADDRESS, fromAmount: amount.toString() }),
+      actions: {
+        wrap: {
+          ...approve(),
+          id: 'wrap',
+          kind: 'wrap',
+          tx: {
+            chainId: FLASH_ANVIL_CHAIN_ID,
+            to: FLASH_WETH_ADDRESS,
+            data: weth.encodeFunctionData('deposit'),
+            value: `0x${amount.toString(16)}`
+          }
+        }
+      }
+    })
+    const wrapped = await runPayment(paying, world({ submit: 'refuses' }).ports, 'p21')
+    expect(wrapped.state === 'failed' && !/Nothing left your balance/.test(wrapped.message)).toBe(true)
+    expect(wrapped.state === 'failed' && /wrapped ether/.test(wrapped.message)).toBe(true)
+
+    const broke = world()
+    const fee = await runPayment(
+      transfer(),
+      {
+        ...broke.ports,
+        signTransaction: async () =>
+          Promise.reject(Object.assign(new Error('x'), { code: 'INSUFFICIENT_FUNDS' }))
+      },
+      'p22'
+    )
+    expect(fee.state === 'failed' && /network fee/.test(fee.message)).toBe(true)
+    expect(broke.detail()).toMatchObject({ reason: 'fee' })
+
+    const reverted = await runPayment(transfer(), world({ mined: 0 }).ports, 'p23')
+    expect(reverted.state === 'failed' && /network fee was paid/.test(reverted.message)).toBe(true)
   })
 
   it('a row that never got as far as signing is not sent, at once', async () => {

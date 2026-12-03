@@ -1,11 +1,12 @@
 import { FlashApiError, flashApiKey, flashWebSocketUrl } from '@newframe/flash/api'
 import { FlashOrderStream, type FlashWebSocket } from '@newframe/flash/websocket'
 import { useQuery } from '@tanstack/react-query'
-import { JsonRpcProvider, Wallet, hexlify, keccak256, randomBytes } from 'ethers'
+import { Wallet, hexlify, keccak256, randomBytes } from 'ethers'
 import { create } from 'zustand'
 
-import { flashUrl, rpcUrl } from '../config.ts'
+import { flashUrl } from '../config.ts'
 import { flash, flashRuntime } from '../data/flash.ts'
+import { nodeProvider } from '../data/node.ts'
 import { queryClient, refreshLocal } from '../data/queries.ts'
 import { getSetting, listActivity, listPeople, saveActivity, savePerson } from '../db.ts'
 import { readKey } from '../keys/keychain.ts'
@@ -18,13 +19,11 @@ type PaymentStatus = { review: Review } & (Outcome | { state: 'started' })
 /** The payment in flight. It finishes in the background if the person leaves the screen. */
 export const usePayment = create<{ status?: PaymentStatus }>(() => ({}))
 
-const providers = new Map<number, JsonRpcProvider>()
+const providers = new Map<number, ReturnType<typeof nodeProvider>>()
 function provider(chainId: number) {
   let existing = providers.get(chainId)
   if (!existing) {
-    existing = new JsonRpcProvider(rpcUrl(chainId), chainId, {
-      staticNetwork: true
-    })
+    existing = nodeProvider(chainId)
     providers.set(chainId, existing)
   }
   return existing
@@ -115,6 +114,18 @@ const livePorts: PaymentPorts = {
       throw error
     }
   },
+  takenOrderIds: (exceptRow) =>
+    listActivity().flatMap((row) => {
+      if (row.id === exceptRow) {
+        return []
+      }
+      try {
+        const { orderId } = JSON.parse(row.detail) as { orderId?: unknown }
+        return typeof orderId === 'string' ? [orderId] : []
+      } catch {
+        return []
+      }
+    }),
   orderChanged: (payer) => orderChanged(payer),
   record: (row) => {
     saveActivity(row)

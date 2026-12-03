@@ -17,7 +17,7 @@ const same = (a: unknown, b: string | undefined) =>
   typeof a === 'string' && b !== undefined && isAddress(a) && a.toLowerCase() === b.toLowerCase()
 const NATIVE_OUT = [FLASH_NATIVE_ETH_TOKEN_ADDRESS, '0x0000000000000000000000000000000000000000']
 /** An order may be valid for at most this long; Flash's own run about five minutes. */
-const MAX_ORDER_LIFETIME_SECONDS = 15 * 60
+export const MAX_ORDER_LIFETIME_SECONDS = 15 * 60
 
 /** Real Flash's order, field for field: anything else is not signed. */
 const FLASH_ORDER = [
@@ -144,22 +144,35 @@ function checkActions(review: Review) {
  * is sent on the quote and the order, and `recommendedSlippage` is applied only when no tolerance is sent. An older
  * schema had `minToAmount`. Any of these, where a quote or order states them, is read here.
  */
-export function statedTolerance(payload: unknown) {
-  const sources = [payload, flashObject(payload).quote, flashObject(payload).raw].map(flashObject)
-  const pick = (field: string) => {
-    for (const source of sources) {
-      const value = source[field]
-      if ((typeof value === 'string' && value.trim() !== '') || typeof value === 'number') {
-        return String(value)
+export function statedTolerance(...payloads: unknown[]) {
+  const found: Array<{ field: 'maxSlippage' | 'minToAmount'; value: unknown }> = []
+  const seen = new Set<unknown>()
+  const walk = (value: unknown, depth: number) => {
+    if (!value || typeof value !== 'object' || seen.has(value) || depth > 8) {
+      return
+    }
+    seen.add(value)
+    for (const [key, inner] of Object.entries(value)) {
+      if (key === 'maxSlippage' || key === 'minToAmount') {
+        found.push({ field: key, value: inner })
+      } else {
+        walk(inner, depth + 1)
       }
     }
-    return undefined
   }
-  return {
-    maxSlippage: pick('maxSlippage'),
-    minToAmount: pick('minToAmount'),
-    recommendedSlippage: pick('recommendedSlippage')
+  for (const payload of payloads) {
+    walk(payload, 0)
   }
+  return found
+}
+
+const DECIMAL = /^\d+(\.\d+)?$/
+/** A stated value is only ever a decimal string or a finite number; anything else is not a statement Flash makes. */
+const decimalOf = (value: unknown) => {
+  if (typeof value === 'number' && Number.isFinite(value) && value >= 0) {
+    return String(value)
+  }
+  return typeof value === 'string' && DECIMAL.test(value.trim()) ? value.trim() : undefined
 }
 
 /**
@@ -224,15 +237,17 @@ export function checkConversion(review: Review, now = Date.now()) {
   const floor = raw(review.amount, review.receive.decimals)
   const marginPpm = BigInt(Math.round(review.floorMargin * 1_000_000))
   ensure(delivered * (1_000_000n - marginPpm) >= floor * 1_000_000n, 'amount delivered')
-  // Where the quote states the tolerance it will apply, it must be the one sent, and its bound must meet the floor.
-  const stated = statedTolerance(conversion.flash)
-  ensure(
-    stated.maxSlippage === undefined || Number(stated.maxSlippage) === review.floorMargin,
-    'price tolerance'
-  )
-  ensure(
-    stated.minToAmount === undefined || rawDown(stated.minToAmount, review.receive.decimals) >= floor,
-    'price tolerance'
-  )
+  // Only an absent field means Flash states nothing. Wherever its answer carries one, a tolerance must be exactly the
+  // one sent and a bound must meet the floor; any other value, of any type, refuses.
+  for (const { field, value } of statedTolerance(conversion.flash, conversion.quote)) {
+    const decimal = decimalOf(value)
+    ensure(decimal !== undefined, 'price tolerance')
+    ensure(
+      field === 'maxSlippage'
+        ? Number(decimal) === review.floorMargin
+        : rawDown(decimal, review.receive.decimals) >= floor,
+      'price tolerance'
+    )
+  }
   checkActions(review)
 }

@@ -1,8 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
-import { JsonRpcProvider } from 'ethers'
 
-import { rpcUrl } from '../config.ts'
 import { tokenFor, tokenKey } from '../currencies.ts'
+import { nodeProvider } from '../data/node.ts'
 import { usePrices } from '../data/prices.ts'
 import { transferTransaction } from './check.ts'
 import type { Review } from './review.ts'
@@ -24,7 +23,7 @@ export function useTransferFee(review: Review | undefined) {
         return null
       }
       const chainId = review.receive.chainId
-      const provider = new JsonRpcProvider(rpcUrl(chainId), chainId, { staticNetwork: true })
+      const provider = nodeProvider(chainId)
       try {
         const [gas, fees] = await Promise.all([
           provider.estimateGas({ ...transferTransaction(review), from: review.payer.address }),

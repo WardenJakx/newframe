@@ -1,6 +1,6 @@
-import { Contract, JsonRpcProvider } from 'ethers'
+import { Contract } from 'ethers'
 
-import { rpcUrl } from '../config.ts'
+import { nodeProvider } from './node.ts'
 
 const known = new Map<string, number>()
 
@@ -11,7 +11,7 @@ export async function onChainDecimals(chainId: number, address: string) {
   if (cached !== undefined) {
     return cached
   }
-  const provider = new JsonRpcProvider(rpcUrl(chainId), chainId, { staticNetwork: true })
+  const provider = nodeProvider(chainId)
   try {
     const token = new Contract(address, ['function decimals() view returns (uint8)'], provider)
     const decimals = Number(await token.getFunction('decimals')())

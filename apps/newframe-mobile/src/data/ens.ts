@@ -1,16 +1,15 @@
 import { useQueries, useQuery } from '@tanstack/react-query'
-import { JsonRpcProvider } from 'ethers'
 
 import { payableAddress } from '../address.ts'
-import { rpcUrl } from '../config.ts'
 import { networks } from '../networks.ts'
+import { nodeProvider } from './node.ts'
 
 const ETHEREUM = 1
 const available = () => networks.some((network) => network.chainId === ETHEREUM)
 
 /** ENS on Ethereum, with off-chain (CCIP-read) lookups turned off: names are read from the chain only. */
-async function withEns<T>(read: (provider: JsonRpcProvider) => Promise<T>) {
-  const provider = new JsonRpcProvider(rpcUrl(ETHEREUM), ETHEREUM, { staticNetwork: true })
+async function withEns<T>(read: (provider: ReturnType<typeof nodeProvider>) => Promise<T>) {
+  const provider = nodeProvider(ETHEREUM)
   provider.disableCcipRead = true
   try {
     return await read(provider)

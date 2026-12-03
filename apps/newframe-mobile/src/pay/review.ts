@@ -29,6 +29,8 @@ export type Review = {
     /** The order exactly as it is signed and submitted. */
     orderTypedData: unknown
     orderHash: string
+    /** When Flash quoted it: a review older than two renewals is not paid. */
+    quotedAt: number
   }
 }
 
@@ -70,16 +72,19 @@ function rateText(review: Review) {
  */
 function toleranceText(review: Review, order: unknown) {
   const sent = `${review.floorMargin * 100}% sent`
-  for (const source of [order, review.conversion?.flash]) {
-    const stated = statedTolerance(source)
-    if (stated.maxSlippage !== undefined) {
-      return `${sent}\nFlash states ${Number(stated.maxSlippage) * 100}%`
-    }
-    if (stated.minToAmount !== undefined) {
-      return `${sent}\nFlash states at least ${stated.minToAmount}`
-    }
+  // After paying, what the order states; before, what the quote states. The check refused anything malformed.
+  const stated = [
+    statedTolerance(order),
+    statedTolerance(review.conversion?.flash, review.conversion?.quote)
+  ].find((list) => list.length > 0)
+  const first = stated?.[0]
+  if (!first) {
+    return `${sent}\nFlash states none`
   }
-  return `${sent}\nFlash states none`
+  const value = typeof first.value === 'string' || typeof first.value === 'number' ? String(first.value) : '?'
+  return first.field === 'maxSlippage'
+    ? `${sent}\nFlash states ${Number(value) * 100}%`
+    : `${sent}\nFlash states at least ${value}`
 }
 
 /** The Details rows, read only from the review the payload was checked against, and the order once paid. */

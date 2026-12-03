@@ -1,8 +1,16 @@
 import type { FlashSubmitOrderRequest } from '@newframe/flash/contracts'
 import { buildFlashActionTransaction, buildFlashSubmitRequest, flashObject } from '@newframe/flash/execution'
 
+import { ADDRESS_REFUSED, AMOUNT_REFUSED, payableAddress, payableAmount } from '../address.ts'
 import type { ActivityRow } from '../db.ts'
-import { PayloadMismatch, checkConversion, checkTransfer, transferTransaction } from './check.ts'
+import {
+  MAX_ORDER_LIFETIME_SECONDS,
+  PayloadMismatch,
+  checkConversion,
+  checkTransfer,
+  transferTransaction
+} from './check.ts'
+import { STALE_MS } from './renew.ts'
 import type { Review } from './review.ts'
 import { signableTypedData } from './typedData.ts'
 
@@ -13,7 +21,7 @@ export type SignedTransaction = {
   nonce: number
   from: string
 }
-type Sent = SignedTransaction & { chainId: number }
+type Sent = SignedTransaction & { chainId: number; signedAt?: number }
 
 /** What a payment needs from the outside world. Live ports talk to the Keychain, the network and Flash. */
 export type PaymentPorts = {
@@ -36,6 +44,8 @@ export type PaymentPorts = {
   orders(payer: string): Promise<unknown[]>
   /** The order as Flash reports it now, or null when Flash does not know it; throws when Flash cannot say. */
   order(payer: string, orderId: string): Promise<unknown>
+  /** Order ids already on other activity rows: never taken for this payment's order. */
+  takenOrderIds(exceptRow: string): string[]
   /** Resolves when the order may have changed (a stream update), or after a fallback delay. */
   orderChanged(payer: string, orderId: string): Promise<void>
   record(row: ActivityRow): void
@@ -50,7 +60,7 @@ export type Outcome =
   | { state: 'sending' }
 
 export const NOT_SENT = 'Nothing left your balance.'
-const FEE = 'Nothing left your balance. This account could not cover the network fee.'
+const FEE = 'This account could not cover the network fee.'
 /** Why a payment ended without being sent, as Activity says it. */
 export const REASONS = {
   refused: 'The network refused it.',
@@ -59,12 +69,22 @@ export const REASONS = {
   noRecord: 'Flash has no record of the order, and its time to settle has passed.',
   unfilled: 'Flash did not fill the order.',
   closed: 'The app closed before it was sent.',
+  fee: 'This account could not cover the network fee.',
+  unsigned: 'It could not be signed on this phone.',
   stepRefused: 'The network refused a step before the order.',
   stepPending: 'A step before the order had not gone through.'
 } as const
 export type Reason = keyof typeof REASONS
 /** Reads of a just-placed order can trail it; an order is gone only this long after its deadline. */
 const ORDER_GRACE_MS = 60_000
+/** A signed transfer the network has not taken is handed over again only this long after signing. */
+export const REBROADCAST_MS = 10 * 60_000
+/** Why a row stays Sending without an answer, as Activity says it. */
+export const UNCONFIRMED = {
+  order: 'Flash no longer finds this order, so it could not be confirmed.',
+  transfer:
+    'The network has not taken this payment. It is no longer offered again; it is settled when this account sends another.'
+} as const
 
 type Step = { kind: 'wrap' | 'approval'; symbol: string }
 const stepText = (step: Step) =>
@@ -172,19 +192,28 @@ type PlacedOrder = {
 }
 
 const text = (value: unknown) => (typeof value === 'string' ? value : '')
+const orderId = (order: unknown) => {
+  const raw = flashObject(order)
+  return text(raw.orderId) || text(raw.id)
+}
 const sameAddress = (asset: unknown, address: string) =>
   text(flashObject(asset).address).toLowerCase() === address.toLowerCase()
 
-/** The payer's order that is this one: same tokens and amount, placed no earlier than this submit. */
-export function matchOrder(orders: unknown[], placed: PlacedOrder) {
+/**
+ * The payer's order that is this one: same tokens and amount, placed within the order's own lifetime by Flash's clock
+ * (its deadline is Flash's), and not an order another activity row already holds.
+ */
+export function matchOrder(orders: unknown[], placed: PlacedOrder, taken: string[]) {
   return orders.find((candidate) => {
     const order = flashObject(candidate)
     const placedAt = Date.parse(text(order.placedAt) || text(order.createdAt))
     return (
+      !taken.includes(orderId(candidate)) &&
       placed.fromTokens.some((token) => sameAddress(order.targetAsset, token)) &&
       sameAddress(order.contraAsset, placed.toToken) &&
       Number(order.qty) === Number(placed.qty) &&
-      placedAt >= placed.submittedAt - ORDER_GRACE_MS
+      placedAt >= placed.deadline - MAX_ORDER_LIFETIME_SECONDS * 1000 &&
+      placedAt <= placed.deadline + ORDER_GRACE_MS
     )
   })
 }
@@ -192,24 +221,40 @@ export function matchOrder(orders: unknown[], placed: PlacedOrder) {
 const orderGone = (ports: Pick<PaymentPorts, 'now'>, placed: PlacedOrder) =>
   ports.now() > placed.deadline + ORDER_GRACE_MS
 
-const orderId = (order: unknown) => {
-  const raw = flashObject(order)
-  return text(raw.orderId) || text(raw.id)
+/**
+ * One look in the payer's list for an order whose submit got no clear answer. Gone only when Flash answered, after
+ * the order's deadline, with a list that does not hold it; a list Flash could not give proves nothing.
+ */
+async function lookForOrder(
+  ports: Pick<PaymentPorts, 'orders' | 'now' | 'takenOrderIds'>,
+  payer: string,
+  placed: PlacedOrder,
+  rowId: string
+): Promise<{ found?: string; gone?: true }> {
+  const late = orderGone(ports, placed)
+  const found = matchOrder(await ports.orders(payer), placed, ports.takenOrderIds(rowId))
+  if (found && orderId(found)) {
+    return { found: orderId(found) }
+  }
+  return late ? { gone: true } : {}
 }
 
-/** Looks for an order whose submit got no clear answer, until it is found or its deadline has passed. */
-async function findOrder(ports: PaymentPorts, payer: string, placed: PlacedOrder, until: number) {
+/** Looks until the order is found, Flash says it is gone, or the screen stops waiting. */
+async function findOrder(
+  ports: PaymentPorts,
+  payer: string,
+  placed: PlacedOrder,
+  rowId: string,
+  until: number
+) {
   while (ports.now() < until) {
     try {
-      const found = matchOrder(await ports.orders(payer), placed)
-      if (found && orderId(found)) {
-        return { found: orderId(found) }
+      const look = await lookForOrder(ports, payer, placed, rowId)
+      if (look.found || look.gone) {
+        return look
       }
     } catch {
       // Flash could not say this time.
-    }
-    if (orderGone(ports, placed)) {
-      return { gone: true as const }
     }
     await ports.sleep(2_000)
   }
@@ -226,8 +271,13 @@ async function followOrder(
   while (ports.now() < until) {
     try {
       const order = await ports.order(review.payer.address, id)
-      if (order === null && orderGone(ports, placed)) {
-        return { state: 'failed', message: REASONS.noRecord }
+      // A known order Flash no longer finds is not proof nothing was sent: it stays Sending, unconfirmed.
+      if (order === null) {
+        if (orderGone(ports, placed)) {
+          return { state: 'sending' }
+        }
+        await ports.orderChanged(review.payer.address, id)
+        continue
       }
       const outcome = orderOutcome(order, review)
       if (outcome.state !== 'sending') {
@@ -246,9 +296,6 @@ function refusedByFlash(error: unknown) {
   const status = flashObject(error).status
   return typeof status === 'number' && status >= 400 && status < 500 && status !== 408 && status !== 429
 }
-
-const feeOr = (error: unknown, otherwise: string) =>
-  flashObject(error).code === 'INSUFFICIENT_FUNDS' ? FEE : otherwise
 
 /**
  * Checks, then Face ID (the Keychain read raises it), then signing. A failed check or key read sends nothing. Each
@@ -282,6 +329,13 @@ async function run(
   markOut: () => void
 ): Promise<Outcome> {
   const until = ports.now() + waitMs
+  // Whatever the entry point, the runner itself pays no zero address and no zero amount.
+  if (!payableAddress(review.recipient.address)) {
+    return { state: 'failed', message: `${ADDRESS_REFUSED} ${NOT_SENT}` }
+  }
+  if (!payableAmount(review.amount) || !payableAmount(review.spendAmount)) {
+    return { state: 'failed', message: `${AMOUNT_REFUSED} ${NOT_SENT}` }
+  }
   let transaction: ReturnType<typeof transferTransaction> | undefined
   try {
     if (review.conversion) {
@@ -295,6 +349,10 @@ async function run(
       state: 'failed',
       message: error instanceof PayloadMismatch ? error.message : NOT_SENT
     }
+  }
+  // A quote older than two renewals is never signed, whatever the screen showed.
+  if (review.conversion && ports.now() - review.conversion.quotedAt > STALE_MS) {
+    return { state: 'failed', message: `The price was out of date, so nothing was signed. ${NOT_SENT}` }
   }
   let key: string
   try {
@@ -344,15 +402,20 @@ async function run(
     }
     return outcome
   }
-  /** Signs, saves the hash and raw transaction on the row, then broadcasts. */
+  /**
+   * Signs, saves the hash (and, for a transfer, the raw bytes it may need to hand over again) on the row, then
+   * broadcasts. The steps before an order are never handed over again, so their bytes are not kept.
+   */
   const send = async (tx: { to: string; data: string; value: bigint | string }, field: string) => {
     const signed = await ports.signTransaction(key, review.spend.chainId, tx)
-    const sent: Sent = { ...signed, chainId: review.spend.chainId }
-    const actions =
-      field === 'tx'
-        ? {}
-        : { actions: [...(Array.isArray(detail().actions) ? (detail().actions as unknown[]) : []), sent] }
-    save('sending', field === 'tx' ? { tx: sent } : actions)
+    const sent: Sent = { ...signed, chainId: review.spend.chainId, signedAt: ports.now() }
+    if (field === 'tx') {
+      save('sending', { tx: sent })
+    } else {
+      const { raw: _raw, ...kept } = sent
+      const actions = Array.isArray(detail().actions) ? (detail().actions as unknown[]) : []
+      save('sending', { actions: [...actions, { kind: field, ...kept }] })
+    }
     markOut()
     try {
       await ports.broadcast(sent.raw, sent.chainId)
@@ -361,6 +424,9 @@ async function run(
     }
     return sent
   }
+  /** Why signing failed, in the person's words: the fee, or the signing itself. */
+  const unsigned = (error: unknown): [string, Reason] =>
+    flashObject(error).code === 'INSUFFICIENT_FUNDS' ? [FEE, 'fee'] : [REASONS.unsigned, 'unsigned']
   // Recent shows the payment as Sending from the moment Face ID unlocks the key.
   save('sending', {})
 
@@ -369,11 +435,15 @@ async function run(
     try {
       sent = await send(transaction, 'tx')
     } catch (error) {
-      return fail(feeOr(error, NOT_SENT), 'closed')
+      const [why, reason] = unsigned(error)
+      return fail(`${why} ${NOT_SENT}`, reason)
     }
     const state = await followTransaction(ports, sent, until)
     if (state === 'reverted') {
-      return fail(`The network refused the payment. ${NOT_SENT}`, 'refused')
+      return fail(
+        'The network refused the payment. Nothing was sent to them; its network fee was paid.',
+        'refused'
+      )
     }
     if (state === 'dropped') {
       return fail(`${REASONS.replaced} This payment was not sent. ${NOT_SENT}`, 'replaced')
@@ -383,10 +453,12 @@ async function run(
 
   const conversion = review.conversion
   if (!conversion) {
-    return fail(NOT_SENT, 'closed')
+    return fail(NOT_SENT, 'unsigned')
   }
   const done: Step[] = []
+  /** What already happened, so no message after a mined step says nothing left the balance. */
   const notSent = () => (done.length ? `Nothing was sent to them. ${done.map(doneText).join(' ')}` : NOT_SENT)
+  const afterSteps = (text: string) => (done.length ? `${text} ${done.map(doneText).join(' ')}` : text)
   for (const kind of ['wrap', 'approval'] as const) {
     const action = conversion.quote.actions?.[kind]
     if (!action) {
@@ -397,18 +469,23 @@ async function run(
     try {
       sent = await send(buildFlashActionTransaction(action, review.spend.chainId).transaction, kind)
     } catch (error) {
-      return fail(feeOr(error, notSent()), 'closed')
+      const [why, reason] = unsigned(error)
+      return fail(`${why} ${notSent()}`, reason)
     }
     const state = await followTransaction(ports, sent, until)
     if (state === 'reverted') {
       return fail(
-        `Nothing was sent to them. The network refused the step that ${stepText(step)}; its network fee was paid.`,
+        afterSteps(
+          `Nothing was sent to them. The network refused the step that ${stepText(step)}; its network fee was paid.`
+        ),
         'stepRefused'
       )
     }
     if (state !== 'mined') {
       return fail(
-        `Nothing was sent to them. The step that ${stepText(step)} has not gone through, so the order was not placed.`,
+        afterSteps(
+          `Nothing was sent to them. The step that ${stepText(step)} has not gone through, so the order was not placed.`
+        ),
         'stepPending'
       )
     }
@@ -431,7 +508,7 @@ async function run(
       quoteRequest: conversion.request
     })
   } catch {
-    return fail(notSent(), 'closed')
+    return fail(`${REASONS.unsigned} ${notSent()}`, 'unsigned')
   }
   const message = flashObject(flashObject(conversion.orderTypedData).message)
   const placed: PlacedOrder = {
@@ -452,7 +529,7 @@ async function run(
     }
   }
   if (!placedId) {
-    const found = await findOrder(ports, review.payer.address, placed, until)
+    const found = await findOrder(ports, review.payer.address, placed, id, until)
     if (found.gone) {
       return fail(`${REASONS.noRecord} ${notSent()}`, 'noRecord')
     }
@@ -464,15 +541,15 @@ async function run(
   save('sending', { orderId: placedId })
   const outcome = await followOrder(ports, review, placedId, placed, until)
   if (outcome.state === 'failed') {
-    return fail(
-      `${outcome.message} ${notSent()}`,
-      outcome.message === REASONS.noRecord ? 'noRecord' : 'unfilled'
-    )
+    return fail(`${outcome.message} ${notSent()}`, 'unfilled')
   }
   return finish(outcome)
 }
 
-type ReconcilePorts = Pick<PaymentPorts, 'receipt' | 'minedNonce' | 'broadcast' | 'order' | 'orders' | 'now'>
+type ReconcilePorts = Pick<
+  PaymentPorts,
+  'receipt' | 'minedNonce' | 'broadcast' | 'order' | 'orders' | 'now' | 'takenOrderIds'
+>
 
 /**
  * One look at a Sending row the app is not already following. Returns the row updated, or null while still unknown.
@@ -493,14 +570,25 @@ export async function reconcile(row: ActivityRow, ports: ReconcilePorts): Promis
       const sent = tx as unknown as Sent
       const state = await transactionState(ports, sent)
       if (state === 'pending') {
-        // It may never have reached the network: hand it over again. A copy the node already has changes nothing.
-        await ports.broadcast(sent.raw, sent.chainId).catch(() => undefined)
-        return null
+        if (typeof sent.raw !== 'string') {
+          return null
+        }
+        if (ports.now() - (sent.signedAt ?? 0) < REBROADCAST_MS) {
+          // It may never have reached the network: hand it over again. A copy the node already has changes nothing.
+          await ports.broadcast(sent.raw, sent.chainId).catch(() => undefined)
+          return null
+        }
+        // Too old to send now: the bytes go, and the nonce settles it (this hash mined: sent; another: not sent).
+        const { raw: _raw, ...kept } = sent
+        return update('sending', { tx: kept, unconfirmed: 'transfer' })
       }
+      const { raw: _raw, ...kept } = sent
       if (state === 'mined') {
-        return update('sent', { delivered: row.amount })
+        return update('sent', { tx: kept, delivered: row.amount, unconfirmed: undefined })
       }
       return update('failed', {
+        tx: kept,
+        unconfirmed: undefined,
         reason: state === 'reverted' ? 'refused' : 'replaced'
       })
     }
@@ -511,25 +599,26 @@ export async function reconcile(row: ActivityRow, ports: ReconcilePorts): Promis
     }
     let id = typeof detail.orderId === 'string' ? detail.orderId : undefined
     if (!id) {
-      const found = matchOrder(await ports.orders(payer), placed)
-      if (!found || !orderId(found)) {
-        return orderGone(ports, placed) ? update('failed', { reason: 'noRecord' }) : null
+      const look = await lookForOrder(ports, payer, placed, row.id)
+      if (look.gone) {
+        return update('failed', { reason: 'noRecord' })
       }
-      id = orderId(found)
+      if (!look.found) {
+        return null
+      }
+      id = look.found
     }
     const order = await ports.order(payer, id)
     if (order === null) {
-      if (orderGone(ports, placed)) {
-        return update('failed', { orderId: id, reason: 'noRecord' })
+      // Flash no longer finds an order it took: not proof nothing was sent. It stays Sending, unconfirmed.
+      if (orderGone(ports, placed) && detail.unconfirmed !== 'order') {
+        return update('sending', { orderId: id, unconfirmed: 'order' })
       }
       return id === detail.orderId ? null : update('sending', { orderId: id })
     }
-    const outcome = orderOutcome(order, {
-      amount: row.amount,
-      conversion: undefined
-    })
+    const outcome = orderOutcome(order, { amount: row.amount, conversion: undefined })
     if (outcome.state === 'failed') {
-      return update('failed', { orderId: id, reason: 'unfilled' })
+      return update('failed', { orderId: id, reason: 'unfilled', unconfirmed: undefined })
     }
     if (outcome.state === 'sending') {
       return id === detail.orderId ? null : update('sending', { orderId: id })
@@ -537,7 +626,8 @@ export async function reconcile(row: ActivityRow, ports: ReconcilePorts): Promis
     return update('sent', {
       orderId: id,
       delivered: outcome.delivered,
-      short: outcome.state === 'short'
+      short: outcome.state === 'short',
+      unconfirmed: undefined
     })
   } catch {
     // Still unknown; looked at again next time.

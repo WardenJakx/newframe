@@ -7819,7 +7819,7 @@ async function run2(argv = process.argv.slice(2), client = new NewframeClient) {
   }
   if (group === "flash") {
     if (command === "quote") {
-      const request = FlashQuoteRequestSchema.parse(await jsonInput(option(options, "request")));
+      const { evmUsePermit2: _phoneOnly, ...request } = FlashQuoteRequestSchema.parse(await jsonInput(option(options, "request")));
       const intent = describeQuoteRequest(request);
       const envelope = await client.quote(request).catch((error) => {
         if (error instanceof Error) {

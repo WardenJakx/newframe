@@ -119,8 +119,7 @@ export const payConversionStage: MobileStage = {
       `Review rows: ${JSON.stringify(rows(reviewSheet))}`
     )
     const youPay = field(review, 'You pay')
-    await driver.tap('Details')
-    await driver.waitForText(/Order hash/)
+    await driver.open('Details', /Order hash/)
     await driver.step('details')
     await driver.tap('id=details-done')
     await driver.tap('id=pay')
@@ -129,8 +128,7 @@ export const payConversionStage: MobileStage = {
     await driver.waitForText(/Theo received/, 60_000)
     await driver.step('sent')
     // The receipt is Details for what was paid: compare it with the order Flash holds.
-    await driver.tap('Receipt')
-    const details = await driver.waitForText(/Order hash/)
+    const details = await driver.open('Receipt', /Order hash/)
     await driver.step('receipt')
     await driver.tap('id=details-done')
 

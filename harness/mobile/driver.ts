@@ -69,13 +69,41 @@ export class MobileDriver {
     throw new Error(`Timed out waiting for ${pattern} on screen. Last snapshot:\n${snapshot}`)
   }
 
-  /** Taps by accessibility label, or by `id=` for a testID. */
-  tap(target: string) {
-    return this.command('press', target.startsWith('id=') ? target : `label="${target}"`, '--settle')
+  private selector = (target: string) => (target.startsWith('id=') ? target : `label="${target}"`)
+
+  /**
+   * Waits for the target to be on screen and the screen to stop changing. A press that lands while a screen is
+   * re-rendering (a payment finishing and its balances refreshing) can be lost, so no tap goes out before that.
+   */
+  private async settledOn(target: string) {
+    await this.command('wait', this.selector(target), '20000')
+    await this.command('wait', 'stable', '500', '10000')
   }
 
-  fill(target: string, text: string) {
-    return this.command('fill', target.startsWith('id=') ? target : `label="${target}"`, text, '--settle')
+  /** Taps by accessibility label, or by `id=` for a testID, once the target is present and the screen settled. */
+  async tap(target: string) {
+    await this.settledOn(target)
+    return this.command('press', this.selector(target), '--settle')
+  }
+
+  /**
+   * Taps something that opens a screen and waits for it. If the screen did not change and the target is still there,
+   * the press was lost: it is pressed once more.
+   */
+  async open(target: string, pattern: RegExp, timeoutMs = 20_000) {
+    await this.tap(target)
+    try {
+      return await this.waitForText(pattern, 5_000)
+    } catch {
+      this.log(`press on ${target} changed nothing; pressing again`)
+      await this.tap(target)
+      return this.waitForText(pattern, timeoutMs)
+    }
+  }
+
+  async fill(target: string, text: string) {
+    await this.settledOn(target)
+    return this.command('fill', this.selector(target), text, '--settle')
   }
 
   /** Answers a system alert, such as the camera permission, when one is up. */
@@ -83,10 +111,13 @@ export class MobileDriver {
     await this.command('alert', 'accept').catch(() => undefined)
   }
 
-  /** Types an amount on the keypad. */
+  /** Types an amount on the keypad: the keypad is settled once, then its keys pressed in turn. */
   async keypad(amount: string) {
+    if (amount) {
+      await this.settledOn(amount[0])
+    }
     for (const key of amount) {
-      await this.tap(key)
+      await this.command('press', this.selector(key), '--settle')
     }
   }
 

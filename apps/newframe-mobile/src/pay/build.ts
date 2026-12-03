@@ -107,7 +107,14 @@ export async function conversionReview(
       spendAmount: quote.inputAmount,
       crossNetwork: spend.chainId !== deliveryChainId,
       floorMargin,
-      conversion: { quote, flash, request, orderTypedData, orderHash: typedDataHash(orderTypedData) }
+      conversion: {
+        quote,
+        flash,
+        request,
+        orderTypedData,
+        orderHash: typedDataHash(orderTypedData),
+        quotedAt: Date.now()
+      }
     }
   }
 }

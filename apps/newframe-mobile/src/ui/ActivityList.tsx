@@ -3,7 +3,7 @@ import { useRouter } from 'expo-router'
 
 import type { ActivityRow, Person } from '../db.ts'
 import { formatMoney, relativeDay, shortAddress } from '../format.ts'
-import { REASONS, type Reason } from '../pay/run.ts'
+import { REASONS, UNCONFIRMED, type Reason } from '../pay/run.ts'
 import { Blockie } from './Avatar.tsx'
 import { Row } from './List.tsx'
 
@@ -49,7 +49,8 @@ export function ActivityRows({
     let subtitle = [row.note, when(row)].filter(Boolean).join(' · ')
     let tone: 'muted' | 'accent' | 'warning' = tones[row.status]
     if (row.status === 'sending') {
-      subtitle = 'Sending'
+      const unconfirmed = UNCONFIRMED[detail.unconfirmed as keyof typeof UNCONFIRMED] as string | undefined
+      subtitle = unconfirmed ? `Sending · ${unconfirmed}` : 'Sending'
     } else if (row.status === 'failed') {
       const reason = REASONS[detail.reason as Reason] as string | undefined
       subtitle = reason ? `Not sent · ${reason}` : 'Not sent'

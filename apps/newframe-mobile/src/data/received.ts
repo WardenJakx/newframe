@@ -1,11 +1,11 @@
 import { useQuery } from '@tanstack/react-query'
-import { JsonRpcProvider, formatUnits, getAddress, id, zeroPadValue } from 'ethers'
+import { formatUnits, getAddress, id, zeroPadValue } from 'ethers'
 import { create } from 'zustand'
 
-import { rpcUrl } from '../config.ts'
 import { CURRENCIES, currencyOfToken, tokenFor } from '../currencies.ts'
 import { getSetting, saveActivity, setSetting, type Account } from '../db.ts'
 import { networks, type Network } from '../networks.ts'
+import { nodeProvider } from './node.ts'
 import { refreshLocal } from './queries.ts'
 
 const TRANSFER = id('Transfer(address,address,uint256)')
@@ -23,7 +23,7 @@ export const useCatchingUp = create<{ behind: number[] }>(() => ({ behind: [] })
  * balance rising and shows without a sender.
  */
 async function scanNetwork(network: Network, accounts: Account[]) {
-  const provider = new JsonRpcProvider(rpcUrl(network.chainId), network.chainId, { staticNetwork: true })
+  const provider = nodeProvider(network.chainId)
   let found = 0
   try {
     const latest = await provider.getBlockNumber()

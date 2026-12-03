@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router'
-import { useEffect } from 'react'
-import { Pressable, StyleSheet, View } from 'react-native'
+import { useEffect, useState } from 'react'
+import { AppState, Pressable, StyleSheet, View } from 'react-native'
 
 import { useSideValue } from '../../data/money.ts'
 import { formatMoney } from '../../format.ts'
@@ -9,7 +9,7 @@ import { useDraft } from '../../pay/draft.ts'
 import { pay, usePayment } from '../../pay/execute.ts'
 import { useTransferFee } from '../../pay/fee.ts'
 import { deliveryChain } from '../../pay/plan.ts'
-import { renewEvery } from '../../pay/renew.ts'
+import { renewEvery, reviewFreshness } from '../../pay/renew.ts'
 import { receivesLabel, spendText, type Review } from '../../pay/review.ts'
 import { AddressMark } from '../../ui/AddressMark.tsx'
 import { Amount } from '../../ui/Amount.tsx'
@@ -50,25 +50,46 @@ export default function ReviewSheet() {
   // A conversion's quote is renewed every 15 seconds while the review is open, for the balance chosen to pay with.
   const payWithKey = draft.payWith ? `${draft.payWith.chainId}:${draft.payWith.address}` : undefined
   const converting = Boolean(draft.review?.conversion)
+  // The quote's age, honestly: Pay waits for a renewal when it is old or the app was just in the background.
+  const [now, setNow] = useState(Date.now())
+  const [resumedAt, setResumedAt] = useState<number | undefined>(undefined)
+  const [failures, setFailures] = useState(0)
   useEffect(() => {
     if (!payWithKey || !converting || paid) {
       return undefined
     }
-    return renewEvery(async () => {
-      const { review, payWith, chainId } = useDraft.getState()
-      if (!review || !payWith || usePayment.getState().status?.review === review) {
-        return
-      }
-      const renewed = await conversionReview(review, payWith, deliveryChain(chainId))
-      // Once Pay is pressed, the review is what was signed: it is never replaced.
-      if (
-        renewed.kind === 'ok' &&
-        usePayment.getState().status?.review !== review &&
-        useDraft.getState().review === review
-      ) {
-        useDraft.setState({ review: renewed.review })
+    const renewal = renewEvery(
+      async () => {
+        const { review, payWith, chainId } = useDraft.getState()
+        if (!review || !payWith || usePayment.getState().status?.review === review) {
+          return false
+        }
+        const renewed = await conversionReview(review, payWith, deliveryChain(chainId))
+        // Once Pay is pressed, the review is what was signed: it is never replaced.
+        if (
+          renewed.kind === 'ok' &&
+          usePayment.getState().status?.review !== review &&
+          useDraft.getState().review === review
+        ) {
+          useDraft.setState({ review: renewed.review })
+          return true
+        }
+        return false
+      },
+      (renewed) => setFailures((count) => (renewed ? 0 : count + 1))
+    )
+    const clock = setInterval(() => setNow(Date.now()), 1_000)
+    const foreground = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        setResumedAt(Date.now())
+        renewal.now()
       }
     })
+    return () => {
+      renewal.stop()
+      clearInterval(clock)
+      foreground.remove()
+    }
   }, [payWithKey, converting, paid])
   const review = draft.review
   const feeText = useFeeText(review)
@@ -76,6 +97,9 @@ export default function ReviewSheet() {
     return null
   }
   const { recipient } = review
+  const fresh = review.conversion
+    ? reviewFreshness({ quotedAt: review.conversion.quotedAt, now, resumedAt, failures })
+    : { payable: true, note: undefined }
   let caption: string | undefined
   if (recipient.known && draft.recipient?.scanned) {
     caption = 'In your address book'
@@ -130,10 +154,15 @@ export default function ReviewSheet() {
           This conversion costs more than 1% by Flash's own prices.
         </Text>
       ) : null}
+      {fresh.note ? (
+        <Text variant='supporting' tone='warning' testID='price-not-updated'>
+          {fresh.note}
+        </Text>
+      ) : null}
       <Button
-        label='Pay'
+        label={fresh.payable ? 'Pay' : 'Updating price…'}
         testID='pay'
-        disabled={paying}
+        disabled={paying || !fresh.payable}
         icon={<Icon name='face' tone='text-inverse' />}
         onPress={() => {
           void pay(review)

@@ -109,7 +109,10 @@ export async function run(argv = process.argv.slice(2), client = new NewframeCli
   }
   if (group === 'flash') {
     if (command === 'quote') {
-      const request = FlashQuoteRequestSchema.parse(await jsonInput(option(options, 'request')))
+      // The phone's Permit2 opt-out is not a CLI option: a request file that names it is quoted as before it existed.
+      const { evmUsePermit2: _phoneOnly, ...request } = FlashQuoteRequestSchema.parse(
+        await jsonInput(option(options, 'request'))
+      )
       const intent = describeQuoteRequest(request)
       const envelope = await client.quote(request).catch((error: unknown) => {
         if (error instanceof Error) {
