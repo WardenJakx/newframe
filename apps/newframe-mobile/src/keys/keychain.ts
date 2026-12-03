@@ -3,11 +3,16 @@ import { getGenericPassword, resetGenericPassword, setGenericPassword } from 're
 import { keyReadOptions, keyService, keyWriteOptions } from './keychainOptions.ts'
 
 /** The one message for any failed key read: a cancel, a face not recognized, a key iOS dropped. */
-export const KEY_UNAVAILABLE = 'Not sent. Face ID did not unlock this account.'
+const KEY_UNAVAILABLE = 'Not sent. Face ID did not unlock this account.'
+
+const KEY_NOT_SAVED = 'Could not save the key on this phone.'
 
 export async function storeKey(address: string, privateKey: string) {
-  if (!(await setGenericPassword(address.toLowerCase(), privateKey, keyWriteOptions(address)))) {
-    throw new Error('Could not save the key on this phone.')
+  const saved = await setGenericPassword(address.toLowerCase(), privateKey, keyWriteOptions(address)).catch(
+    () => false
+  )
+  if (!saved) {
+    throw new Error(KEY_NOT_SAVED)
   }
 }
 

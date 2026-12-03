@@ -1,18 +1,32 @@
 import { Settings } from 'react-native'
 
-/** Set at bundle time by the harness build. Release builds carry none of the seams below. */
-export const isHarnessBuild = process.env.EXPO_PUBLIC_NEWFRAME_HARNESS === '1'
+/**
+ * Harness builds only: settings and test seams read from launch arguments (`-name value`). In a release bundle this
+ * whole object is folded away at build time; the build fails if the sentinel string survives.
+ */
+export const harness =
+  process.env.EXPO_PUBLIC_NEWFRAME_HARNESS === '1'
+    ? (() => {
+        const argument = (name: string) => {
+          const value: unknown = Settings.get(name)
+          return typeof value === 'string' && value.length > 0 ? value : undefined
+        }
+        return {
+          sentinel: 'newframe-harness-seam',
+          rpcUrl: argument('rpcUrl') ?? 'http://127.0.0.1:8545',
+          flashUrl: argument('flashUrl') ?? 'http://127.0.0.1:8422/v1',
+          /** Decoded QR strings fed to the scanner in place of the camera, separated by spaces. */
+          scan: argument('scan')?.split(' ') ?? []
+        }
+      })()
+    : null
 
-/** A launch argument (`-name value`), read from the argument domain of the app's user defaults. Harness builds only. */
-export function launchArgument(name: string) {
-  if (!isHarnessBuild) {
-    return undefined
-  }
-  const value: unknown = Settings.get(name)
-  return typeof value === 'string' && value.length > 0 ? value : undefined
+const publicNodes: Record<number, string> = {
+  8453: 'https://mainnet.base.org',
+  1: 'https://ethereum-rpc.publicnode.com'
 }
 
 /** Anvil on the computer in harness builds; public network nodes otherwise. */
-export const rpcUrl = isHarnessBuild
-  ? (launchArgument('rpcUrl') ?? 'http://127.0.0.1:8545')
-  : 'https://mainnet.base.org'
+export const rpcUrl = (chainId: number) => (harness ? harness.rpcUrl : publicNodes[chainId])
+
+export const flashUrl = harness ? harness.flashUrl : 'https://flash.definitive.fi/v1'

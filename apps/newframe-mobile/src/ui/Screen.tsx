@@ -1,15 +1,17 @@
 import type { ReactNode } from 'react'
-import { StyleSheet, View } from 'react-native'
+import { KeyboardAvoidingView, StyleSheet, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 
 import { color, space } from './theme.ts'
 
-/** A full screen: safe area, the app background, the screen gutter, and an optional footer pinned to the bottom. */
+/** A full screen: safe area, the app background, the screen gutter, and a footer that stays above the keyboard. */
 export function Screen({ children, footer }: { children: ReactNode; footer?: ReactNode }) {
   return (
     <SafeAreaView style={styles.screen}>
-      <View style={styles.body}>{children}</View>
-      {footer ? <View style={styles.footer}>{footer}</View> : null}
+      <KeyboardAvoidingView behavior='padding' style={styles.screen}>
+        <View style={styles.body}>{children}</View>
+        {footer ? <View style={styles.footer}>{footer}</View> : null}
+      </KeyboardAvoidingView>
     </SafeAreaView>
   )
 }

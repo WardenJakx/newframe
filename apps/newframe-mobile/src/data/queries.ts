@@ -1,0 +1,42 @@
+import { QueryClient, useQuery } from '@tanstack/react-query'
+
+import type { Currency } from '../currencies.ts'
+import { getSetting, listAccounts, listActivity, listPeople, type Account } from '../db.ts'
+import { loadHoldings } from './flash.ts'
+import { priceUnheldCurrencies } from './pricing.ts'
+
+export const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 1 } } })
+
+/** Re-read everything this phone stores after a write. */
+export const refreshLocal = () => queryClient.invalidateQueries({ queryKey: ['local'] })
+
+export const useAccounts = () => useQuery({ queryKey: ['local', 'accounts'], queryFn: listAccounts })
+export const usePeople = () => useQuery({ queryKey: ['local', 'people'], queryFn: listPeople })
+export const useActivity = () => useQuery({ queryKey: ['local', 'activity'], queryFn: listActivity })
+
+export const canSend = (account: Pick<Account, 'type'>) => account.type === 'hot'
+
+/** Your currency: the unit for the balance and side values, and where new payments and people start. */
+export function useYourCurrency(): Currency {
+  return (useQuery({ queryKey: ['local', 'currency'], queryFn: () => getSetting('currency') ?? 'USD' })
+    .data ?? 'USD') as Currency
+}
+
+/** The account that pays: the one chosen in Accounts, else the first that can send. */
+export function useSelectedAccount(): Account | undefined {
+  const accounts = useAccounts().data ?? []
+  const chosen = useQuery({ queryKey: ['local', 'account'], queryFn: () => getSetting('account') ?? '' }).data
+  return accounts.find((account) => account.address === chosen) ?? accounts.find(canSend) ?? accounts[0]
+}
+
+export function useHoldings(account: string | undefined) {
+  return useQuery({
+    queryKey: ['holdings', account],
+    enabled: Boolean(account),
+    queryFn: async () => {
+      const holdings = await loadHoldings(account ?? '')
+      void priceUnheldCurrencies(account ?? '', holdings)
+      return holdings
+    }
+  })
+}

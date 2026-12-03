@@ -6,7 +6,7 @@ import { promisify } from 'node:util'
 const run = promisify(execFile)
 const agentDevice = path.resolve(import.meta.dirname, '../node_modules/.bin/agent-device')
 
-export const APP_ID = 'sh.newframe.mobile'
+export const APP_ID = 'sh.newframe.mobile.harness'
 
 /** Drives the app on one Simulator or iPhone with `agent-device`, and keeps a screenshot and snapshot per step. */
 export class MobileDriver {
@@ -27,8 +27,13 @@ export class MobileDriver {
     return stdout
   }
 
-  install(appPath: string) {
-    return this.command('install', APP_ID, appPath)
+  /** Uninstalls and installs, so every run starts from an empty app. */
+  reinstall(appPath: string) {
+    return this.command('reinstall', APP_ID, appPath)
+  }
+
+  close() {
+    return this.command('close')
   }
 
   /** Relaunches the app with launch arguments, which the harness build reads as user defaults. */
@@ -64,12 +69,20 @@ export class MobileDriver {
     throw new Error(`Timed out waiting for ${pattern} on screen. Last snapshot:\n${snapshot}`)
   }
 
-  press(selector: string) {
-    return this.command('press', selector, '--settle')
+  /** Taps by accessibility label, or by `id=` for a testID. */
+  tap(target: string) {
+    return this.command('press', target.startsWith('id=') ? target : `label="${target}"`, '--settle')
   }
 
-  fill(selector: string, text: string) {
-    return this.command('fill', selector, text, '--settle')
+  fill(target: string, text: string) {
+    return this.command('fill', target.startsWith('id=') ? target : `label="${target}"`, text, '--settle')
+  }
+
+  /** Types an amount on the keypad. */
+  async keypad(amount: string) {
+    for (const key of amount) {
+      await this.tap(key)
+    }
   }
 
   /** Saves `NN-name.png` and `NN-name.txt` (the accessibility snapshot) for the current screen. */

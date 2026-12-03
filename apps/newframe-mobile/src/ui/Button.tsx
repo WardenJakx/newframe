@@ -7,7 +7,7 @@ import { color, opacity, radius, size, space } from './theme.ts'
 
 type PhoneButtonAppearance = Extract<ButtonAppearance, 'primary' | 'subtle' | 'ghost'>
 
-export type ButtonProps = {
+type ButtonProps = {
   label: string
   onPress: () => void
   appearance?: PhoneButtonAppearance

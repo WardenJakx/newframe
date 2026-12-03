@@ -1,0 +1,87 @@
+import { execFile } from 'node:child_process'
+import fsp from 'node:fs/promises'
+import path from 'node:path'
+
+import QRCode from 'qrcode'
+
+import { exportFrames, exportPayload, password } from '../fixtures.ts'
+import type { MobileContext, MobileStage } from '../types.ts'
+
+/** On a real iPhone the camera reads the code: show it moving on this computer's screen, a frame every 100 ms. */
+async function showMovingCode(frames: string[], outputDir: string) {
+  const images = await Promise.all(
+    frames.map((frame) => QRCode.toDataURL(frame.toUpperCase(), { errorCorrectionLevel: 'L', width: 600 }))
+  )
+  const file = path.join(outputDir, 'move-to-phone.html')
+  await fsp.writeFile(
+    file,
+    `<!doctype html><body style="background:#fff;display:grid;place-items:center;height:100vh;margin:0"><img id="q" width="600"><script>const f=${JSON.stringify(images)};let i=0;setInterval(()=>{q.src=f[i++%f.length]},100)</script>`
+  )
+  execFile('open', [file])
+}
+
+/** AS1: the desktop's export, scanned and opened with the password; a wrong password imports nothing. */
+export const importStage: MobileStage = {
+  name: 'import',
+  async run({ driver, isSimulator, launchArguments, outputDir }: MobileContext) {
+    const frames = await exportFrames()
+    if (isSimulator) {
+      await driver.launch({ ...launchArguments, scan: frames.join(' ') })
+    } else {
+      await driver.launch(launchArguments)
+      await showMovingCode(frames, outputDir)
+    }
+    await driver.waitForText(/Send money/)
+    await driver.step('welcome')
+    await driver.tap('Import from Newframe')
+    await driver.waitForText(/Enter your/, isSimulator ? 30_000 : 180_000)
+    await driver.step('import-password')
+
+    await driver.fill('Newframe password', `${password}-wrong`)
+    await driver.tap('Unlock')
+    await driver.waitForText(/Check your Newframe password/)
+    await driver.step('import-wrong-password')
+
+    await driver.fill('Newframe password', password)
+    await driver.tap('Unlock')
+    await driver.waitForText(/Ready to import/)
+    const check = await driver.waitForText(/6 people/)
+    for (const account of exportPayload.accounts) {
+      if (!check.includes(account.name)) {
+        throw new Error(`Ready to import does not list ${account.name}`)
+      }
+    }
+    await driver.step('import-check')
+    await driver.tap(`Import ${exportPayload.accounts.length} accounts`)
+    await driver.waitForText(/Pay with Face ID/)
+    await driver.step('import-face-id')
+    await driver.tap('Turn on Face ID')
+    await driver.waitForText(/Balance/, isSimulator ? 20_000 : 120_000)
+    await driver.waitForText(/\$25,962\.10/)
+    await driver.step('home')
+
+    await driver.tap('Accounts')
+    const accounts = await driver.waitForText(/Import from Newframe/)
+    await driver.step('accounts')
+    await driver.tap('Close')
+    await driver.tap('People')
+    const people = await driver.waitForText(/Corner Coffee/)
+    await driver.step('people')
+    for (const name of exportPayload.accounts.map((account) => account.name)) {
+      if (!accounts.includes(name)) {
+        throw new Error(`Accounts does not list ${name}`)
+      }
+    }
+    for (const name of Object.values(exportPayload.addressBook)) {
+      if (!people.includes(name)) {
+        throw new Error(`People does not list ${name}`)
+      }
+    }
+    await driver.tap('Home')
+    return {
+      accounts: exportPayload.accounts.length,
+      people: Object.keys(exportPayload.addressBook).length,
+      frames: frames.length
+    }
+  }
+}

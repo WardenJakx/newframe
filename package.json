@@ -55,7 +55,7 @@
     "test:flash": "bun --cwd packages/flash test",
     "test:schema": "bun --cwd packages/schema test",
     "test:cli": "bun --cwd apps/newframe-cli test",
-    "test:mobile": "bun run ui build && bun --cwd apps/newframe-mobile test",
+    "test:mobile": "bun --cwd apps/newframe-mobile test",
     "test:newframe": "bun run newframe test:unit",
     "test:newframe-extension": "bun run extension test",
     "test:all": "bun run test:unit",
@@ -74,7 +74,8 @@
     "visual:harness:newframe:unlocked": "bun run flash:build && bun run schema:build && bun exec 'node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON harness/newframe/run-visual-harness.ts'",
     "visual:harness:extension": "scripts/with-lock.sh node_modules/.visual-harness.lock bun run visual:harness:extension:unlocked",
     "visual:harness:extension:unlocked": "bun run flash:build && bun run schema:build && bun exec 'node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON harness/newframe/run-visual-harness.ts extension'",
-    "visual:harness:mobile": "bun harness/mobile/run.ts",
+    "visual:harness:mobile": "scripts/with-lock.sh node_modules/.visual-harness.lock bun run visual:harness:mobile:unlocked",
+    "visual:harness:mobile:unlocked": "bun run flash:build && bun run schema:build && bun harness/mobile/run.ts",
     "scenario:newframe:provider": "bun harness/newframe/scenarios/provider-smoke.ts"
   },
   "lint-staged": {
