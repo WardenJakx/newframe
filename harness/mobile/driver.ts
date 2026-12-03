@@ -78,6 +78,11 @@ export class MobileDriver {
     return this.command('fill', target.startsWith('id=') ? target : `label="${target}"`, text, '--settle')
   }
 
+  /** Answers a system alert, such as the camera permission, when one is up. */
+  async acceptAlert() {
+    await this.command('alert', 'accept').catch(() => undefined)
+  }
+
   /** Types an amount on the keypad. */
   async keypad(amount: string) {
     for (const key of amount) {

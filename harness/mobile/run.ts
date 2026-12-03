@@ -59,7 +59,8 @@ process.env.NEWFRAME_HARNESS_ANVIL_RPC_URL = `http://${urlHost}:${anvilPort}`
 process.env.FLASH_LOCAL_TRADE_HOST = host
 process.env.FLASH_LOCAL_TRADE_PORT = String(await freePort())
 
-const { anvilRpcUrl, localTradeServiceUrl, rootDir } = await import('../newframe/core/config.ts')
+const { anvilRpcUrl, contractsDir, localTradeServiceUrl, rootDir } =
+  await import('../newframe/core/config.ts')
 const { HarnessRuntime, installSignalHandlers } = await import('../newframe/core/service.ts')
 const { createAnvilService } = await import('../newframe/services/anvil.ts')
 const { createSeedAnvilService } = await import('../newframe/services/contracts.ts')
@@ -112,7 +113,7 @@ try {
   const seed = await services.start(createSeedAnvilService())
   await services.watch(seed.completed)
   await services.watch(services.start(createLocalTradeService()))
-  await fundPayer(anvilRpcUrl)
+  await fundPayer(anvilRpcUrl, contractsDir)
 
   // Uninstall and install: every run starts from an empty app.
   log(`reinstall ${appPath}`)
