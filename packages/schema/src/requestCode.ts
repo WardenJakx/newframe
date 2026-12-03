@@ -52,7 +52,13 @@ export function parseRequestCode(text: string): RequestCode | undefined {
   if (!match) {
     return undefined
   }
-  const fields = parseQuery(match[2])
+  let fields: Record<string, string>
+  try {
+    fields = parseQuery(match[2])
+  } catch {
+    // A malformed escape such as `%zz` is not a request code.
+    return undefined
+  }
   const parsed = RequestCodeSchema.safeParse({ ...fields, v: Number(fields.v), recipient: match[1] })
   return parsed.success ? parsed.data : undefined
 }

@@ -1,4 +1,5 @@
 import { decrypt, encrypt } from '@metamask/browser-passworder'
+import { UR, UREncoder } from '@ngraveio/bc-ur'
 import { gzipSync, strToU8 } from 'fflate'
 import { z } from 'zod'
 
@@ -74,6 +75,12 @@ export async function sealPhoneExport(payload: PhoneExport, password: string) {
   })
   // mtime 0: the gzip header would otherwise carry the export time outside the ciphertext.
   return gzipSync(strToU8(envelope), { mtime: 0 })
+}
+
+/** The moving code for a sealed export: fountain-coded `ur:bytes` frames of 200 bytes, two passes, as Rabby shows. */
+export function phoneExportFrames(sealed: Uint8Array) {
+  const encoder = new UREncoder(new UR(Buffer.from(sealed), 'bytes'), 200)
+  return Array.from({ length: encoder.fragmentsLength * 2 }, () => encoder.nextPart())
 }
 
 export const createPhoneExportReceiver = () =>

@@ -1,5 +1,4 @@
-import { sealPhoneExport, type PhoneExportAccount } from '@newframe/schema/phoneExport'
-import { UR, UREncoder } from '@ngraveio/bc-ur'
+import { phoneExportFrames, sealPhoneExport, type PhoneExportAccount } from '@newframe/schema/phoneExport'
 import { getAddress } from 'ethers'
 
 import { accountDisplayType } from '../../../features/accounts/domain/accountDisplayType.ts'
@@ -123,6 +122,5 @@ export async function exportForPhone(accountIds: string[], password: string, por
   if (ports.snapshot().appLock.locked) {
     throw new Error('Newframe locked during the export.')
   }
-  const encoder = new UREncoder(new UR(Buffer.from(sealed), 'bytes'), 200)
-  return Array.from({ length: encoder.fragmentsLength * 2 }, () => encoder.nextPart())
+  return phoneExportFrames(sealed)
 }
