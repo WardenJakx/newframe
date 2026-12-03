@@ -574,7 +574,8 @@ export const screensStage: MobileStage = {
     }
 
     await home(context)
-    await driver.tap('id=balance')
+    // The button's label is there from the first frame; the amount inside it only once balances load.
+    await driver.tap('Balance')
     await driver.waitForText(/You can pay in/)
     await driver.step('balance')
 
