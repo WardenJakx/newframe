@@ -36,6 +36,7 @@ export interface ProductionAccountOnboardingExternal {
       callback: OneResultCallback<{ type: string; value: string }>
     ): void
     confirmPassword(confirmation: PasswordConfirmation, callback: OneResultCallback<boolean>): void
+    hasPassword(): boolean
     get(id: string): Signer | undefined
     newPhrase(callback: OneResultCallback<string>): void
     reload(id: string): void
@@ -65,6 +66,7 @@ export function createProductionAccountOnboardingAdapters(
   protectedOperations: {
     exportSecret(address: string): Promise<{ type: string; value: string }>
     confirmPassword(confirmation: PasswordConfirmation): Promise<void>
+    hasPassword(): boolean
   }
   rabby: {
     importSigners<T>(
@@ -185,7 +187,8 @@ export function createProductionAccountOnboardingAdapters(
         callbacks.run((done) => external.signers.exportAccountPrivateKey(address, done)),
       confirmPassword: async (confirmation) => {
         await callbacks.run<boolean>((done) => external.signers.confirmPassword(confirmation, done))
-      }
+      },
+      hasPassword: () => external.signers.hasPassword()
     },
     secrets: {
       generateSeedPhrase: () => callbacks.run((done) => external.signers.newPhrase(done))

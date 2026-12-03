@@ -9,16 +9,23 @@ import { ToggleButton } from '@newframe/ui/toggle-button'
 import { useEffect, useRef, useState } from 'react'
 
 import { useWalletSelector } from '../../../platform/state-sync/renderer/useAppSelector.tsx'
+import { plural } from '../../../shared/domain/text.ts'
 import { AddressAvatar } from '../../../shared/renderer/ui/AddressAvatar.tsx'
 import { TrayOverlay } from '../../../shared/renderer/ui/TrayOverlay.tsx'
 import type { AccountsCapability } from './accountsCapability.ts'
 import { QrCodeSequence } from './airgap/QrCodeSequence.tsx'
 import { useAccountList } from './useAccountList.ts'
 
-const plural = (count: number, word: string, many = `${word}s`) => `${count} ${count === 1 ? word : many}`
+const phoneAbility = (displayType: string) => {
+  const signerType = displayType.toLowerCase()
+  if (['ring', 'seed'].includes(signerType)) {
+    return 'Can send from the phone'
+  }
+  return signerType === 'airgap' ? 'Can send, scan to sign' : 'Receive only on the phone'
+}
 
 function useWindowFocus() {
-  const [focused, setFocused] = useState(true)
+  const [focused, setFocused] = useState(() => document.hasFocus())
   useEffect(() => {
     const blur = () => setFocused(false)
     const focus = () => setFocused(true)
@@ -36,7 +43,7 @@ export function MoveToPhone({
   capability,
   onBack
 }: {
-  capability: Pick<AccountsCapability, 'exportForPhone'>
+  capability: Pick<AccountsCapability, 'exportForPhone' | 'getSecurityStatus'>
   onBack: () => void
 }) {
   const { projection, model } = useAccountList()
@@ -53,6 +60,18 @@ export function MoveToPhone({
   const request = useRef(0)
   const focused = useWindowFocus()
   const chosen = accounts.filter((account) => !excluded.has(account.id))
+  const [hasPassword, setHasPassword] = useState<boolean>()
+
+  useEffect(() => {
+    let active = true
+    capability.getSecurityStatus().then(
+      (status) => active && setHasPassword(status.ok && status.vaultExists),
+      () => active && setHasPassword(false)
+    )
+    return () => {
+      active = false
+    }
+  }, [capability])
 
   useEffect(() => {
     if (!locked) {
@@ -84,6 +103,8 @@ export function MoveToPhone({
       setPassword('')
       if (result.ok) {
         setFrames(result.frames)
+      } else if (result.error === 'no_password') {
+        setHasPassword(false)
       } else {
         setError(
           result.error === 'confirmation_failed'
@@ -93,6 +114,7 @@ export function MoveToPhone({
       }
     } catch {
       if (current === request.current) {
+        setPassword('')
         setError('Could not build the code. Try again.')
       }
     } finally {
@@ -127,9 +149,6 @@ export function MoveToPhone({
               </Text>
             </Surface>
           )}
-          <Text tone='muted' variant='caption'>
-            Nothing in the code can be read without your Newframe password.
-          </Text>
           <Button appearance='control' onPress={close} size='large' width='full'>
             <Text variant='action'>Done</Text>
           </Button>
@@ -144,17 +163,26 @@ export function MoveToPhone({
         <Text tone='muted' variant='supporting'>
           Enter your Newframe password and choose what to move.
         </Text>
-        <Field label='Newframe password' vertical>
-          <Input
-            disabled={busy}
-            label='Newframe password'
-            onSubmit={() => void showCode()}
-            onValueChange={setPassword}
-            spellCheck={false}
-            type='password'
-            value={password}
-          />
-        </Field>
+        {hasPassword === false ? (
+          <Surface padding='medium' radius='card' tone='card'>
+            <Text variant='supporting'>
+              Move to phone needs a Newframe password. It is created when you add an account with a key, such
+              as a recovery phrase or a private key.
+            </Text>
+          </Surface>
+        ) : (
+          <Field label='Newframe password' vertical>
+            <Input
+              disabled={busy}
+              label='Newframe password'
+              onSubmit={() => void showCode()}
+              onValueChange={setPassword}
+              spellCheck={false}
+              type='password'
+              value={password}
+            />
+          </Field>
+        )}
         <Text variant='label'>
           {plural(chosen.length, 'account')}, {plural(people, 'person', 'people')}
         </Text>
@@ -168,7 +196,7 @@ export function MoveToPhone({
                     {account.displayName}
                   </Text>
                   <Text tone='muted' variant='caption'>
-                    {account.hot ? 'Can send from the phone' : 'Receive only on the phone'}
+                    {phoneAbility(account.signerType)}
                   </Text>
                 </Stack>
                 <ToggleButton
@@ -197,16 +225,18 @@ export function MoveToPhone({
             </Text>
           </div>
         ) : null}
-        <Button
-          appearance='primary'
-          disabled={busy || !password || !chosen.length}
-          onPress={() => void showCode()}
-          size='large'
-          width='full'
-        >
-          {busy ? <Spinner label='Building the code' /> : null}
-          <Text variant='action'>Show QR code</Text>
-        </Button>
+        {hasPassword === false ? null : (
+          <Button
+            appearance='primary'
+            disabled={busy || !password || !chosen.length}
+            onPress={() => void showCode()}
+            size='large'
+            width='full'
+          >
+            {busy ? <Spinner label='Building the code' /> : null}
+            <Text variant='action'>Show QR code</Text>
+          </Button>
+        )}
       </Stack>
     </TrayOverlay>
   )

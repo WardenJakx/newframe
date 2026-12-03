@@ -76,3 +76,40 @@ it('refuses fewer iterations, extra envelope fields, and fields outside the payl
   )
   expect(openPhoneExport(extra, 'pw')).rejects.toThrow()
 })
+
+it('writes no export time into the gzip header', async () => {
+  const [first, second] = await Promise.all([sealPhoneExport(payload, 'pw'), sealPhoneExport(payload, 'pw')])
+  for (const sealed of [first, second]) {
+    expect([...sealed.subarray(0, 3)]).toEqual([0x1f, 0x8b, 8])
+    expect([...sealed.subarray(4, 8)]).toEqual([0, 0, 0, 0])
+  }
+})
+
+it('carries what an AirGap account needs to sign, and only address keys in the address book', async () => {
+  const airgap = {
+    type: 'airgap',
+    address: '0x000000000000000000000000000000000000bEEF',
+    name: 'Vault',
+    publicKey: `02${'a'.repeat(64)}`,
+    chainCode: 'b'.repeat(64),
+    originPath: "m/44'/60'/0'",
+    sourceFingerprint: '0a1b2c3d'
+  } as const
+  const withAirgap = { ...payload, accounts: [...payload.accounts, airgap] }
+  expect(await openPhoneExport(receive(await sealPhoneExport(withAirgap, 'pw')), 'pw')).toEqual(withAirgap)
+  const unsealable = { ...payload, addressBook: { 'apiKey:sk-test': 'secret' } }
+  expect(sealPhoneExport(unsealable, 'pw')).rejects.toThrow()
+  const hostile = await encrypt('pw', unsealable, undefined, undefined, {
+    algorithm: 'PBKDF2',
+    params: { iterations: PHONE_EXPORT_ITERATIONS }
+  })
+  expect(openPhoneExport(hostile, 'pw')).rejects.toThrow()
+  const lattice = await encrypt(
+    'pw',
+    { ...payload, accounts: [{ type: 'lattice', address: airgap.address, name: 'Lattice' }] },
+    undefined,
+    undefined,
+    { algorithm: 'PBKDF2', params: { iterations: PHONE_EXPORT_ITERATIONS } }
+  )
+  expect(openPhoneExport(lattice, 'pw')).rejects.toThrow()
+})

@@ -1,4 +1,5 @@
 import { decrypt } from '@metamask/browser-passworder'
+import { passworderVaultSchema } from '@newframe/schema/phoneExport'
 import { HDKey } from '@scure/bip32'
 import { computeAddress, getAddress, Mnemonic, Wallet } from 'ethers'
 import { z } from 'zod'
@@ -14,22 +15,8 @@ const path = z
 const index = z.number().int().min(0).max(0x7fffffff)
 const accounts = z.array(address).min(1).max(1000)
 const details = z.record(address, z.looseObject({ hdPath: path, index }))
-const base64 = z
-  .string()
-  .max(2_000_000)
-  .regex(/^[A-Za-z0-9+/]+={0,2}$/)
 const envelopeSchema = z.looseObject({
-  vault: z.strictObject({
-    data: base64,
-    iv: base64,
-    salt: base64,
-    keyMetadata: z
-      .strictObject({
-        algorithm: z.literal('PBKDF2'),
-        params: z.strictObject({ iterations: z.number().int().min(10_000).max(2_000_000) })
-      })
-      .optional()
-  }),
+  vault: passworderVaultSchema(10_000).partial({ keyMetadata: true }),
   whitelist: z.array(address).max(1000).default([]),
   highligtedAddresses: z
     .array(z.looseObject({ address, brandName: z.string().max(128) }))

@@ -268,6 +268,7 @@ it('owns account creation and authorized hardware sessions while keeping all onb
     confirmPassword: mock((_confirmation: unknown, done: (error: unknown, value?: boolean) => void) =>
       done(null, true)
     ),
+    hasPassword: mock(() => true),
     get: mock(() => undefined),
     newPhrase: mock((done: (error: unknown, value?: string) => void) => {
       phraseCallback = done

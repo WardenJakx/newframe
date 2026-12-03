@@ -4,6 +4,7 @@ type SecretAccount = { address: string; created: string; signer: string; profile
 export interface SecretPorts {
   exportSecret(address: string): Promise<{ type: string; value: string }>
   confirmPassword(confirmation: PasswordConfirmation): Promise<void>
+  hasPassword(): boolean
 }
 interface SecretExportPorts extends SecretPorts {
   snapshot(): {
@@ -14,6 +15,16 @@ interface SecretExportPorts extends SecretPorts {
 }
 
 export class PasswordConfirmationError extends Error {}
+/** No Newframe password exists yet: it is created with the first account that has a key. */
+export class NoPasswordError extends Error {}
+export class SecretExportError extends Error {
+  constructor(
+    readonly accountId: string,
+    options?: ErrorOptions
+  ) {
+    super('Could not export a private key.', options)
+  }
+}
 
 /** Reveals the private keys of accounts in the unlocked active profile, only after password confirmation. */
 export async function exportProtectedPrivateKeys(
@@ -35,14 +46,21 @@ export async function exportProtectedPrivateKeys(
   if (before.appLock.locked || identities.some(({ profile }) => profile !== before.currentProfile)) {
     throw new Error('Unlock the active profile before exporting a private key.')
   }
+  if (!ports.hasPassword()) {
+    throw new NoPasswordError('Newframe has no password yet.')
+  }
   try {
     await ports.confirmPassword(confirmation)
   } catch {
     throw new PasswordConfirmationError('Password or Touch ID did not match.')
   }
   const secrets = []
-  for (const identity of identities) {
-    secrets.push(await ports.exportSecret(identity.address))
+  for (const [index, identity] of identities.entries()) {
+    try {
+      secrets.push(await ports.exportSecret(identity.address))
+    } catch (error) {
+      throw new SecretExportError(accountIds[index], { cause: error })
+    }
   }
   const after = ports.snapshot()
   identities.forEach((identity, index) => {

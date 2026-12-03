@@ -12,6 +12,7 @@ import { Text } from '@newframe/ui/text'
 import { useRef } from 'react'
 
 import { cva } from '../../../../../generated/styled-system/css/cva.js'
+import { plural } from '../../../../shared/domain/text.ts'
 import type { ClipboardCapability } from '../../../../shared/renderer/capabilities.ts'
 import { AddressAvatar } from '../../../../shared/renderer/ui/AddressAvatar.tsx'
 import { shortAddress } from '../../../../shared/renderer/ui/AddressIdentity.tsx'
@@ -43,9 +44,6 @@ export type AddressBookPage =
       alreadyNamed: number
       invalidRows: number
     }
-
-const plural = (count: number, singular: string, many = `${singular}s`) =>
-  `${count} ${count === 1 ? singular : many}`
 
 interface AddressBookViewProps {
   clipboard: ClipboardCapability

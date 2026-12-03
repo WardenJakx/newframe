@@ -648,6 +648,7 @@ const AccountPrivateKeyExportResultSchema = z.discriminatedUnion('ok', [
       'unauthorized',
       'account_not_found',
       'confirmation_failed',
+      'no_password',
       'export_failed'
     ]),
     message: ErrorMessageSchema
@@ -673,6 +674,7 @@ const AccountPhoneExportResultSchema = z.discriminatedUnion('ok', [
       'unauthorized',
       'account_not_found',
       'confirmation_failed',
+      'no_password',
       'export_failed'
     ]),
     message: ErrorMessageSchema

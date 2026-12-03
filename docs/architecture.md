@@ -144,17 +144,17 @@ sequenceDiagram
 - **One catalog.** Each gateway operation has one entry: its input and result, its authorization policy, and the feature that carries it out. An entry missing any of the three does not compile. Nobody enumerates what is forbidden; whatever the catalog does not allow is rejected.
 - **Policy** is two facts per entry: which request sources may ask, and what authority is needed.
 
-  | Authority             | Meaning                                                                          | Example                                  |
-  | --------------------- | -------------------------------------------------------------------------------- | ---------------------------------------- |
-  | None                  | Any allowed request source may ask                                               | Reading the current chain ID             |
-  | Account access grant  | The request source was given this account                                        | A connected dapp reading its accounts    |
-  | Operation approval    | The human approved these exact contents, or a live AI session covers them        | Signing a message, sending a transaction |
-  | Password confirmation | The human re-entered the password or passed the biometric check for this request | Exporting a private key                  |
+  | Authority             | Meaning                                                                   | Example                                  |
+  | --------------------- | ------------------------------------------------------------------------- | ---------------------------------------- |
+  | None                  | Any allowed request source may ask                                        | Reading the current chain ID             |
+  | Account access grant  | The request source was given this account                                 | A connected dapp reading its accounts    |
+  | Operation approval    | The human approved these exact contents, or a live AI session covers them | Signing a message, sending a transaction |
+  | Password confirmation | The human re-entered the password or passed Touch ID for this request     | Exporting a private key                  |
 
 - **One lock for everything.** While locked, the gateway admits nothing from any request source except unlocking, the vault releases nothing, the internet is closed, and AI sessions are paused. A connected dapp gets no accounts, no events, and no chain reads. Newframe locks when the human locks it and when the computer's screen locks or it sleeps, so there is no separate suspended state to manage.
 - **Closing the internet is the guarantee, not each caller's memory.** While closed, the internet refuses every new internet request to a remote service, so a poller that forgot to stop still reaches nothing. An internet request already sent is left to finish, so a send with effect is never cut off halfway and left in an unknown state. Background work follows the internet's state, never the lock directly, and closes its own timers and sockets when it closes. The internet starts closed and opens only once stored state has loaded and its route is ready, so nothing connects before the human's settings are known, and with Tor on nothing connects until Tor has.
 - **Requests can be long.** Pairing a hardware wallet or waiting on the human can take minutes. It is still one request: its progress is part of the projection, and cancelling it is another request. There is no separate kind of background work.
-- **Password confirmation is checked by the vault.** The gateway's policy says a gateway operation needs it; the vault is what verifies the password or biometric, since that is what unlocks the secret.
+- **Password confirmation is checked by the vault.** The gateway's policy says a gateway operation needs it; the vault is what verifies the password or biometric, since that is what unlocks the secret. Revealing a secret always needs password confirmation. Resetting the wallet and adding a hot wallet do not.
 - **Two decisions, two times.** Admission: may this request source request this gateway operation? Approval: did the human agree to these exact contents? Most gateway operations need only the first.
 - **Only the gateway reaches the vault.** A feature prepares what should be signed and receives the signature afterwards; it cannot ask for one. Everything between admission and signing is ordinary feature and wallet service code, and none of it can sign by mistake.
 - **Safe wallets.** A request source granted a Safe wallet sees one account. It is not told that the account is a Safe wallet or who its Safe owners are, and the grant gives it no access to them. When a request for the Safe wallet is approved, the gateway has it signed by the Safe owners that are accounts in the active profile.
@@ -235,7 +235,7 @@ apps/
 harness/         end-to-end and visual checks against the built app
 ```
 
-`packages/schema` is not a part and owns no behaviour. It exists so the two sides of a boundary (extension and desktop app, Newframe CLI and desktop app, tray and core) share one definition of each message instead of two that can drift, and so the trays have something to import that is not the core.
+`packages/schema` is not a part. It exists so the two sides of a boundary (extension and desktop app, Newframe CLI and desktop app, tray and core, desktop app and phone) share one definition of each message instead of two that can drift, and so the trays have something to import that is not the core. Its only behaviour is the Move to phone code, which the desktop app and the phone must read, seal and open with the same code.
 
 Allowed imports, enforced by the compiler through package boundaries rather than a script:
 
@@ -284,16 +284,16 @@ Most of the endgame is restructuring. These change what Newframe does:
 
 ## Where today's code lands
 
-| Today                                                                                                                                                                     | Endgame                                                              |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| `app/contracts`, `packages/desktop-api`, feature `contract/`, `platform/ipc/contract`, projection contracts                                                               | `packages/schema`                                                    |
-| `app/main/gateway`, `features/connections/main/origins` and extension access, request storage inside `features/accounts`, `features/requests/main`, `platform/operations` | `core/gateway`                                                       |
-| `app/main/protected-operations`, `platform/signing`, `platform/secrets`, `features/security/main`                                                                         | `core/vault`                                                         |
-| `app/main/ipc-handlers` (2,700 lines), `features/connections/main/provider`                                                                                               | Split across `core/features/*`                                       |
-| `features/accounts/main/index.ts` (2,600 lines: accounts, requests, signing, fees, history)                                                                               | `core/services/accounts` plus pieces to gateway, vault, transactions |
-| `core/state/store` (one store, about 100 mutators open to every holder)                                                                                                   | `core/state`, with each piece owned as above                         |
-| `app/renderer`, every `features/*/renderer`, `shared/renderer`                                                                                                            | `trays`                                                              |
-| `scripts/check-architecture.ts`                                                                                                                                           | Deleted as each rule becomes a compile error                         |
+| Today                                                                                                                                                                                    | Endgame                                                              |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| `app/contracts`, `packages/desktop-api`, feature `contract/`, `platform/ipc/contract`, projection contracts. `packages/schema` already holds the address book and the Move to phone code | `packages/schema`                                                    |
+| `app/main/gateway`, `features/connections/main/origins` and extension access, request storage inside `features/accounts`, `features/requests/main`, `platform/operations`                | `core/gateway`                                                       |
+| `app/main/protected-operations`, `platform/signing`, `platform/secrets`, `features/security/main`                                                                                        | `core/vault`                                                         |
+| `app/main/ipc-handlers` (2,700 lines), `features/connections/main/provider`                                                                                                              | Split across `core/features/*`                                       |
+| `features/accounts/main/index.ts` (2,600 lines: accounts, requests, signing, fees, history)                                                                                              | `core/services/accounts` plus pieces to gateway, vault, transactions |
+| `core/state/store` (one store, about 100 mutators open to every holder)                                                                                                                  | `core/state`, with each piece owned as above                         |
+| `app/renderer`, every `features/*/renderer`, `shared/renderer`                                                                                                                           | `trays`                                                              |
+| `scripts/check-architecture.ts`                                                                                                                                                          | Deleted as each rule becomes a compile error                         |
 
 ## Names in the code today
 

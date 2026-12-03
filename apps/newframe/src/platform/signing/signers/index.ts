@@ -318,6 +318,10 @@ export class Signers {
     })
   }
 
+  hasPassword() {
+    return this.dependencies.vault.exists()
+  }
+
   confirmPassword(
     confirmation: { method: 'password'; password: string } | { method: 'native' },
     cb: Callback<boolean>

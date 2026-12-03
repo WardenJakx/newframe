@@ -3,7 +3,8 @@ import { UR, UREncoder } from '@ngraveio/bc-ur'
 import { getAddress } from 'ethers'
 
 import { accountDisplayType } from '../../../features/accounts/domain/accountDisplayType.ts'
-import { exportProtectedPrivateKeys, type SecretPorts } from './secrets.ts'
+import type { AirGapPublicAccount } from '../../../platform/signing/domain/airgap.ts'
+import { exportProtectedPrivateKeys, SecretExportError, type SecretPorts } from './secrets.ts'
 
 type PhoneAccount = {
   address: string
@@ -20,16 +21,19 @@ interface PhoneExportPorts extends SecretPorts {
     appLock: { locked: boolean }
     accounts: Record<string, PhoneAccount | undefined>
     addressBook: Record<string, Record<string, string> | undefined>
+    airgap: Record<string, AirGapPublicAccount | undefined>
   }
 }
+
+/** A refusal the person can act on; its message names the account. */
+export class PhoneExportError extends Error {}
 
 const receiveOnlyTypes = {
   address: 'watch',
   safe: 'safe',
   ledger: 'ledger',
   trezor: 'trezor',
-  lattice: 'lattice',
-  airgap: 'airgap'
+  lattice: 'gridplus'
 } as const
 
 const phoneType = (account: PhoneAccount): PhoneExportAccount['type'] => {
@@ -37,10 +41,21 @@ const phoneType = (account: PhoneAccount): PhoneExportAccount['type'] => {
   if (type === 'ring' || type === 'seed') {
     return 'hot'
   }
+  if (type === 'airgap') {
+    return 'airgap'
+  }
   if (Object.hasOwn(receiveOnlyTypes, type)) {
     return receiveOnlyTypes[type as keyof typeof receiveOnlyTypes]
   }
-  throw new Error(`Accounts of type ${type || 'unknown'} cannot move to a phone.`)
+  throw new PhoneExportError(`${account.name} cannot move to a phone.`)
+}
+
+function airgapAccount(account: PhoneAccount, record: AirGapPublicAccount | undefined) {
+  if (!record) {
+    throw new PhoneExportError(`${account.name} cannot move: reconnect its AirGap device first.`)
+  }
+  const { publicKey, chainCode, originPath, sourceFingerprint } = record
+  return { publicKey, chainCode, originPath, sourceFingerprint }
 }
 
 /**
@@ -49,36 +64,59 @@ const phoneType = (account: PhoneAccount): PhoneExportAccount['type'] => {
  */
 export async function exportForPhone(accountIds: string[], password: string, ports: PhoneExportPorts) {
   const before = ports.snapshot()
+  if (new Set(accountIds).size !== accountIds.length) {
+    throw new PhoneExportError('An account was chosen twice.')
+  }
   const accounts = accountIds.map((accountId) => before.accounts[accountId])
   if (accounts.some((account) => !account)) {
     return undefined
   }
-  const chosen = (accounts as PhoneAccount[]).map((account, index) => ({
-    account,
-    accountId: accountIds[index],
-    type: phoneType(account)
-  }))
+  const outside = (accounts as PhoneAccount[]).find((account) => account.profileId !== before.currentProfile)
+  if (before.appLock.locked || outside) {
+    throw new PhoneExportError(`${outside?.name ?? 'An account'} is not in the active profile.`)
+  }
+  const chosen = (accounts as PhoneAccount[]).map((account, index) => {
+    const type = phoneType(account)
+    const address = getAddress(account.address.toLowerCase())
+    const airgap = type === 'airgap' ? airgapAccount(account, before.airgap[account.signer]) : undefined
+    return { account, accountId: accountIds[index], address, airgap, type }
+  })
   const hot = chosen.filter(({ type }) => type === 'hot')
-  const keys = await exportProtectedPrivateKeys(
-    hot.map(({ accountId }) => accountId),
-    { method: 'password', password },
-    ports
-  )
+  let keys: string[] | undefined
+  try {
+    keys = await exportProtectedPrivateKeys(
+      hot.map(({ accountId }) => accountId),
+      { method: 'password', password },
+      ports
+    )
+  } catch (error) {
+    if (error instanceof SecretExportError) {
+      throw new PhoneExportError(`Could not export the key for ${before.accounts[error.accountId]?.name}.`, {
+        cause: error
+      })
+    }
+    throw error
+  }
   if (!keys) {
     return undefined
   }
-  const exported = chosen.map(({ account, type }): PhoneExportAccount => {
-    const address = getAddress(account.address.toLowerCase())
-    if (type !== 'hot') {
-      return { type, address, name: account.name }
+  const exported = chosen.map(({ account, accountId, address, airgap, type }): PhoneExportAccount => {
+    const name = account.name
+    if (type === 'hot') {
+      const key = keys[hot.findIndex((entry) => entry.accountId === accountId)]
+      return { type, address, name, privateKey: `0x${key.replace(/^0x/, '').toLowerCase()}` }
     }
-    const privateKey = `0x${keys[hot.findIndex((entry) => entry.account === account)].replace(/^0x/, '').toLowerCase()}`
-    return { type, address, name: account.name, privateKey }
+    if (airgap) {
+      return { type: 'airgap', address, name, ...airgap }
+    }
+    return { type: type as Exclude<PhoneExportAccount['type'], 'hot' | 'airgap'>, address, name }
   })
-  const sealed = await sealPhoneExport(
-    { version: 1, accounts: exported, addressBook: before.addressBook[before.currentProfile] ?? {} },
-    password
+  const addressBook = Object.fromEntries(
+    Object.entries(before.addressBook[before.currentProfile] ?? {}).flatMap(([address, name]) =>
+      /^0x[0-9a-f]{40}$/i.test(address) ? [[address.toLowerCase(), name]] : []
+    )
   )
+  const sealed = await sealPhoneExport({ version: 1, accounts: exported, addressBook }, password)
   if (ports.snapshot().appLock.locked) {
     throw new Error('Newframe locked during the export.')
   }

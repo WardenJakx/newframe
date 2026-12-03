@@ -635,7 +635,7 @@ function checkRequestBoundaryAuthority(file: string, source: string) {
   const entrypoint = relative.startsWith('core/entry/tray/') || relative.startsWith('core/entry/local-api/')
   if (
     entrypoint &&
-    /\.(?:hasAccountAccessGrant|approveSign|approveSignTypedData|approveTransactionRequest|exportPrivateKey)\s*\(/.test(
+    /\.(?:hasAccountAccessGrant|approveSign|approveSignTypedData|approveTransactionRequest|exportPrivateKey|exportForPhone)\s*\(/.test(
       source
     )
   ) {

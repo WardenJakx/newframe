@@ -16,7 +16,8 @@ function createAdapters(): ProductionCapabilityAdapters {
     accountOnboarding: {
       protectedOperations: {
         exportSecret: async () => ({ type: 'privateKey', value: 'test' }),
-        confirmPassword: async () => {}
+        confirmPassword: async () => {},
+        hasPassword: () => true
       },
       dispose: mock(),
       hardware: {} as never,

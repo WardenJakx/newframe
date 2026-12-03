@@ -21,3 +21,6 @@ export const matchFilter = (filter = '', properties: string[] = []) => {
     matchableProperties.some((property) => property.includes(item.toLowerCase()))
   )
 }
+
+export const plural = (count: number, singular: string, many = `${singular}s`) =>
+  `${count} ${count === 1 ? singular : many}`

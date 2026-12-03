@@ -25,7 +25,8 @@ import {
   type TrayContextMenuCommand,
   type TokenLookupQuery
 } from '../../contracts/operations.ts'
-import { PasswordConfirmationError } from '../protected-operations/secrets.ts'
+import { PhoneExportError } from '../protected-operations/phoneExport.ts'
+import { NoPasswordError, PasswordConfirmationError } from '../protected-operations/secrets.ts'
 
 export type TrayOperationContext = AuthorizationContext & {
   source: import('../gateway/requestSource.ts').NewframeInternalSource
@@ -153,9 +154,15 @@ function signingUiContext(
   }
 }
 
-function confirmationFailure(error: unknown) {
+function exportFailure(error: unknown) {
   if (error instanceof PasswordConfirmationError) {
     return { ok: false, error: 'confirmation_failed', message: error.message } as const
+  }
+  if (error instanceof NoPasswordError) {
+    return { ok: false, error: 'no_password', message: error.message } as const
+  }
+  if (error instanceof PhoneExportError) {
+    return { ok: false, error: 'export_failed', message: error.message } as const
   }
   throw error
 }
@@ -796,7 +803,7 @@ export function createOperationRegistry(services: OperationServices) {
           }
           return { ok: true, privateKey } as const
         } catch (error) {
-          return confirmationFailure(error)
+          return exportFailure(error)
         }
       },
       failure: { ok: false, error: 'export_failed', message: 'Could not export the private key.' }
@@ -812,7 +819,7 @@ export function createOperationRegistry(services: OperationServices) {
           }
           return { ok: true, frames } as const
         } catch (error) {
-          return confirmationFailure(error)
+          return exportFailure(error)
         }
       },
       failure: { ok: false, error: 'export_failed', message: 'Could not build the code for your phone.' }

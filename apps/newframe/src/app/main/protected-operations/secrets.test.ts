@@ -18,6 +18,7 @@ function ports(state: {
     },
     ports: {
       snapshot: () => state,
+      hasPassword: () => true,
       confirmPassword: async () => {
         calls.confirm++
         if (!confirmed) {
@@ -76,6 +77,7 @@ it.each(['lock', 'profile', 'signer', 'account'] as const)(
     })
     const result = exportProtectedPrivateKey('account', password, {
       snapshot: () => state,
+      hasPassword: () => true,
       confirmPassword: async () => {},
       exportSecret: () =>
         new Promise((resolve) => {

@@ -1,6 +1,6 @@
 import { createPhoneExportReceiver, openPhoneExport } from '@newframe/schema/phoneExport'
 import { URDecoder } from '@ngraveio/bc-ur'
-import { getAddress, Wallet } from 'ethers'
+import { concat, encodeBase58, getAddress, HDNodeWallet, sha256, Wallet } from 'ethers'
 import { decodeQR } from 'qr/decode.js'
 
 import { harnessAccountPrivateKey, readHarnessPassword } from '../../core/config.ts'
@@ -10,8 +10,25 @@ import { waitForAnimations } from './helpers.ts'
 // Written out here, not derived from the schema, so a new field in the code fails this stage.
 const allowedFields = {
   payload: ['accounts', 'addressBook', 'version'],
-  account: ['address', 'name', 'privateKey', 'type'],
+  account: [
+    'address',
+    'chainCode',
+    'name',
+    'originPath',
+    'privateKey',
+    'publicKey',
+    'sourceFingerprint',
+    'type'
+  ],
   envelope: ['data', 'iv', 'keyMetadata', 'salt']
+}
+
+// The AirGap device's account-level public key, as the phone sees it, re-derives receive addresses.
+function airgapAddresses(publicKey: string, chainCode: string) {
+  const key = concat(['0x0488b21e030000000000000000', `0x${chainCode}`, `0x${publicKey}`])
+  const xpub = encodeBase58(concat([key, sha256(sha256(key)).slice(0, 10)]))
+  const external = HDNodeWallet.fromExtendedKey(xpub).deriveChild(0)
+  return Array.from({ length: 100 }, (_, index) => external.deriveChild(index).address)
 }
 
 const isHot = (account: { lastSignerType?: string; safe?: object }) =>
@@ -179,6 +196,7 @@ export const moveToPhoneStage: VisualStage = {
       runtime.fail('The decoded address book differs from the desktop address book')
     }
     let rederived = 0
+    let airgapRederived = 0
     for (const account of payload.accounts) {
       const desktop = chosen.find(
         ([, candidate]) => candidate.address.toLowerCase() === account.address.toLowerCase()
@@ -194,6 +212,16 @@ export const moveToPhoneStage: VisualStage = {
           runtime.fail(`The key for ${account.name} does not derive its address`)
         }
         rederived += 1
+      }
+      if (desktop?.[1].lastSignerType?.toLowerCase() === 'airgap') {
+        if (account.type !== 'airgap') {
+          runtime.fail(`${account.name} crossed as ${account.type}, not as an AirGap account`)
+        } else if (
+          !airgapAddresses(account.publicKey, account.chainCode).includes(getAddress(account.address))
+        ) {
+          runtime.fail(`The AirGap public key for ${account.name} does not derive its address`)
+        }
+        airgapRederived += 1
       }
     }
     const harness = payload.accounts.find(
@@ -218,6 +246,7 @@ export const moveToPhoneStage: VisualStage = {
     runtime.evidence('moveToPhoneAddressBookEntries', Object.keys(addressBook).length)
     runtime.evidence('moveToPhoneDecodedMatchesDesktop', true)
     runtime.evidence('moveToPhoneKeysRederived', rederived)
+    runtime.evidence('moveToPhoneAirGapRederived', airgapRederived)
     runtime.evidence('moveToPhoneWrongPasswordOpens', false)
     runtime.evidence('moveToPhoneFieldsAllowed', true)
     runtime.evidence('moveToPhoneReadableValuesSearched', readable.length)

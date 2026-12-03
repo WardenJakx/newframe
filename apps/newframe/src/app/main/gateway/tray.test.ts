@@ -5,7 +5,7 @@ import { createOperationDispatcher } from '../../../core/entry/tray/operations.t
 import type { SigningUiContext } from '../../../platform/signing/signers/Signer/index.ts'
 import { commandContracts, queryContracts } from '../../contracts/operations.ts'
 import { createOperationRegistry, type OperationServices } from '../ipc-handlers/tray.ts'
-import { PasswordConfirmationError } from '../protected-operations/secrets.ts'
+import { NoPasswordError, PasswordConfirmationError } from '../protected-operations/secrets.ts'
 
 const fakes = (...names: string[]) =>
   Object.fromEntries(names.map((name) => [name, mock()])) as Record<string, ReturnType<typeof mock>>
@@ -427,6 +427,24 @@ describe('typed operation dispatcher', () => {
       error: 'confirmation_failed',
       message: 'Password or Touch ID did not match.'
     })
+    authorizeTray.mockReturnValue(sideTrayContext)
+    for (const query of [
+      { type: 'account.private-key-export', accountId, confirmation },
+      { type: 'account.phone-export', accountIds: [accountId], password: 'harness password' }
+    ] as const) {
+      expect(dispatcher.dispatchQuery(event, query)).resolves.toEqual({ ok: false, error: 'unauthorized' })
+    }
+    authorizeTray.mockReturnValue(trayContext)
+    accountOnboarding.exportForPhone.mockRejectedValueOnce(
+      new NoPasswordError('Newframe has no password yet.')
+    )
+    expect(
+      dispatcher.dispatchQuery(event, {
+        type: 'account.phone-export',
+        accountIds: [accountId],
+        password: 'anything'
+      })
+    ).resolves.toEqual({ ok: false, error: 'no_password', message: 'Newframe has no password yet.' })
     accountOnboarding.exportForPhone.mockResolvedValueOnce(['ur:bytes/abc'])
     expect(
       dispatcher.dispatchQuery(event, {
