@@ -27,11 +27,18 @@ export const networks: Network[] =
         {
           chainId: 8453,
           name: 'Base',
-          // Measured from a live Base quote (research-flash-fx.md, same-chain recipient probe).
+          // The verifyingContract a live Flash quote on Base named.
           flashContract: '0x5d00000873b6BF41539e6f5365B0Ff7d3c368f78',
           wrappedEther: '0x4200000000000000000000000000000000000006'
         },
-        { chainId: 1, name: 'Ethereum', wrappedEther: FLASH_WETH_ADDRESS }
+        {
+          chainId: 1,
+          name: 'Ethereum',
+          // No live Ethereum quote seen yet: the same address holds identical contract code on Ethereum as on Base.
+          // If a live Ethereum quote names another contract, the check refuses it and nothing moves.
+          flashContract: '0x5d00000873b6BF41539e6f5365B0Ff7d3c368f78',
+          wrappedEther: FLASH_WETH_ADDRESS
+        }
       ]
 
 export function networkOf(chainId: number) {

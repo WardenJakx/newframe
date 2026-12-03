@@ -33,7 +33,7 @@ const FIELDS = [
   ['deadline', 'uint256']
 ].map(([name, type]) => ({ name, type }))
 
-/** Real Flash's order (research-flash-fx.md), as the local stand-in now also emits it. */
+/** Real Flash's order shape, as seen in a live Base quote and as the local stand-in now also emits it. */
 function order(message: Record<string, unknown> = {}, overrides: Record<string, unknown> = {}) {
   return {
     domain: {

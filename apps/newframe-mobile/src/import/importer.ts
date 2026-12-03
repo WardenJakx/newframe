@@ -10,12 +10,9 @@ export async function openImport(data: string, password: string) {
   return payload
 }
 
-/** What each account can do on the phone. AirGap signing by QR is not built yet, so it receives only for now. */
+/** What each account can do on the phone: keys pay; every other account, AirGap included for now, only receives. */
 export function capability(type: AccountType) {
-  if (type === 'hot') {
-    return 'Can send'
-  }
-  return type === 'airgap' ? 'Receive only for now' : 'Receive only'
+  return type === 'hot' ? 'Can send' : 'Receive only'
 }
 
 /** All or nothing: keys into the Keychain, then accounts and the address book in one transaction. */

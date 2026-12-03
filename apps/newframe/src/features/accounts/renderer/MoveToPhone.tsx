@@ -21,7 +21,8 @@ const phoneAbility = (displayType: string) => {
   if (['ring', 'seed'].includes(signerType)) {
     return 'Can send from the phone'
   }
-  return signerType === 'airgap' ? 'Can send, scan to sign' : 'Receive only on the phone'
+  // AirGap signing on the phone is a later follow-up; the export already carries what it will need.
+  return 'Receive only on the phone'
 }
 
 function useWindowFocus() {
