@@ -1,9 +1,21 @@
-import WebSocket from 'ws'
-
 import { FlashWebSocketFrameSchema } from './wire.ts'
 
+/** The WHATWG WebSocket surface the stream uses: the platform WebSocket, or the `ws` package's. */
+export interface FlashWebSocket {
+  readonly readyState: number
+  send(data: string): void
+  close(): void
+  /** `ws` only: drops a dead connection at once instead of waiting for the closing handshake. */
+  terminate?(): void
+  addEventListener(type: 'open' | 'close', listener: () => void): void
+  addEventListener(type: 'error', listener: (event: { error?: unknown }) => void): void
+  addEventListener(type: 'message', listener: (event: { data: unknown }) => void): void
+}
+
 export type FlashOrderFrameType = 'snapshot' | 'update'
-export type FlashWebSocketFactory = (url: string) => WebSocket
+export type FlashWebSocketFactory = (url: string) => FlashWebSocket
+
+const WEBSOCKET_CLOSING = 2
 
 export type FlashOrderStreamOptions = {
   apiKey: string
@@ -36,7 +48,7 @@ export class FlashOrderStream {
   private livenessTimer?: ReturnType<typeof setTimeout>
   private orderQueue = Promise.resolve()
   private reconnectTimer?: ReturnType<typeof setTimeout>
-  private socket?: WebSocket
+  private socket?: FlashWebSocket
   private stopped = true
   private terminal = false
 
@@ -67,7 +79,7 @@ export class FlashOrderStream {
 
     const socket = this.socket
     this.socket = undefined
-    if (socket && socket.readyState < WebSocket.CLOSING) {
+    if (socket && socket.readyState < WEBSOCKET_CLOSING) {
       socket.close()
     }
   }
@@ -77,7 +89,7 @@ export class FlashOrderStream {
       return
     }
 
-    let socket: WebSocket
+    let socket: FlashWebSocket
     try {
       socket = (this.options.createSocket ?? ((url) => new WebSocket(url)))(this.options.url)
     } catch (error) {
@@ -88,7 +100,7 @@ export class FlashOrderStream {
 
     this.socket = socket
 
-    socket.on('open', () => {
+    socket.addEventListener('open', () => {
       if (this.stopped || socket !== this.socket) {
         return
       }
@@ -111,32 +123,27 @@ export class FlashOrderStream {
       )
     })
 
-    socket.on('message', (message) => {
+    socket.addEventListener('message', ({ data }) => {
       if (this.stopped || socket !== this.socket) {
         return
       }
 
       this.armLiveness(socket)
       try {
-        let buffer: Buffer
-        if (Array.isArray(message)) {
-          buffer = Buffer.concat(message)
-        } else if (Buffer.isBuffer(message)) {
-          buffer = message
-        } else {
-          buffer = Buffer.from(message)
-        }
-        this.handleFrame(JSON.parse(buffer.toString('utf8')))
+        // Flash sends text frames; both WebSockets hand those over as strings.
+        this.handleFrame(
+          JSON.parse(typeof data === 'string' ? data : new TextDecoder().decode(data as ArrayBuffer))
+        )
       } catch (error) {
         this.options.onError?.(error)
       }
     })
 
-    socket.on('error', (error) => {
-      this.options.onError?.(error)
+    socket.addEventListener('error', (event) => {
+      this.options.onError?.(event.error ?? event)
     })
 
-    socket.on('close', () => {
+    socket.addEventListener('close', () => {
       if (socket !== this.socket) {
         return
       }
@@ -196,12 +203,16 @@ export class FlashOrderStream {
       .catch((error: unknown) => this.options.onError?.(error))
   }
 
-  private armLiveness(socket: WebSocket) {
+  private armLiveness(socket: FlashWebSocket) {
     clearTimeout(this.livenessTimer)
     this.livenessTimer = setTimeout(() => {
       if (socket === this.socket) {
         // terminate() drops a dead connection immediately and still runs the close -> reconnect path.
-        socket.terminate()
+        if (socket.terminate) {
+          socket.terminate()
+        } else {
+          socket.close()
+        }
       }
     }, LIVENESS_TIMEOUT_MS)
   }

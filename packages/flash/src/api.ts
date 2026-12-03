@@ -65,8 +65,9 @@ export function flashBaseUrl(runtime: FlashRuntime = flashRuntimeFromEnv()): str
   return runtime.isDev ? (process.env.NEWFRAME_FLASH_URL ?? FLASH_DEV_BASE_URL) : FLASH_PROD_BASE_URL
 }
 
-export function flashWebSocketUrl(runtime: FlashRuntime = flashRuntimeFromEnv()) {
-  const url = new URL(flashBaseUrl(runtime))
+/** The phone passes its base URL; the desktop reads it from the environment. */
+export function flashWebSocketUrl(runtime?: FlashRuntime, baseUrl = flashBaseUrl(runtime)) {
+  const url = new URL(baseUrl)
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
   url.pathname = `${url.pathname.replace(/\/$/, '')}/ws`
   return url.toString()

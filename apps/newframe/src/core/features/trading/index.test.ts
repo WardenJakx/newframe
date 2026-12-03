@@ -101,21 +101,25 @@ function fetchUrl(input: Parameters<typeof fetch>[0] | undefined) {
   }
   throw new Error('Expected a fetch URL')
 }
+// Matches the `ws` package's WHATWG surface: text frames arrive as strings, binary frames as bytes.
 class FakeFlashWebSocket extends EventEmitter {
   readyState: number = WebSocket.CONNECTING
+  addEventListener(type: string, listener: (event?: unknown) => void) {
+    this.on(type, listener)
+  }
   open() {
     this.readyState = WebSocket.OPEN
     this.emit('open')
   }
-  receive(payload: unknown, encoding: 'array-buffer' | 'buffer' | 'buffer-array' = 'buffer') {
-    const bytes = Buffer.from(JSON.stringify(payload))
+  receive(payload: unknown, encoding: 'array-buffer' | 'buffer' | 'text' = 'text') {
+    const text = JSON.stringify(payload)
+    const bytes = Buffer.from(text)
     if (encoding === 'array-buffer') {
-      this.emit('message', Uint8Array.from(bytes).buffer)
-    } else if (encoding === 'buffer-array') {
-      const midpoint = Math.floor(bytes.length / 2)
-      this.emit('message', [bytes.subarray(0, midpoint), bytes.subarray(midpoint)])
+      this.emit('message', { data: Uint8Array.from(bytes).buffer })
+    } else if (encoding === 'buffer') {
+      this.emit('message', { data: bytes })
     } else {
-      this.emit('message', bytes)
+      this.emit('message', { data: text })
     }
   }
   send(_message: string) {
@@ -968,7 +972,7 @@ describe('main Flash facade helpers', () => {
           })
         ]
       },
-      'buffer-array'
+      'buffer'
     )
     await Bun.sleep(0)
     expect(persistedOrder()).toMatchObject({ accountAddress, status: 'accepted', open: true })

@@ -9,6 +9,7 @@
   "exports": {
     "./*": {
       "types": "./src/*.ts",
+      "react-native": "./src/*.ts",
       "default": "./dist/*.js"
     }
   },
@@ -18,13 +19,11 @@
     "test": "bun test"
   },
   "dependencies": {
-    "zod": "catalog:",
-    "ws": "catalog:"
+    "zod": "catalog:"
   },
   "devDependencies": {
     "@types/bun": "catalog:",
     "@types/node": "catalog:",
-    "@types/ws": "catalog:",
     "typescript": "catalog:"
   }
 }
