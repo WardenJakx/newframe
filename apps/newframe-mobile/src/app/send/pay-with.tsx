@@ -28,7 +28,9 @@ function refusalText(result: ConversionResult | undefined) {
   if (result?.kind === 'too-small') {
     return 'Too small to convert on this network'
   }
-  return result?.kind === 'no-route' ? 'No route between these networks for this amount' : undefined
+  return result?.kind === 'no-route'
+    ? 'Flash found no route between these networks for this payment'
+    : undefined
 }
 
 function resultText(result: ConversionResult | undefined) {

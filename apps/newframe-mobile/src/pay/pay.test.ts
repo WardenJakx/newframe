@@ -12,7 +12,7 @@ import { tokenFor, type Token } from '../currencies.ts'
 import type { ActivityRow } from '../db.ts'
 import { groupedAddress } from '../format.ts'
 import { PayloadMismatch, checkConversion, checkTransfer, transferTransaction } from './check.ts'
-import { marginFor, marginPercent } from './margins.ts'
+import { afterMargin, marginFor, marginPercent } from './margins.ts'
 import { STALE_MS } from './renew.ts'
 import { detailRows, transferReview, type Review } from './review.ts'
 import {
@@ -306,6 +306,49 @@ describe('the order signed is the one reviewed', () => {
     }
     refuses(conversion({ flash: { maxSlippage: MARGIN, quote: { maxSlippage: '0.01' } } }))
     refuses(conversion({ flash: { evm: { deep: { minToAmount: null } } } }))
+  })
+
+  it('catches each loosening of the checks', () => {
+    const amount = parseUnits('0.0092', 18)
+    const wrapAction = (overrides: Record<string, unknown> = {}) => ({
+      ...approve(),
+      id: 'wrap',
+      kind: 'wrap',
+      tx: {
+        chainId: FLASH_ANVIL_CHAIN_ID,
+        to: FLASH_WETH_ADDRESS,
+        data: weth.encodeFunctionData('deposit'),
+        value: `0x${amount.toString(16)}`,
+        ...overrides
+      }
+    })
+    const withEther = (actions: Record<string, unknown>) =>
+      conversion({
+        spend: ether,
+        spendAmount: '0.0092',
+        typed: order({ fromToken: FLASH_WETH_ADDRESS, fromAmount: amount.toString() }),
+        actions
+      })
+    // The margin is taken off before the floor: a quote of exactly the typed amount is short by its margin.
+    refuses(conversion({ outputAmount: '20.00' }))
+    // Rounded against the payee: one base unit under any margin loses that unit.
+    expect(afterMargin(1n, MARGIN)).toBe(0n)
+    // Wrap calldata other than deposit().
+    refuses(withEther({ wrap: wrapAction({ data: '0xd0e30db1' }) }))
+    // An approval that sends value.
+    const valued = approve()
+    refuses(conversion({ actions: { approval: { ...valued, tx: { ...valued.tx, value: '0x1' } } } }))
+    // A wrap on a spend that is not ether.
+    refuses(conversion({ actions: { wrap: wrapAction() } }))
+    // An action on another chain, or from another sender.
+    refuses(conversion({ actions: { approval: { ...valued, tx: { ...valued.tx, chainId: 8453 } } } }))
+    refuses(conversion({ actions: { approval: { ...valued, tx: { ...valued.tx, from: stranger } } } }))
+    // An answer nested past the search's depth: refused rather than read as stating nothing.
+    let deep: Record<string, unknown> = { maxSlippage: MARGIN }
+    for (let level = 0; level < 12; level += 1) {
+      deep = { nested: deep }
+    }
+    refuses(conversion({ flash: deep }))
   })
 
   it('refuses a quote that carries a permit, or any other action', () => {
@@ -867,7 +910,7 @@ describe('running a payment', () => {
       tx: { hash: '0xabc', nonce: 0, from: payer, chainId: FLASH_ANVIL_CHAIN_ID, signedAt }
     })
 
-    it('is sent when the node knows the hash in a block, with no receipt', async () => {
+    it('could not be confirmed when the node knows the hash in a block with no receipt: it may have reverted', async () => {
       const { ports } = world()
       const known = {
         ...ports,
@@ -875,8 +918,19 @@ describe('running a payment', () => {
         transaction: async () => ({ blockNumber: 19_000_000 }),
         minedNonce: async () => 5
       }
-      expect(await reconcile(sentRow(tx(NOW - 8 * 24 * 60 * 60_000)), known)).toMatchObject({
+      const looked = await reconcile(sentRow(tx(NOW - 8 * 24 * 60 * 60_000)), known)
+      expect(looked).toMatchObject({ status: 'sending' })
+      expect(JSON.parse(looked!.detail)).toMatchObject({ unconfirmed: 'noReceipt' })
+    })
+
+    it('is sent only on a successful receipt, and not sent on a reverted one', async () => {
+      const { ports } = world()
+      const row = sentRow(tx(NOW - 8 * 24 * 60 * 60_000))
+      expect(await reconcile(row, { ...ports, receipt: async () => ({ status: 1 }) })).toMatchObject({
         status: 'sent'
+      })
+      expect(await reconcile(row, { ...ports, receipt: async () => ({ status: 0 }) })).toMatchObject({
+        status: 'failed'
       })
     })
 
@@ -978,6 +1032,31 @@ describe('running a payment', () => {
       expect(detail()).toMatchObject({ unconfirmed: 'ambiguous' })
     })
 
+    it.each([
+      ['60 seconds later', (deadline: number): number | string => deadline + 60],
+      ['zero', (): number | string => 0],
+      ['"0"', (): number | string => '0']
+    ])(
+      'a listed expiry %s than the signed deadline never makes a filled order “gone”',
+      async (_case, expiry) => {
+        const typed = order()
+        const { ports, orders, last, advance } = world({ submit: 'unreachable' })
+        orders.push(listed('filled', { deadline: expiry(Number(typed.message.deadline)) }))
+        expect((await runPayment(conversion({ typed }), ports, 'p40', 10_000)).state).toBe('sending')
+        advance(17 * 60_000)
+        const later = await reconcile(last(), ports)
+        expect(later?.status ?? last().status).toBe('sending')
+        expect(JSON.parse((later ?? last()).detail)).toMatchObject({ unconfirmed: 'ambiguous' })
+      }
+    )
+
+    it('one order listed twice is still one order', async () => {
+      const { ports, orders, detail } = world({ submit: 'unreachable' })
+      orders.push(listed('same'), listed('same'))
+      expect((await runPayment(conversion(), ports, 'p41')).state).toBe('sent')
+      expect(detail().orderId).toBe('same')
+    })
+
     it('a listed deadline picks this order out of identical ones', async () => {
       const typed = order()
       const deadline = Number(typed.message.deadline)
@@ -1024,11 +1103,26 @@ describe('running a payment', () => {
     })
 
     it('when every page Flash gives is newer and the page bound is hit, the order is unknown, not gone', async () => {
-      const { ports, last, advance } = world({ submit: 'unreachable' })
+      const { ports, last, advance, orders } = world({ submit: 'unreachable' })
       expect((await runPayment(conversion(), ports, 'p31', 5_000)).state).toBe('sending')
       advance(17 * 60_000)
       const endless = { ...ports, orders: async () => ({ orders: [newer(0)], next: 'more' }) }
-      expect(await reconcile(last(), endless)).toBeNull()
+      const unread = await reconcile(last(), endless)
+      expect(unread).toMatchObject({ status: 'sending' })
+      expect(JSON.parse(unread!.detail)).toMatchObject({ unconfirmed: 'pages' })
+      // Found later on a short list: the note goes.
+      orders.push({
+        orderId: 'found',
+        targetAsset: { address: usdc.address },
+        contraAsset: { address: eurc.address },
+        qty: '22.017615',
+        placedAt: new Date(NOW).toISOString(),
+        status: 'ORDER_STATUS_FILLED',
+        filledOutputAmount: '20.003'
+      })
+      const found = await reconcile(unread!, ports)
+      expect(found).toMatchObject({ status: 'sent' })
+      expect(JSON.parse(found!.detail)).not.toHaveProperty('unconfirmed')
     })
   })
 

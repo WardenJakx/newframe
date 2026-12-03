@@ -72,6 +72,15 @@ function rateText(review: Review) {
  * The tolerance sent with the order, and what Flash's own answer states, if anything: the quote, and after paying the
  * order Flash reports.
  */
+/** A stated tolerance as a plain percentage, never in exponent form; one too precise to read is shown as stated. */
+function percentText(value: string) {
+  try {
+    return marginPercent(value)
+  } catch {
+    return value
+  }
+}
+
 function toleranceText(review: Review, order: unknown) {
   const sent = `${marginPercent(review.floorMargin)}% sent`
   // After paying, what the order states; before, what the quote states. The check refused anything malformed.
@@ -85,7 +94,7 @@ function toleranceText(review: Review, order: unknown) {
   }
   const value = typeof first.value === 'string' || typeof first.value === 'number' ? String(first.value) : '?'
   return first.field === 'maxSlippage'
-    ? `${sent}\nFlash states ${Number(value) * 100}%`
+    ? `${sent}\nFlash states ${percentText(value)}%`
     : `${sent}\nFlash states at least ${value}`
 }
 
@@ -118,7 +127,10 @@ export function detailRows(review: Review, order?: unknown) {
     rows.push(['Wrap', `Turns your ether into wrapped ether first`])
   }
   if (actions?.approval) {
-    rows.push(['Approval', `Lets Flash spend your ${review.spend.symbol}`])
+    rows.push([
+      'Approval',
+      `Lets Flash spend your ${review.spend.isNative ? 'wrapped ether' : review.spend.symbol}`
+    ])
   }
   if (review.crossNetwork) {
     rows.splice(3, 0, ['Paid from', networkOf(review.spend.chainId).name])

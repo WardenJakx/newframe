@@ -39,7 +39,8 @@ const FAILURE_NOTES: Record<RenewalFailure, string> = {
   'no-converge': 'Flash has no price for this conversion right now.',
   'too-small':
     'This amount is too small to convert on this network: the fees would be more than it delivers.',
-  'no-route': 'Flash has no route between these networks for this amount.',
+  'no-route':
+    'Flash found no route between these networks for this payment, at this amount and price tolerance.',
   error: 'Flash did not answer. Check your connection and keep this open.'
 }
 

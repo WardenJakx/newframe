@@ -104,6 +104,9 @@ const NODE_MEMORY_MS = 12 * 60 * 60_000
 export const REBROADCAST_MS = 10 * 60_000
 /** Why a row stays Sending without an answer, as Activity says it. */
 export const UNCONFIRMED = {
+  noReceipt:
+    'The network shows this payment in a block but no longer keeps its result, so it could not be confirmed.',
+  pages: 'Flash lists too many orders to find this one, so it could not be confirmed.',
   order: 'Flash no longer finds this order, so it could not be confirmed.',
   ambiguous: 'Another payment matches the same order, so this one could not be confirmed.',
   status: 'Flash reports a state this app does not know, so it could not be confirmed.',
@@ -178,7 +181,7 @@ export function orderOutcome(order: unknown, review: Pick<Review, 'amount' | 'co
  * `nonceUsed`: its nonce is used and the node does not know this hash, on a row young enough that it would. `forgotten`:
  * the same on a row too old for the node to remember it: no evidence either way.
  */
-type TransactionState = 'mined' | 'reverted' | 'pending' | 'nonceUsed' | 'forgotten'
+type TransactionState = 'mined' | 'reverted' | 'pending' | 'nonceUsed' | 'forgotten' | 'noReceipt'
 /**
  * A used nonce with an unknown hash is a replacement only once it has stayed that way this long: a node can report the
  * nonce before the transaction, and a pool of nodes can answer the two from different machines.
@@ -186,9 +189,10 @@ type TransactionState = 'mined' | 'reverted' | 'pending' | 'nonceUsed' | 'forgot
 export const REPLACED_AFTER_MS = 60_000
 
 /**
- * One look at a signed transaction. Sent on a receipt, or on the node knowing the hash in a block (receipts are
- * pruned sooner than transactions). Not sent only on a reverted receipt, or a hash the node does not know while the
- * nonce is used, on a row it would still remember.
+ * One look at a signed transaction. Sent only on a successful receipt. A hash the node knows in a block with no
+ * receipt (receipts are pruned sooner than transactions) may have reverted: `noReceipt`, it could not be confirmed.
+ * Not sent only on a reverted receipt, or a hash the node does not know while the nonce is used, on a row it would
+ * still remember.
  */
 async function transactionState(
   ports: Pick<PaymentPorts, 'receipt' | 'minedNonce' | 'transaction' | 'now'>,
@@ -200,7 +204,7 @@ async function transactionState(
   }
   const known = await ports.transaction(sent.hash, sent.chainId)
   if (known) {
-    return known.blockNumber === null ? 'pending' : 'mined'
+    return known.blockNumber === null ? 'pending' : 'noReceipt'
   }
   if ((await ports.minedNonce(sent.from, sent.chainId)) <= sent.nonce) {
     return 'pending'
@@ -270,25 +274,31 @@ function listedDeadline(order: Record<string, unknown>) {
 
 /**
  * Whether a listed order can be this signed order: same tokens and amount, placed within the order's own lifetime by
- * Flash's clock (its deadline is Flash's), and the same deadline where the list carries one.
+ * Flash's clock (its deadline is Flash's). Its listed expiry, where there is one, is compared separately.
  */
 function fits(candidate: unknown, placed: PlacedOrder) {
   const order = flashObject(candidate)
   const placedAt = placedAtOf(order)
-  const deadline = listedDeadline(order)
   return (
     placed.fromTokens.some((token) => sameAddress(order.targetAsset, token)) &&
     sameAddress(order.contraAsset, placed.toToken) &&
     Number(order.qty) === Number(placed.qty) &&
     placedAt >= placed.deadline - MAX_ORDER_LIFETIME_SECONDS * 1000 &&
-    placedAt <= placed.deadline + ORDER_GRACE_MS &&
-    (deadline === undefined || deadline === placed.deadline)
+    placedAt <= placed.deadline + ORDER_GRACE_MS
   )
 }
 
+/** Whether a fitting order's listed expiry, if it lists one, is exactly the signed deadline. */
+const sameDeadline = (candidate: unknown, placed: PlacedOrder) => {
+  const listed = listedDeadline(flashObject(candidate))
+  return listed === undefined || listed === placed.deadline
+}
+
 /**
- * The payer's listed order that is this one. Never an order another row holds; and no guess when two listed orders
- * fit, or the one that fits also fits another row still looking: then it is ambiguous.
+ * The payer's listed order that is this one. Never an order another row holds. Each order counts once however often
+ * it is listed. One order that fits with the same deadline is this one, unless it also fits another row still
+ * looking. Otherwise, when any order fits on tokens and amount (two of them, or one whose listed expiry is not the
+ * signed deadline, which Flash may write its own way), there is no guess: it is ambiguous, never gone.
  */
 export function matchOrder(
   orders: unknown[],
@@ -296,19 +306,21 @@ export function matchOrder(
   taken: string[],
   others: PlacedOrder[] = []
 ): { id?: string; ambiguous?: true } {
-  const fitting = orders.filter(
-    (order) => orderId(order) && !taken.includes(orderId(order)) && fits(order, placed)
-  )
-  if (fitting.length > 1 || (fitting.length === 1 && others.some((other) => fits(fitting[0], other)))) {
-    return { ambiguous: true }
+  const unique = [
+    ...new Map(orders.filter((order) => orderId(order)).map((order) => [orderId(order), order])).values()
+  ]
+  const candidates = unique.filter((order) => !taken.includes(orderId(order)) && fits(order, placed))
+  const exact = candidates.filter((order) => sameDeadline(order, placed))
+  if (exact.length === 1 && !others.some((other) => fits(exact[0], other) && sameDeadline(exact[0], other))) {
+    return { id: orderId(exact[0]) }
   }
-  return fitting.length === 1 ? { id: orderId(fitting[0]) } : {}
+  return candidates.length > 0 ? { ambiguous: true } : {}
 }
 
 const orderGone = (ports: Pick<PaymentPorts, 'now'>, placed: PlacedOrder) =>
   ports.now() > placed.submittedAt + ORDER_GONE_AFTER_MS
 
-type Look = { found?: string; gone?: true; ambiguous?: true }
+type Look = { found?: string; gone?: true; ambiguous?: true; unread?: true }
 
 /**
  * One look in the payer's list for an order whose submit got no clear answer, page by page until the listed orders
@@ -348,7 +360,10 @@ async function lookForOrder(
     ports.claimOrder(rowId, match.id)
     return { found: match.id }
   }
-  return late && complete ? { gone: true } : {}
+  if (!complete) {
+    return { unread: true }
+  }
+  return late ? { gone: true } : {}
 }
 
 /** Looks until the order is found, Flash says it is gone, or the screen stops waiting. */
@@ -359,18 +374,20 @@ async function findOrder(
   rowId: string,
   until: number
 ): Promise<Look> {
+  let unread = false
   while (ports.now() < until) {
     try {
       const look = await lookForOrder(ports, payer, placed, rowId)
       if (look.found || look.gone || look.ambiguous) {
         return look
       }
+      unread = look.unread === true
     } catch {
       // Flash could not say this time.
     }
     await ports.sleep(2_000)
   }
-  return {}
+  return unread ? { unread: true } : {}
 }
 
 async function followOrder(
@@ -688,8 +705,8 @@ async function run(
     if (found.gone) {
       return fail(`${REASONS.noRecord} ${notSent()}`, 'noRecord')
     }
-    if (found.ambiguous) {
-      save('sending', { unconfirmed: 'ambiguous' })
+    if (found.ambiguous || found.unread) {
+      save('sending', { unconfirmed: found.ambiguous ? 'ambiguous' : 'pages' })
       return { state: 'sending' }
     }
     if (!found.found) {
@@ -697,7 +714,7 @@ async function run(
     }
     placedId = found.found
   }
-  save('sending', { orderId: placedId })
+  save('sending', { orderId: placedId, unconfirmed: undefined })
   const outcome = await followOrder(ports, review, placedId, placed, until)
   if (outcome.state === 'sending' && outcome.unknownStatus) {
     save('sending', { unconfirmed: 'status' })
@@ -762,8 +779,8 @@ export async function reconcile(row: ActivityRow, ports: ReconcilePorts): Promis
           nonceUsedAt: undefined
         })
       }
-      if (state === 'forgotten') {
-        return note('forgotten', typeof sent.raw === 'string' ? { tx: kept } : {})
+      if (state === 'forgotten' || state === 'noReceipt') {
+        return note(state, typeof sent.raw === 'string' ? { tx: kept } : {})
       }
       if (state === 'nonceUsed') {
         const since = typeof detail.nonceUsedAt === 'number' ? detail.nonceUsedAt : undefined
@@ -780,8 +797,13 @@ export async function reconcile(row: ActivityRow, ports: ReconcilePorts): Promis
           nonceUsedAt: undefined
         })
       }
-      // Pending: a used-nonce mark from an earlier look no longer holds.
-      const cleared = detail.nonceUsedAt === undefined ? {} : { nonceUsedAt: undefined }
+      // Pending: a used-nonce mark, or a note from an earlier look, no longer holds.
+      const cleared = {
+        ...(detail.nonceUsedAt === undefined ? {} : { nonceUsedAt: undefined }),
+        ...(detail.unconfirmed === 'forgotten' || detail.unconfirmed === 'noReceipt'
+          ? { unconfirmed: undefined }
+          : {})
+      }
       if (typeof sent.raw === 'string' && ports.now() - (sent.signedAt ?? 0) < REBROADCAST_MS) {
         // It may never have reached the network: hand it over again. A copy the node already has changes nothing.
         await ports.broadcast(sent.raw, sent.chainId).catch(() => undefined)
@@ -804,15 +826,16 @@ export async function reconcile(row: ActivityRow, ports: ReconcilePorts): Promis
       if (look.gone) {
         return update('failed', { reason: 'noRecord' })
       }
-      if (look.ambiguous) {
-        return note('ambiguous')
+      if (look.ambiguous || look.unread) {
+        return note(look.ambiguous ? 'ambiguous' : 'pages')
       }
       if (!look.found) {
         return null
       }
       id = look.found
     }
-    const claimed = id === detail.orderId ? {} : { orderId: id }
+    // A row found at last drops the note that said it could not be.
+    const claimed = id === detail.orderId ? {} : { orderId: id, unconfirmed: undefined }
     const order = await ports.order(payer, id)
     if (order === null) {
       // Flash no longer finds an order it took: not proof nothing was sent. It stays Sending, unconfirmed.

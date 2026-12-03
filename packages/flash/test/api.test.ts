@@ -132,4 +132,14 @@ describe('Flash API client', () => {
     }
     expect(fetcher).toHaveBeenCalledTimes(2)
   })
+
+  it('reads an order list whatever its page token looks like, as the desktop always has', async () => {
+    for (const nextPageToken of ['next', null, 5, { odd: true }]) {
+      const api = createFlashApi({
+        baseUrl: 'http://127.0.0.1:8422/v1',
+        fetch: async () => Response.json({ orders: [], nextPageToken })
+      })
+      expect((await api.listOrders(account)).orders).toEqual([])
+    }
+  })
 })

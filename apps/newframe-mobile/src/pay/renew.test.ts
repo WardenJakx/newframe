@@ -146,6 +146,8 @@ describe('Flash’s refusals in plain words', () => {
     expect(reviewFreshness({ ...stale, failure: 'too-small' }).note).toMatch(
       /too small to convert on this network/
     )
-    expect(reviewFreshness({ ...stale, failure: 'no-route' }).note).toMatch(/no route between these networks/)
+    expect(reviewFreshness({ ...stale, failure: 'no-route' }).note).toMatch(
+      /no route between these networks for this payment, at this amount and price tolerance/
+    )
   })
 })

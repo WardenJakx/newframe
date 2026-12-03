@@ -17,6 +17,24 @@ const SAME_NETWORK = '0.000000000000000001'
 const CROSS_NETWORK = '0.0001'
 const margins: Record<string, string> = {}
 
+// How much more than typed a payee can receive: the solver accepts a spend whose quote overshoots the floor by up to
+// 0.1%, so with the cross-network margin a payee can receive up to about 0.11% more than typed, not 0.01%.
+
+/** A margin is a positive plain decimal below 1 with at most 18 places; anything else stops the app at start-up. */
+export function checkedMargin(name: string, fraction: string) {
+  if (!/^0\.\d{1,18}$/.test(fraction) || !/[1-9]/.test(fraction)) {
+    throw new Error(
+      `Margin ${name} must be a plain decimal above 0 and below 1 with at most 18 places: ${fraction}`
+    )
+  }
+  return fraction
+}
+checkedMargin('same network', SAME_NETWORK)
+checkedMargin('cross network', CROSS_NETWORK)
+for (const [pair, fraction] of Object.entries(margins)) {
+  checkedMargin(pair, fraction)
+}
+
 export function marginFor(spendSymbol: string, receiveSymbol: string, crossNetwork: boolean) {
   return margins[`${spendSymbol}->${receiveSymbol}`] ?? (crossNetwork ? CROSS_NETWORK : SAME_NETWORK)
 }

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'bun:test'
 
 import { formatUnits, parseUnits } from 'ethers'
 
+import { checkedMargin } from './margins.ts'
 import { solveSpend } from './plan.ts'
 
 /** A quote curve: a rate, a fee, and a price impact that grows with size, in the receive token's decimals. */
@@ -99,5 +100,14 @@ describe('the spend for a typed amount', () => {
         })
       ).kind
     ).not.toBe('ok')
+  })
+})
+
+describe('margin overrides', () => {
+  it('stop the app at start-up unless they are a plain decimal above 0 and below 1 with at most 18 places', () => {
+    expect(checkedMargin('a', '0.0001')).toBe('0.0001')
+    for (const bad of ['-0.1', '1e-7', '0', '0.0000000000000000001', '1', '0.5x']) {
+      expect(() => checkedMargin('a', bad)).toThrow()
+    }
   })
 })

@@ -6434,7 +6434,10 @@ var FlashSubmitResponseSchema = looseObject({
 }));
 var FlashListOrdersResponseSchema = union([
   array(FlashWireOrderSchema),
-  looseObject({ orders: array(FlashWireOrderSchema), nextPageToken: string2().nullish() })
+  looseObject({
+    orders: array(FlashWireOrderSchema),
+    nextPageToken: string2().nullish().catch(undefined)
+  })
 ]).transform((response) => Array.isArray(response) ? { orders: response } : response);
 var FlashGetOrderResponseSchema = union([
   looseObject({
