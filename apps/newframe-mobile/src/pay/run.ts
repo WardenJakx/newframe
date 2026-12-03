@@ -144,9 +144,14 @@ export function orderOutcome(order: unknown, review: Pick<Review, 'amount' | 'co
     : { state: 'sent', delivered, order }
 }
 
-type TransactionState = 'mined' | 'reverted' | 'dropped' | 'pending'
+type TransactionState = 'mined' | 'reverted' | 'nonceUsed' | 'pending'
+/**
+ * A used nonce with no receipt is a replacement only once it has stayed that way this long: a node can report the
+ * nonce before the receipt, and a pool of nodes can answer the two from different machines.
+ */
+export const REPLACED_AFTER_MS = 60_000
 
-/** One look at a signed transaction. Dropped means its nonce was used by another transaction. */
+/** One look at a signed transaction. `nonceUsed`: its nonce is used and no receipt for it was found, yet. */
 async function transactionState(ports: Pick<PaymentPorts, 'receipt' | 'minedNonce'>, sent: Sent) {
   const status = async (): Promise<TransactionState | undefined> => {
     const receipt = await ports.receipt(sent.hash, sent.chainId)
@@ -163,15 +168,20 @@ async function transactionState(ports: Pick<PaymentPorts, 'receipt' | 'minedNonc
     return 'pending'
   }
   // The nonce is used: by this transaction mined since the first look, or by another one.
-  return (await status()) ?? 'dropped'
+  return (await status()) ?? 'nonceUsed'
 }
 
 async function followTransaction(ports: PaymentPorts, sent: Sent, until: number) {
+  let usedSince: number | undefined
   while (ports.now() < until) {
     try {
       const state = await transactionState(ports, sent)
-      if (state !== 'pending') {
+      if (state === 'mined' || state === 'reverted') {
         return state
+      }
+      usedSince = state === 'nonceUsed' ? (usedSince ?? ports.now()) : undefined
+      if (usedSince !== undefined && ports.now() - usedSince >= REPLACED_AFTER_MS) {
+        return 'dropped'
       }
     } catch {
       // The node could not say; the transaction may be out, so keep following it.
@@ -569,6 +579,15 @@ export async function reconcile(row: ActivityRow, ports: ReconcilePorts): Promis
     if (typeof tx.hash === 'string') {
       const sent = tx as unknown as Sent
       const state = await transactionState(ports, sent)
+      if (state === 'nonceUsed') {
+        const since = typeof detail.nonceUsedAt === 'number' ? detail.nonceUsedAt : undefined
+        if (since === undefined) {
+          return update('sending', { nonceUsedAt: ports.now() })
+        }
+        if (ports.now() - since < REPLACED_AFTER_MS) {
+          return null
+        }
+      }
       if (state === 'pending') {
         if (typeof sent.raw !== 'string') {
           return null
@@ -583,14 +602,13 @@ export async function reconcile(row: ActivityRow, ports: ReconcilePorts): Promis
         return update('sending', { tx: kept, unconfirmed: 'transfer' })
       }
       const { raw: _raw, ...kept } = sent
+      if (state === 'nonceUsed') {
+        return update('failed', { tx: kept, unconfirmed: undefined, reason: 'replaced' })
+      }
       if (state === 'mined') {
         return update('sent', { tx: kept, delivered: row.amount, unconfirmed: undefined })
       }
-      return update('failed', {
-        tx: kept,
-        unconfirmed: undefined,
-        reason: state === 'reverted' ? 'refused' : 'replaced'
-      })
+      return update('failed', { tx: kept, unconfirmed: undefined, reason: 'refused' })
     }
     const placed = flashObject(detail.order) as unknown as PlacedOrder | undefined
     if (!placed || typeof placed.deadline !== 'number') {

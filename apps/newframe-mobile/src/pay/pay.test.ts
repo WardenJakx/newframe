@@ -14,7 +14,15 @@ import { groupedAddress } from '../format.ts'
 import { PayloadMismatch, checkConversion, checkTransfer, transferTransaction } from './check.ts'
 import { STALE_MS } from './renew.ts'
 import { detailRows, transferReview, type Review } from './review.ts'
-import { REASONS, REBROADCAST_MS, UNCONFIRMED, reconcile, runPayment, type PaymentPorts } from './run.ts'
+import {
+  REASONS,
+  REBROADCAST_MS,
+  REPLACED_AFTER_MS,
+  UNCONFIRMED,
+  reconcile,
+  runPayment,
+  type PaymentPorts
+} from './run.ts'
 import { typedDataHash } from './typedData.ts'
 
 const NOW = 1_800_000_000_000
@@ -554,15 +562,30 @@ describe('running a payment', () => {
   })
 
   it('a transaction whose nonce another one used is not sent, and says why', async () => {
-    const { ports, last, detail } = world({ broadcast: 'refuses' })
+    const { ports, last, detail, advance } = world({ broadcast: 'refuses' })
     expect((await runPayment(transfer(), ports, 'p5', 5_000)).state).toBe('sending')
-    const replaced = await reconcile(last(), {
-      ...ports,
-      minedNonce: async () => 1
-    })
+    const used = { ...ports, minedNonce: async () => 1 }
+    // A used nonce without a receipt is not yet proof: a node can answer the two from different moments.
+    const seen = await reconcile(last(), used)
+    expect(seen).toMatchObject({ status: 'sending' })
+    expect(await reconcile(seen!, used)).toBeNull()
+    advance(REPLACED_AFTER_MS)
+    const replaced = await reconcile(seen!, used)
     expect(replaced).toMatchObject({ status: 'failed' })
     expect(detail(replaced!).reason).toBe('replaced')
     expect(REASONS[detail(replaced!).reason as keyof typeof REASONS]).toMatch(/took its place/)
+  })
+
+  it('a receipt that lags the nonce for a moment is not a replacement', async () => {
+    const { ports } = world()
+    let looks = 0
+    // The node reports the nonce used before it serves the receipt, for a few looks.
+    const lagging = {
+      ...ports,
+      minedNonce: async () => 1,
+      receipt: async (hash: string, chainId: number) => (++looks < 6 ? null : ports.receipt(hash, chainId))
+    }
+    expect(await runPayment(transfer(), lagging, 'p24')).toMatchObject({ state: 'sent' })
   })
 
   it('a reverted payment is the network refusing it', async () => {
@@ -723,8 +746,10 @@ describe('running a payment', () => {
     // Never broadcast again; another transaction using the nonce settles it as not sent.
     expect(await reconcile(aged!, ports)).toBeNull()
     expect(calls.broadcasts.length).toBe(2)
-    const replaced = await reconcile(aged!, { ...ports, minedNonce: async () => 1 })
-    expect(replaced).toMatchObject({ status: 'failed' })
+    const used = { ...ports, minedNonce: async () => 1 }
+    const seen = await reconcile(aged!, used)
+    advance(REPLACED_AFTER_MS)
+    expect(await reconcile(seen!, used)).toMatchObject({ status: 'failed' })
   })
 
   it('refuses a stale quote, the zero address and a zero amount in the runner itself', async () => {
