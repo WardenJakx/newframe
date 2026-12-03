@@ -82,6 +82,11 @@ export const darkColorSemantics = {
 
 export type SemanticColorName = keyof typeof darkColorSemantics
 
+// Panda token path of a semantic or system color name: `border-default` is `border`.
+export function semanticColorPath(name: string) {
+  return name.replace(/-default$/, '').replaceAll('-', '.')
+}
+
 export const systemColors = {
   'qr-foreground': colorPrimitives.black,
   'qr-background': colorPrimitives.white

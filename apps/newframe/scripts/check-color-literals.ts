@@ -1,7 +1,11 @@
 import { readdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
 
-import { darkColorSemantics, systemColors } from '../../../packages/ui/src/tokens/colors.ts'
+import {
+  darkColorSemantics,
+  semanticColorPath,
+  systemColors
+} from '../../../packages/ui/src/tokens/colors.ts'
 import { elevationTokens } from '../../../packages/ui/src/tokens/elevation.ts'
 
 const repositoryRoot = path.resolve(import.meta.dirname, '../../..')
@@ -12,12 +16,12 @@ const ignoredDirectories = new Set(
 )
 const allowedFiles = new Set([
   'packages/ui/src/tokens/colors.ts',
+  // Shadow colors are typed as semantic color names.
+  'packages/ui/src/tokens/elevation.ts',
   'apps/newframe/src/features/chains/domain/chain/colors.ts'
 ])
 const semanticNames = [...Object.keys(darkColorSemantics), ...Object.keys(systemColors)]
-const semanticTokens = new Set(
-  semanticNames.map((name) => name.replace(/-default$/, '').replaceAll('-', '.'))
-)
+const semanticTokens = new Set(semanticNames.map(semanticColorPath))
 const semanticVariables = new Set(semanticNames.map((name) => name.replace(/-default$/, '')))
 const shadowTokens = new Set(Object.keys(elevationTokens).map((name) => name.replace(/^nf-/, '')))
 const colorKeywords = new Set(

@@ -172,10 +172,10 @@
       "import": "./dist/primitives/SearchField.js",
       "default": "./dist/primitives/SearchField.js"
     },
-    "./tokens/colors": {
-      "types": "./dist/tokens/colors.d.ts",
-      "import": "./dist/tokens/colors.js",
-      "default": "./dist/tokens/colors.js"
+    "./tokens/*": {
+      "types": "./dist/tokens/*.d.ts",
+      "import": "./dist/tokens/*.js",
+      "default": "./dist/tokens/*.js"
     }
   },
   "scripts": {
