@@ -159,7 +159,8 @@ const effectRecipe = sva({
       gridTemplateColumns: 'token(sizes.icon-button-small) minmax(0, 1fr) auto',
       alignItems: 'center',
       gap: '5',
-      padding: '4 5',
+      paddingBlock: '2',
+      paddingInline: '3',
       borderRadius: 'small',
       background: 'bg.raised'
     },
