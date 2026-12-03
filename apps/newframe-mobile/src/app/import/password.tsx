@@ -67,6 +67,7 @@ export default function ImportPassword() {
         secureTextEntry
         placeholder='Newframe password'
         accessibilityLabel='Newframe password'
+        testID='import-password'
         onSubmitEditing={() => void unlock()}
       />
       {error ? (

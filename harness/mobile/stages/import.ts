@@ -37,7 +37,7 @@ export const importStage: MobileStage = {
     await driver.waitForText(/Enter your/, isSimulator ? 30_000 : 180_000)
     await driver.step('import-password')
 
-    await driver.fill('Newframe password', `${password}-wrong`)
+    await driver.fill('id=import-password', `${password}-wrong`)
     await driver.tap('Unlock')
     await driver.waitForText(/Check your Newframe password/)
     await driver.step('import-wrong-password')
@@ -53,7 +53,7 @@ export const importStage: MobileStage = {
     await driver.tap('Import from Newframe')
     await driver.waitForText(/Enter your/, isSimulator ? 30_000 : 180_000)
 
-    await driver.fill('Newframe password', password)
+    await driver.fill('id=import-password', password)
     await driver.tap('Unlock')
     await driver.waitForText(/Ready to import/)
     const check = await driver.waitForText(/6 people/)
@@ -74,8 +74,10 @@ export const importStage: MobileStage = {
     await driver.tap('Accounts')
     const accounts = await driver.waitForText(/Import from Newframe/)
     await driver.step('accounts')
-    await driver.tap('Close')
-    await driver.tap('People')
+    // The sheet has no Close button (the dimmed area above closes it, and is not an accessibility element): start again.
+    await driver.launch(launchArguments)
+    await driver.waitForText(/Balance/)
+    await driver.tap('id=tab-people')
     const people = await driver.waitForText(/Corner Coffee/)
     await driver.step('people')
     for (const name of exportPayload.accounts.map((account) => account.name)) {
@@ -88,7 +90,7 @@ export const importStage: MobileStage = {
         throw new Error(`People does not list ${name}`)
       }
     }
-    await driver.tap('Home')
+    await driver.tap('id=tab-home')
     return {
       accounts: exportPayload.accounts.length,
       people: Object.keys(exportPayload.addressBook).length,

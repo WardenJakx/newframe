@@ -45,7 +45,7 @@ async function importAccounts({ driver, isSimulator, launchArguments }: MobileCo
   await driver.waitForText(/Send money/)
   await driver.tap('Import from Newframe')
   await driver.waitForText(/Enter your/, 30_000)
-  await driver.fill('Newframe password', password)
+  await driver.fill('id=import-password', password)
   await driver.tap('Unlock')
   await driver.waitForText(/Ready to import/)
   await driver.tap(`Import ${exportPayload.accounts.length} accounts`)

@@ -69,7 +69,11 @@ export class MobileDriver {
     throw new Error(`Timed out waiting for ${pattern} on screen. Last snapshot:\n${snapshot}`)
   }
 
-  private selector = (target: string) => (target.startsWith('id=') ? target : `label="${target}"`)
+  /**
+   * Never a bare label: a testID, or a button by its role and label. A label alone can match a second element that
+   * happens to carry the same words.
+   */
+  private selector = (target: string) => (target.startsWith('id=') ? target : `role=button label="${target}"`)
 
   /**
    * Waits for the target to be on screen and the screen to stop changing. A press that lands while a screen is
@@ -101,7 +105,8 @@ export class MobileDriver {
     }
   }
 
-  async fill(target: string, text: string) {
+  /** Fills a field by its testID: a field has no button role to narrow a label with. */
+  async fill(target: `id=${string}`, text: string) {
     await this.settledOn(target)
     return this.command('fill', this.selector(target), text, '--settle')
   }

@@ -14,6 +14,7 @@ export function TabBar({ active }: { active: string }) {
       accessibilityRole='tab'
       accessibilityState={{ selected: active === name }}
       accessibilityLabel={label}
+      testID={`tab-${name}`}
       style={styles.tab}
       onPress={() => router.replace(`/${name}`)}
     >

@@ -20,12 +20,22 @@ export function Sheet({
   overlay?: boolean
 }) {
   const router = useRouter()
+  const close = onClose ?? (() => router.back())
   return (
     <View style={[styles.fill, overlay && styles.overlay]}>
       <View style={styles.scrim} />
-      {/* Only the dimmed area above the sheet closes it, so a tap meant for a row never lands on it. */}
-      <Pressable accessibilityLabel='Close' style={styles.above} onPress={onClose ?? (() => router.back())} />
-      <SafeAreaView edges={['bottom']} style={styles.sheet}>
+      {/*
+        Only the dimmed area above the sheet closes it, so a tap meant for a row never lands on it. It is not an
+        accessibility element: VoiceOver would announce a second "Close" beside the sheet's own button. VoiceOver
+        closes the sheet with the escape gesture instead, and reads only the sheet while it is open.
+      */}
+      <Pressable accessible={false} importantForAccessibility='no' style={styles.above} onPress={close} />
+      <SafeAreaView
+        edges={['bottom']}
+        style={styles.sheet}
+        accessibilityViewIsModal
+        onAccessibilityEscape={close}
+      >
         <View style={styles.handle} />
         <InSheet.Provider value>{children}</InSheet.Provider>
       </SafeAreaView>

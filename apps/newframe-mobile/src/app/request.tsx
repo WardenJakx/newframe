@@ -63,7 +63,13 @@ export default function Request() {
             onPress={() => setChoosing(true)}
           />
         </View>
-        <Input value={note} onChangeText={setNote} placeholder='Add a note' accessibilityLabel='Add a note' />
+        <Input
+          value={note}
+          onChangeText={setNote}
+          placeholder='Add a note'
+          accessibilityLabel='Add a note'
+          testID='request-note'
+        />
         <Keypad onKey={(key) => setAmount(editAmount(amount, key, currencyInfo[currency].places))} />
         {choosing ? (
           <ReceiveCurrencySheet
