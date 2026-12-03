@@ -1,39 +1,8 @@
-import { openPhoneExport, type PhoneExport, type PhoneExportAccount } from '@newframe/schema/phoneExport'
-import { HDNodeWallet, computeAddress, encodeBase58, getAddress, getBytes, sha256, concat } from 'ethers'
+import { openPhoneExport, type PhoneExport } from '@newframe/schema/phoneExport'
 
 import { db, type AccountType } from '../db.ts'
-import { deleteKey, storeKey } from '../keys/keychain.ts'
-
-/** How many child addresses of an AirGap account key the phone searches for the exported address. */
-const AIRGAP_SEARCH = 100
-
-function airgapAddresses(account: Extract<PhoneExportAccount, { type: 'airgap' }>) {
-  const hardened = Number(account.originPath.split('/').at(-1)?.replace("'", '')) + 0x80000000
-  const payload = concat([
-    '0x0488b21e',
-    '0x03',
-    `0x${account.sourceFingerprint}`,
-    `0x${hardened.toString(16).padStart(8, '0')}`,
-    `0x${account.chainCode}`,
-    `0x${account.publicKey}`
-  ])
-  const checksum = getBytes(sha256(sha256(payload))).slice(0, 4)
-  const node = HDNodeWallet.fromExtendedKey(encodeBase58(concat([payload, checksum]))).deriveChild(0)
-  return Array.from({ length: AIRGAP_SEARCH }, (_, index) => node.deriveChild(index).address)
-}
-
-/** Every address is derived again on this phone; one mismatch refuses the whole import. */
-function verifyAccounts(payload: PhoneExport) {
-  for (const account of payload.accounts) {
-    const expected = getAddress(account.address.toLowerCase())
-    if (account.type === 'hot' && computeAddress(account.privateKey) !== expected) {
-      throw new Error(`${account.name}: the key does not match its address. Nothing was imported.`)
-    }
-    if (account.type === 'airgap' && !airgapAddresses(account).includes(expected)) {
-      throw new Error(`${account.name}: the AirGap key does not match its address. Nothing was imported.`)
-    }
-  }
-}
+import { deleteKey, hasKey, storeKey } from '../keys/keychain.ts'
+import { verifyAccounts } from './verify.ts'
 
 export async function openImport(data: string, password: string) {
   const payload = await openPhoneExport(data, password)
@@ -46,12 +15,20 @@ export function capability(type: AccountType) {
   if (type === 'hot') {
     return 'Can send'
   }
-  return type === 'watch' ? 'Receive only' : 'Receive only for now'
+  return type === 'airgap' ? 'Receive only for now' : 'Receive only'
 }
 
 /** All or nothing: keys into the Keychain, then accounts and the address book in one transaction. */
 export async function commitImport(payload: PhoneExport) {
   const hot = payload.accounts.filter((account) => account.type === 'hot')
+  // A failed import removes only keys it added: an account imported before keeps its key.
+  const existing = new Set(
+    (
+      await Promise.all(
+        hot.map(async (account) => ((await hasKey(account.address)) ? account.address : null))
+      )
+    ).filter((address): address is string => address !== null)
+  )
   try {
     for (const account of hot) {
       await storeKey(account.address, account.privateKey)
@@ -75,7 +52,9 @@ export async function commitImport(payload: PhoneExport) {
       }
     })
   } catch (error) {
-    await Promise.allSettled(hot.map((account) => deleteKey(account.address)))
+    await Promise.allSettled(
+      hot.filter((account) => !existing.has(account.address)).map((account) => deleteKey(account.address))
+    )
     throw error
   }
 }

@@ -21,7 +21,11 @@ export function AddressMark({
       accessible
       accessibilityLabel={`${known ? 'In your address book' : 'Not in your address book'} ${address}`}
     >
-      <Icon name='shield' tone={known ? 'status-special' : 'status-warning'} small />
+      <Icon
+        name={known ? 'shieldCheck' : 'shieldAlert'}
+        tone={known ? 'status-special' : 'status-warning'}
+        small
+      />
       <Text variant='code' tone={known ? 'special' : 'warning'} style={styles.address}>
         {full ? groupedAddress(address) : shortAddress(address)}
       </Text>

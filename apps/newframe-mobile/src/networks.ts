@@ -1,14 +1,37 @@
-import { FLASH_ANVIL_CHAIN_ID } from '@newframe/flash/constants'
+import { FLASH_ANVIL_CHAIN_ID, FLASH_WETH_ADDRESS } from '@newframe/flash/constants'
 
-export type Network = { chainId: number; name: string }
+export type Network = {
+  chainId: number
+  name: string
+  /**
+   * Flash's order contract: the `verifyingContract` the phone's orders must name and the only spender it approves.
+   * Pinned only where measured; a network without one cannot pay through a conversion.
+   */
+  flashContract?: string
+  wrappedEther: string
+}
 
 /** Anvil in harness builds; Base and Ethereum otherwise. The first is where payments land by default. */
 export const networks: Network[] =
   process.env.EXPO_PUBLIC_NEWFRAME_HARNESS === '1'
-    ? [{ chainId: FLASH_ANVIL_CHAIN_ID, name: 'Anvil' }]
+    ? [
+        {
+          chainId: FLASH_ANVIL_CHAIN_ID,
+          name: 'Anvil',
+          // The harness's mock settlement.
+          flashContract: '0x0000000000000000000000000000000000005e77',
+          wrappedEther: FLASH_WETH_ADDRESS
+        }
+      ]
     : [
-        { chainId: 8453, name: 'Base' },
-        { chainId: 1, name: 'Ethereum' }
+        {
+          chainId: 8453,
+          name: 'Base',
+          // Measured from a live Base quote (research-flash-fx.md, same-chain recipient probe).
+          flashContract: '0x5d00000873b6BF41539e6f5365B0Ff7d3c368f78',
+          wrappedEther: '0x4200000000000000000000000000000000000006'
+        },
+        { chainId: 1, name: 'Ethereum', wrappedEther: FLASH_WETH_ADDRESS }
       ]
 
 export function networkOf(chainId: number) {

@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 
 import { openImport } from '../../import/importer.ts'
@@ -16,6 +16,8 @@ export default function ImportPassword() {
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [opening, setOpening] = useState(false)
+  // Leaving the import, by finishing or by going back, drops the scanned code and what it opened to.
+  useEffect(() => () => useImport.setState({ data: undefined, payload: undefined }), [])
 
   const unlock = async () => {
     const data = useImport.getState().data

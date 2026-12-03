@@ -18,6 +18,7 @@ export default function PersonCurrency() {
       title={`${person.name} receives`}
       holdings={holdings}
       chainId={person.chainId}
+      selected={person.currency}
       onPick={(currency) => {
         savePerson({ ...person, currency })
         void refreshLocal()

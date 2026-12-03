@@ -1,4 +1,6 @@
+import { setStringAsync } from 'expo-clipboard'
 import { useRouter } from 'expo-router'
+import { useState } from 'react'
 import { Share, StyleSheet, View } from 'react-native'
 
 import { useSelectedAccount } from '../data/queries.ts'
@@ -15,6 +17,7 @@ import { space } from '../ui/theme.ts'
 export default function Receive() {
   const router = useRouter()
   const account = useSelectedAccount()
+  const [copied, setCopied] = useState(false)
   if (!account) {
     return null
   }
@@ -24,10 +27,10 @@ export default function Receive() {
         <View style={styles.buttons}>
           <View style={styles.button}>
             <Button
-              label='Copy'
+              label={copied ? 'Copied' : 'Copy'}
               appearance='subtle'
               icon={<Icon name='copy' />}
-              onPress={() => void Share.share({ message: account.address })}
+              onPress={() => void setStringAsync(account.address).then(() => setCopied(true))}
             />
           </View>
           <View style={styles.button}>

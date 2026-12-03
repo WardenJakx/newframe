@@ -1,7 +1,7 @@
 import type { FlashBoundQuoteRequest } from '@newframe/flash/contracts'
 import type { FlashQuote } from '@newframe/flash/schemas'
 
-import type { Currency, Token } from '../currencies.ts'
+import { tokenFor, type Currency, type Token } from '../currencies.ts'
 import { networkOf } from '../networks.ts'
 
 export type Party = { address: string; name?: string }
@@ -30,6 +30,22 @@ export type Review = {
   }
 }
 
+type Base = Pick<Review, 'payer' | 'recipient' | 'currency' | 'amount' | 'note'>
+
+/** Paying from a held balance: a plain transfer of exactly the typed amount. */
+export function transferReview(base: Base, held: { chainId: number }): Review {
+  // A plain transfer never depends on Flash: the token and its decimals are the app's own.
+  const token = tokenFor(base.currency, held.chainId)
+  return {
+    ...base,
+    receive: token,
+    spend: token,
+    spendAmount: base.amount,
+    crossNetwork: false,
+    floorMargin: 0
+  }
+}
+
 /** The Details rows, read only from the review the payload was checked against. */
 export function detailRows(review: Review) {
   const conversion = review.conversion
@@ -47,6 +63,13 @@ export function detailRows(review: Review) {
       ['Converted by', 'Flash'],
       ['Order hash', conversion.orderHash]
     )
+  }
+  const actions = conversion?.quote.actions
+  if (actions?.wrap) {
+    rows.push(['Wrap', `Turns your ether into wrapped ether first`])
+  }
+  if (actions?.approval) {
+    rows.push(['Approval', `Lets Flash spend your ${review.spend.symbol}`])
   }
   if (review.crossNetwork) {
     rows.splice(3, 0, ['Paid from', networkOf(review.spend.chainId).name])

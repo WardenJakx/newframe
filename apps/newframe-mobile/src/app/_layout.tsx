@@ -6,6 +6,7 @@ import { AppState } from 'react-native'
 
 import { queryClient, useAccounts } from '../data/queries.ts'
 import { useReceivedPayments } from '../data/received.ts'
+import { useReconcileSending } from '../pay/execute.ts'
 import { color } from '../ui/theme.ts'
 
 // Balances and prices load again whenever the app comes back to the front.
@@ -20,6 +21,7 @@ function useRefetchOnReturn() {
 
 function Watchers() {
   useReceivedPayments(useAccounts().data ?? [])
+  useReconcileSending()
   return null
 }
 

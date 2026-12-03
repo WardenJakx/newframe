@@ -1,175 +1,144 @@
-import {
-  buildFlashActionTransaction,
-  buildFlashSubmitRequest,
-  findFlashTypedData,
-  flashObject
-} from '@newframe/flash/execution'
-import { isFlashTerminalStatus, normalizeFlashStatus } from '@newframe/flash/status'
-import { JsonRpcProvider, Wallet, getAddress, hexlify, randomBytes, type TypedDataField } from 'ethers'
+import { flashApiKey, flashWebSocketUrl } from '@newframe/flash/api'
+import { FlashOrderStream, type FlashWebSocket } from '@newframe/flash/websocket'
+import { useQuery } from '@tanstack/react-query'
+import { JsonRpcProvider, Wallet, hexlify, randomBytes } from 'ethers'
 import { create } from 'zustand'
 
-import { rpcUrl } from '../config.ts'
-import { flash } from '../data/flash.ts'
+import { flashUrl, rpcUrl } from '../config.ts'
+import { flash, flashRuntime } from '../data/flash.ts'
 import { queryClient, refreshLocal } from '../data/queries.ts'
-import { listPeople, saveActivity, savePerson, type ActivityRow } from '../db.ts'
+import { getSetting, listActivity, listPeople, saveActivity, savePerson } from '../db.ts'
 import { readKey } from '../keys/keychain.ts'
-import { checkConversion, checkTransfer, transferTransaction } from './check.ts'
 import type { Review } from './review.ts'
+import { reconcile, runPayment, type Outcome, type PaymentPorts } from './run.ts'
+import type { signableTypedData } from './typedData.ts'
 
-type PaymentStatus =
-  | { state: 'sending'; review: Review }
-  | { state: 'sent'; review: Review; delivered: string; activityId: string }
-  | { state: 'failed'; review: Review; message: string }
+type PaymentStatus = { review: Review } & (Outcome | { state: 'started' })
 
 /** The payment in flight. It finishes in the background if the person leaves the screen. */
 export const usePayment = create<{ status?: PaymentStatus }>(() => ({}))
 
-const FEE_MESSAGE = 'Nothing left your balance. This account could not cover the network fee.'
-const NOT_SENT = 'Nothing left your balance.'
-
-function failureMessage(error: unknown) {
-  const code = flashObject(error).code
-  if (code === 'INSUFFICIENT_FUNDS') {
-    return FEE_MESSAGE
+const providers = new Map<number, JsonRpcProvider>()
+function provider(chainId: number) {
+  let existing = providers.get(chainId)
+  if (!existing) {
+    existing = new JsonRpcProvider(rpcUrl(chainId), chainId, { staticNetwork: true })
+    providers.set(chainId, existing)
   }
-  return error instanceof Error && error.message.startsWith('Not sent') ? error.message : NOT_SENT
+  return existing
 }
 
-function signer(key: string, chainId: number) {
-  return new Wallet(
-    key,
-    new JsonRpcProvider(rpcUrl(chainId), chainId, { staticNetwork: true, pollingInterval: 500 })
-  )
-}
+/**
+ * Conversions follow their order on Flash's order stream over the platform WebSocket, as the desktop does; a slow
+ * poll is the fallback. One stream per payer, open while someone is waiting on it.
+ */
+const streams = new Map<string, { stream: FlashOrderStream; waiters: Set<() => void> }>()
 
-async function sendAndWait(
-  wallet: Wallet,
-  transaction: { to: string; data: string; value: bigint | string }
-) {
-  const response = await wallet.sendTransaction(transaction)
-  const receipt = await response.wait(1)
-  if (receipt?.status !== 1) {
-    throw new Error(NOT_SENT)
-  }
-  return response.hash
-}
-
-async function signTypedData(wallet: Wallet, typedData: unknown) {
-  const { domain, types, message } = flashObject(typedData) as {
-    domain: Record<string, unknown>
-    types: Record<string, TypedDataField[]>
-    message: Record<string, unknown>
-  }
-  const { EIP712Domain: _domain, ...signedTypes } = types
-  return wallet.signTypedData(domain, signedTypes, message)
-}
-
-/** First use as the CLI does it: wrap ether, approve by transaction, sign a permit when the quote carries one. */
-async function convert(wallet: Wallet, review: Review) {
-  const conversion = review.conversion
-  if (!conversion) {
-    throw new Error(NOT_SENT)
-  }
-  const { quote, flash: payload, request, orderTypedData } = conversion
-  for (const action of [quote.actions?.wrap, quote.actions?.approval]) {
-    if (action) {
-      if (action.tx.from && getAddress(action.tx.from) !== getAddress(review.payer.address)) {
-        throw new Error(NOT_SENT)
+function orderChanged(payer: string) {
+  let entry = streams.get(payer)
+  if (!entry) {
+    const waiters = new Set<() => void>()
+    const stream = new FlashOrderStream({
+      apiKey: flashApiKey(),
+      // React Native's WebSocket is the WHATWG one; its typings differ from the DOM's.
+      createSocket: (url) => new WebSocket(url) as unknown as FlashWebSocket,
+      funderAddress: payer,
+      url: flashWebSocketUrl(flashRuntime, flashUrl),
+      onOrders: (type) => {
+        if (type === 'update') {
+          waiters.forEach((wake) => wake())
+        }
       }
-      const { transaction } = buildFlashActionTransaction(action, review.spend.chainId)
-      await sendAndWait(wallet, transaction)
-    }
-  }
-  const permit = findFlashTypedData(quote, payload, 'permitTypedData')
-  const permitSignature = permit ? await signTypedData(wallet, permit) : undefined
-  const orderSignature = await signTypedData(wallet, orderTypedData)
-  const submitted = await flash.submitOrder(
-    buildFlashSubmitRequest({
-      accountAddress: review.payer.address,
-      flashPayload: payload,
-      idempotencyKey: quote.id?.length ? quote.id : conversion.orderHash,
-      orderSignature,
-      ...(permitSignature ? { permitSignature } : {}),
-      quote,
-      ...(quote.id ? { quoteId: quote.id } : {}),
-      ...(typeof flashObject(payload).bridgeQuoteId === 'string' && flashObject(payload).bridgeQuoteId
-        ? { bridgeQuoteId: String(flashObject(payload).bridgeQuoteId) }
-        : {}),
-      quoteRequest: request
     })
-  )
-  // Conversions follow their Flash order until it ends.
-  for (;;) {
-    const { order } = await flash.getOrder(review.payer.address, submitted.orderId)
-    const status = normalizeFlashStatus(order.status)
-    if (isFlashTerminalStatus(status)) {
-      if (status !== 'filled') {
-        throw new Error(NOT_SENT)
-      }
-      const delivered = flashObject(order).filledOutputAmount
-      return {
-        orderId: submitted.orderId,
-        delivered: typeof delivered === 'string' && delivered !== '' ? delivered : quote.outputAmount
-      }
-    }
-    await new Promise((resolve) => setTimeout(resolve, 1_000))
+    entry = { stream, waiters }
+    streams.set(payer, entry)
+    stream.start()
   }
+  const { stream, waiters } = entry
+  return new Promise<void>((resolve) => {
+    const wake = () => {
+      clearTimeout(timer)
+      waiters.delete(wake)
+      if (waiters.size === 0) {
+        stream.stop()
+        streams.delete(payer)
+      }
+      resolve()
+    }
+    const timer = setTimeout(wake, 5_000)
+    waiters.add(wake)
+  })
 }
 
-/** Checks, then Face ID (the Keychain read raises it), then signing. A failed check or key read sends nothing. */
-export async function pay(review: Review) {
-  usePayment.setState({ status: { state: 'sending', review } })
-  const activity: ActivityRow = {
-    id: hexlify(randomBytes(16)),
-    kind: 'sent',
-    account: review.payer.address,
-    counterparty: review.recipient.address,
-    amount: review.amount,
-    currency: review.currency,
-    chainId: review.receive.chainId,
-    note: review.note,
-    status: 'sending',
-    detail: JSON.stringify({
-      spend: review.spend.symbol,
-      spendAmount: review.spendAmount,
-      receive: review.receive.symbol
-    }),
-    createdAt: Date.now()
-  }
-  try {
-    const transaction = review.conversion ? undefined : transferTransaction(review)
-    if (transaction) {
-      checkTransfer(review, transaction)
-    } else {
-      checkConversion(review)
-    }
-    const wallet = signer(await readKey(review.payer.address), review.spend.chainId)
-    saveActivity(activity)
+const livePorts: PaymentPorts = {
+  readKey,
+  async sendTransaction(key, chainId, transaction) {
+    return (await new Wallet(key, provider(chainId)).sendTransaction(transaction)).hash
+  },
+  async receipt(hash, chainId) {
+    const receipt = await provider(chainId).getTransactionReceipt(hash)
+    return receipt ? { status: receipt.status ?? 0 } : null
+  },
+  async signTypedData(key, typedData) {
+    const { domain, types, message } = typedData as ReturnType<typeof signableTypedData>
+    return new Wallet(key).signTypedData(domain, types, message)
+  },
+  submitOrder: (request) => flash.submitOrder(request),
+  order: async (payer, orderId) => (await flash.getOrder(payer, orderId)).order,
+  orderChanged: (payer) => orderChanged(payer),
+  record: (row) => {
+    saveActivity(row)
     void refreshLocal()
-    const result = transaction
-      ? { delivered: review.amount, hash: await sendAndWait(wallet, transaction) }
-      : await convert(wallet, review)
-    saveActivity({
-      ...activity,
-      status: 'sent',
-      amount: result.delivered,
-      detail: JSON.stringify({ ...JSON.parse(activity.detail), ...result })
-    })
-    // Paying a person in another currency makes it the one they receive next time.
-    const person = listPeople().find(
-      (candidate) => candidate.address === review.recipient.address.toLowerCase()
-    )
-    if (person && person.currency !== review.currency) {
-      savePerson({ ...person, currency: review.currency })
+  },
+  sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  now: () => Date.now()
+}
+
+let inFlight = false
+
+/** One payment at a time: a second Pay while one is in flight does nothing. */
+export async function pay(review: Review) {
+  if (inFlight) {
+    return
+  }
+  inFlight = true
+  usePayment.setState({ status: { review, state: 'started' } })
+  try {
+    const outcome = await runPayment(review, livePorts, hexlify(randomBytes(16)))
+    if (outcome.state === 'sent' || outcome.state === 'short') {
+      // Paying a person in another currency makes it the one they receive next time; Your currency pins nothing.
+      const person = listPeople().find(
+        (candidate) => candidate.address === review.recipient.address.toLowerCase()
+      )
+      if (person && review.currency !== (person.currency ?? getSetting('currency') ?? 'USD')) {
+        savePerson({ ...person, currency: review.currency })
+      }
     }
-    usePayment.setState({
-      status: { state: 'sent', review, delivered: result.delivered, activityId: activity.id }
-    })
-  } catch (error) {
-    saveActivity({ ...activity, status: 'failed' })
-    usePayment.setState({ status: { state: 'failed', review, message: failureMessage(error) } })
+    usePayment.setState({ status: { review, ...outcome } })
   } finally {
+    inFlight = false
     void refreshLocal()
     void queryClient.invalidateQueries({ queryKey: ['holdings'] })
   }
+}
+
+/** Every Sending row is followed to its end when the app starts or comes back to the front. */
+export function useReconcileSending() {
+  useQuery({
+    queryKey: ['reconcile'],
+    refetchInterval: 15_000,
+    queryFn: async () => {
+      const rows = listActivity().filter((row) => row.status === 'sending')
+      for (const row of rows) {
+        const updated = await reconcile(row, livePorts)
+        if (updated) {
+          saveActivity(updated)
+        }
+      }
+      if (rows.length > 0) {
+        await refreshLocal()
+      }
+      return rows.length
+    }
+  })
 }

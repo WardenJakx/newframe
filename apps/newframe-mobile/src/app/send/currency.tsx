@@ -13,6 +13,7 @@ export default function SendCurrency() {
       title={`${draft.recipient?.name ?? 'They'} receive${draft.recipient?.name ? 's' : ''}`}
       holdings={holdings}
       chainId={draft.chainId}
+      selected={draft.currency}
       onPick={(currency) => {
         useDraft.setState({ currency, amount: '' })
         router.back()

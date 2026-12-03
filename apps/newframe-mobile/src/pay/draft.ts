@@ -4,7 +4,14 @@ import type { Currency } from '../currencies.ts'
 import type { Holding } from '../data/flash.ts'
 import type { Review } from './review.ts'
 
-export type Recipient = { address: string; name?: string; known: boolean; nameFromCode?: string }
+/** `scanned`: reached from a code, so review says the name is from the address book. */
+export type Recipient = {
+  address: string
+  name?: string
+  known: boolean
+  nameFromCode?: string
+  scanned?: boolean
+}
 
 type Draft = {
   recipient?: Recipient
@@ -15,6 +22,8 @@ type Draft = {
   note: string
   payWith?: Holding
   review?: Review
+  /** What New person starts with, set by the app only (never from a link). */
+  newPerson?: { address: string; name: string }
 }
 
 /** The payment being set up, from Who to Review. */

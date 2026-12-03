@@ -1,13 +1,15 @@
 import { formatRequestCode } from '@newframe/schema/requestCode'
-import { useRouter } from 'expo-router'
+import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useState } from 'react'
 import { Share, StyleSheet, View } from 'react-native'
 
-import { currencyInfo } from '../currencies.ts'
+import { currencyInfo, type Currency } from '../currencies.ts'
 import { useSelectedAccount, useYourCurrency } from '../data/queries.ts'
 import { Amount } from '../ui/Amount.tsx'
+import { CurrencyIcon } from '../ui/Avatar.tsx'
 import { Button } from '../ui/Button.tsx'
-import { Input, TopBar } from '../ui/Controls.tsx'
+import { Input, Pill, TopBar } from '../ui/Controls.tsx'
+import { ReceiveCurrencySheet } from '../ui/CurrencySheet.tsx'
 import { Icon } from '../ui/Icon.tsx'
 import { Keypad, editAmount } from '../ui/Keypad.tsx'
 import { QrCode } from '../ui/QrCode.tsx'
@@ -19,7 +21,10 @@ import { color, radius, space } from '../ui/theme.ts'
 export default function Request() {
   const router = useRouter()
   const account = useSelectedAccount()
-  const currency = useYourCurrency()
+  const yours = useYourCurrency()
+  const params = useLocalSearchParams<{ currency?: Currency }>()
+  const [currency, setCurrency] = useState<Currency>(params.currency ?? yours)
+  const [choosing, setChoosing] = useState(false)
   const [amount, setAmount] = useState('')
   const [note, setNote] = useState('')
   const [editing, setEditing] = useState(true)
@@ -46,9 +51,32 @@ export default function Request() {
             You receive
           </Text>
           <Text variant='amount'>{`${currencyInfo[currency].sign}${amount || '0'}${currencyInfo[currency].suffix}`}</Text>
+          <Pill
+            testID='request-currency'
+            label={currencyInfo[currency].name}
+            leading={<CurrencyIcon currency={currency} avatar='avatar-small' />}
+            caret
+            onPress={() => setChoosing(true)}
+          />
         </View>
         <Input value={note} onChangeText={setNote} placeholder='Add a note' accessibilityLabel='Add a note' />
         <Keypad onKey={(key) => setAmount(editAmount(amount, key, currencyInfo[currency].places))} />
+        {choosing ? (
+          <ReceiveCurrencySheet
+            overlay
+            title='You receive'
+            holdings={[]}
+            chainId={null}
+            selected={currency}
+            onClose={() => setChoosing(false)}
+            onPick={(picked) => {
+              setCurrency(picked)
+              setAmount('')
+              setChoosing(false)
+            }}
+            onNetwork={() => undefined}
+          />
+        ) : null}
       </Screen>
     )
   }

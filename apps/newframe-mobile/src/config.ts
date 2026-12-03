@@ -21,8 +21,10 @@ export const harness =
       })()
     : null
 
+// Public nodes measured to answer eth_getLogs for the five tokens in one call over 5,000 blocks (2026-12-03);
+// mainnet.base.org refused it with "request limit reached".
 const publicNodes: Record<number, string> = {
-  8453: 'https://mainnet.base.org',
+  8453: 'https://base-rpc.publicnode.com',
   1: 'https://ethereum-rpc.publicnode.com'
 }
 

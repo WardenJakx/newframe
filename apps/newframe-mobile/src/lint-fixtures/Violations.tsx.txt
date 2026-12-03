@@ -1,0 +1,32 @@
+import { Stack } from 'expo-router'
+import { StyleSheet, View } from 'react-native'
+import { getGenericPassword } from 'react-native-keychain'
+
+import { readHarnessPassword } from '../../../../harness/newframe/core/config.ts'
+import { newframeExtension } from '../../../newframe-extension/src/background.ts'
+import { client } from '../../../newframe-cli/src/client.ts'
+import { defaultProfileName } from '../../../newframe/src/core/state/storage/defaults.ts'
+import pkg from 'newframe/package.json'
+import harness from '@newframe/harness/package.json'
+import { LOCAL } from './local.ts'
+import { color, space } from '../ui/theme.ts'
+
+const { create } = StyleSheet
+const held = { padding: 16 }
+const flat = StyleSheet.flatten({ margin: 4 })
+
+export function Violations({ cond }: { cond: boolean }) {
+  void [getGenericPassword, readHarnessPassword, newframeExtension, client, defaultProfileName, pkg, harness, held, flat]
+  return (
+    <View hitSlop={12} style={{ padding: LOCAL, gap: cond ? 24 : 16, width: 8 + 8, height: 16 as number }}>
+      <Stack screenOptions={{ contentStyle: { backgroundColor: '#000' } }} />
+      <View style={{ borderColor: `#${'fff'}`, marginTop: -4, paddingTop: space[8] * 2, opacity: 0.5 }} />
+      <Icon color="#fff" size={20} />
+      <View style={{ backgroundColor: color['bg-primary'], flex: 1, zIndex: 3, aspectRatio: 1, width: '100%', top: 0 }} />
+    </View>
+  )
+}
+
+const styles = create({ title: { fontSize: 30, color: 'rgba(255, 255, 255, 0.5)' } })
+void styles
+declare function Icon(props: { color: string; size: number }): null

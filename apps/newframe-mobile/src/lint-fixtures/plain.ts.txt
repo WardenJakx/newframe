@@ -1,0 +1,1 @@
+export const headerStyle = { height: 44, backgroundColor: '#120e14' }

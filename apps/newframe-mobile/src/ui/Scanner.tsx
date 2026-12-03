@@ -5,7 +5,8 @@ import { StyleSheet, View } from 'react-native'
 import { harness } from '../config.ts'
 import { color } from './theme.ts'
 
-const injected = harness?.scan ?? []
+// Folded away in release bundles: the injection loop below never ships there.
+const injected = process.env.EXPO_PUBLIC_NEWFRAME_HARNESS === '1' ? (harness?.scan ?? []) : []
 
 /**
  * The camera, handing every decoded string to `onScan`. In a harness build given `-scan`, the strings come from the
@@ -19,7 +20,7 @@ export function Scanner({ onScan }: { onScan: (text: string) => void }) {
   const [permission, requestPermission] = useCameraPermissions()
 
   useEffect(() => {
-    if (injected.length > 0) {
+    if (process.env.EXPO_PUBLIC_NEWFRAME_HARNESS === '1' && injected.length > 0) {
       let index = 0
       const timer = setInterval(() => {
         if (index < injected.length) {

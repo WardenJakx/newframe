@@ -1,8 +1,9 @@
 import { useRouter } from 'expo-router'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 
 import { canSend, useAccounts } from '../../data/queries.ts'
+import { useImport } from '../../import/store.ts'
 import { readKey } from '../../keys/keychain.ts'
 import { Button } from '../../ui/Button.tsx'
 import { Icon } from '../../ui/Icon.tsx'
@@ -15,6 +16,8 @@ export default function ImportFaceId() {
   const router = useRouter()
   const account = (useAccounts().data ?? []).find(canSend)
   const [error, setError] = useState('')
+  // The scanned code and what it opened to are not kept once the import is done.
+  useEffect(() => useImport.setState({ data: undefined, payload: undefined }), [])
 
   const turnOn = async () => {
     try {

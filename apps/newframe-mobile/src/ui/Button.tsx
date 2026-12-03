@@ -53,6 +53,7 @@ const styles = StyleSheet.create({
   },
   primary: { backgroundColor: color['action-primary'] },
   subtle: { backgroundColor: color['bg-control'] },
-  ghost: { backgroundColor: color['bg-primary'] },
+  // In sheets, whose background is the control colour, the second button still shows its shape.
+  ghost: { backgroundColor: color['bg-hover'] },
   dimmed: { opacity: opacity.disabled }
 })

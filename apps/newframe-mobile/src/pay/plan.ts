@@ -14,10 +14,16 @@ export function heldBalance(holdings: Holding[], currency: Currency, amount: str
     return (
       (chainId === null || holding.chainId === chainId) &&
       holding.address === token.address &&
-      parseUnits(holding.amount, holding.decimals) >= parseUnits(amount, holding.decimals)
+      Number(holding.amount) >= Number(amount)
     )
   })
 }
+
+/** How much of a currency the payer holds, on all networks. */
+export const heldAmount = (holdings: Holding[], currency: Currency) =>
+  holdings
+    .filter((holding) => holding.address === tokenFor(currency, holding.chainId).address)
+    .reduce((sum, holding) => sum + holding.balance, 0)
 
 /** Where a conversion delivers: the person's network, else the first network. */
 export const deliveryChain = (chainId: number | null) => chainId ?? networks[0].chainId
@@ -31,14 +37,22 @@ export function payWithOptions(holdings: Holding[], currency: Currency, delivery
 }
 
 const PPM = 1_000_000n
+/** Accept a spend whose quote overshoots the typed amount by at most this many parts per million. */
+const OVERSHOOT_PPM = 1_000n
+const MAX_QUOTES = 10
 
-/** True when `delivered` less the margin still meets `floor`. */
-const meetsFloor = (delivered: bigint, floor: bigint, floorMargin: number) =>
-  delivered * (PPM - BigInt(Math.round(floorMargin * 1_000_000))) >= floor * PPM
+const net = (delivered: bigint, floorMargin: number) =>
+  (delivered * (PPM - BigInt(Math.round(floorMargin * 1_000_000)))) / PPM
+
+export type Solved<Q> =
+  | { kind: 'ok'; qty: string; quote: Q }
+  | { kind: 'not-enough' }
+  | { kind: 'no-converge' }
 
 /**
- * Flash takes the amount to spend, not the amount to deliver. Find the spend whose quoted output less the floorMargin
- * meets the typed amount, asking for a new quote until it does.
+ * Flash takes the amount to spend, not the amount to deliver. Find the smallest spend, in exact token units, whose
+ * quoted output less the margin meets the typed amount, within a 0.1% overshoot or one base unit. The search starts
+ * from a real quote for the pair and moves in both directions, in a bounded number of quotes.
  */
 export async function solveSpend<Q extends { outputAmount: string }>({
   quoteAt,
@@ -46,41 +60,59 @@ export async function solveSpend<Q extends { outputAmount: string }>({
   receiveDecimals,
   spendDecimals,
   floorMargin,
-  estimate,
-  maxSpend,
-  spendPlaces
+  probe,
+  maxSpend
 }: {
   quoteAt: (qty: string) => Promise<Q>
   amount: string
   receiveDecimals: number
   spendDecimals: number
   floorMargin: number
-  /** A first guess at the spend, from prices. */
-  estimate: number
-  /** The balance; asking for more ends the search. */
+  /** A first spend to quote, from which the pair's real rate is read. */
+  probe: string
+  /** The balance: a spend above it is not enough. */
   maxSpend: string
-  /** The places the cost is shown with: the spend is always a whole number of them, so review shows it exactly. */
-  spendPlaces: number
-}) {
+}): Promise<Solved<Q>> {
   const floor = parseUnits(amount, receiveDecimals)
-  const places = Math.min(spendDecimals, spendPlaces)
-  const unit = 10n ** BigInt(spendDecimals - places)
-  let spend = parseUnits(estimate.toFixed(places), spendDecimals)
   const max = parseUnits(maxSpend, spendDecimals)
-  for (let attempt = 0; attempt < 6; attempt += 1) {
-    if (spend > max) {
-      return null
-    }
-    const qty = formatUnits(spend, spendDecimals)
-    const quote = await quoteAt(qty)
-    const delivered = parseUnits(quote.outputAmount, receiveDecimals)
-    if (meetsFloor(delivered, floor, floorMargin)) {
-      return { qty, quote }
-    }
-    const effective = (delivered * (PPM - BigInt(Math.round(floorMargin * 1_000_000)))) / PPM
-    // Scale the spend by what is missing, round up to the spend's shown places, and add one step.
-    const scaled = effective > 0n ? (spend * floor) / effective : spend * 2n
-    spend = (scaled / unit + 1n) * unit + unit * BigInt(attempt)
+  const ask = async (spend: bigint) => {
+    const quote = await quoteAt(formatUnits(spend, spendDecimals))
+    return { spend, quote, delivered: net(parseUnits(quote.outputAmount, receiveDecimals), floorMargin) }
   }
-  return null
+  let current = await ask(parseUnits(probe, spendDecimals) > max ? max : parseUnits(probe, spendDecimals))
+  let lower = 0n
+  let upper: { spend: bigint; quote: Q } | undefined
+  for (let quotes = 1; ; quotes += 1) {
+    if (current.delivered >= floor) {
+      if (!upper || current.spend < upper.spend) {
+        upper = { spend: current.spend, quote: current.quote }
+      }
+      if ((current.delivered - floor) * PPM <= floor * OVERSHOOT_PPM || upper.spend - lower <= 1n) {
+        return { kind: 'ok', qty: formatUnits(upper.spend, spendDecimals), quote: upper.quote }
+      }
+    } else {
+      lower = current.spend > lower ? current.spend : lower
+      if (current.spend >= max) {
+        return { kind: 'not-enough' }
+      }
+    }
+    if (quotes >= MAX_QUOTES) {
+      return upper
+        ? { kind: 'ok', qty: formatUnits(upper.spend, spendDecimals), quote: upper.quote }
+        : { kind: 'no-converge' }
+    }
+    // Scale by the rate just quoted, then keep the guess strictly between what is known to fall short and to suffice.
+    let next =
+      current.delivered > 0n
+        ? (current.spend * floor + current.delivered - 1n) / current.delivered
+        : current.spend * 2n
+    const ceiling = upper ? upper.spend : max
+    if (next <= lower || next >= ceiling) {
+      next = upper ? (lower + upper.spend) / 2n : ceiling
+    }
+    if (next <= lower) {
+      next = lower + 1n
+    }
+    current = await ask(next)
+  }
 }

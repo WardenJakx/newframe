@@ -6,11 +6,22 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import { color, radius, size, space } from './theme.ts'
 
 /** A sheet over the screen behind it. Tapping the dimmed part closes it. */
-export function Sheet({ children, onClose }: { children: ReactNode; onClose?: () => void }) {
+/** `overlay`: drawn over the screen that holds it, rather than as its own route. */
+export function Sheet({
+  children,
+  onClose,
+  overlay = false
+}: {
+  children: ReactNode
+  onClose?: () => void
+  overlay?: boolean
+}) {
   const router = useRouter()
   return (
-    <View style={styles.fill}>
-      <Pressable accessibilityLabel='Close' style={styles.scrim} onPress={onClose ?? (() => router.back())} />
+    <View style={[styles.fill, overlay && styles.overlay]}>
+      <View style={styles.scrim} />
+      {/* Only the dimmed area above the sheet closes it, so a tap meant for a row never lands on it. */}
+      <Pressable accessibilityLabel='Close' style={styles.above} onPress={onClose ?? (() => router.back())} />
       <SafeAreaView edges={['bottom']} style={styles.sheet}>
         <View style={styles.handle} />
         {children}
@@ -21,6 +32,8 @@ export function Sheet({ children, onClose }: { children: ReactNode; onClose?: ()
 
 const styles = StyleSheet.create({
   fill: { flex: 1, justifyContent: 'flex-end' },
+  overlay: { ...StyleSheet.absoluteFill },
+  above: { flex: 1 },
   scrim: { ...StyleSheet.absoluteFill, backgroundColor: color.scrim },
   sheet: {
     backgroundColor: color['bg-control'],

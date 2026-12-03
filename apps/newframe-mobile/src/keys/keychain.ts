@@ -1,4 +1,9 @@
-import { getGenericPassword, resetGenericPassword, setGenericPassword } from 'react-native-keychain'
+import {
+  getGenericPassword,
+  hasGenericPassword,
+  resetGenericPassword,
+  setGenericPassword
+} from 'react-native-keychain'
 
 import { keyReadOptions, keyService, keyWriteOptions } from './keychainOptions.ts'
 
@@ -27,6 +32,11 @@ export async function readKey(address: string) {
     // Every failure reads the same; the Keychain's own text never reaches the screen.
   }
   throw new Error(KEY_UNAVAILABLE)
+}
+
+/** Whether a key is stored for the address; reads no secret and raises no Face ID sheet. */
+export function hasKey(address: string) {
+  return hasGenericPassword({ service: keyService(address), cloudSync: false })
 }
 
 export async function deleteKey(address: string) {

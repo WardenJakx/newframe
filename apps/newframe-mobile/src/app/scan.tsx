@@ -1,12 +1,9 @@
-import { useRouter } from 'expo-router'
-import { useRef, useState } from 'react'
+import { useLocalSearchParams, useRouter } from 'expo-router'
+import { useEffect, useRef, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 
-import { canSend, useHoldings, usePeople, useSelectedAccount, useYourCurrency } from '../data/queries.ts'
-import { transferReview } from '../pay/build.ts'
-import { startDraft, useDraft } from '../pay/draft.ts'
-import { heldBalance } from '../pay/plan.ts'
+import { useOpenCode } from '../pay/openCode.ts'
 import { readScan } from '../scan.ts'
 import { IconButton, Pill } from '../ui/Controls.tsx'
 import { Scanner } from '../ui/Scanner.tsx'
@@ -14,14 +11,14 @@ import { Text } from '../ui/Text.tsx'
 import { space } from '../ui/theme.ts'
 import { Viewfinder } from '../ui/Viewfinder.tsx'
 
-/** One scanner for addresses, requests and the desktop import. */
+const PROMPT = 'Point at a Newframe or wallet code'
+
+/** One scanner for addresses, requests and the desktop import. A `newframe:` link opened from elsewhere lands here too. */
 export default function Scan() {
   const router = useRouter()
-  const people = usePeople().data ?? []
-  const account = useSelectedAccount()
-  const holdings = useHoldings(account?.address).data ?? []
-  const yours = useYourCurrency()
-  const [message, setMessage] = useState('Point at a Newframe or wallet code')
+  const { link } = useLocalSearchParams<{ link?: string }>()
+  const openCode = useOpenCode()
+  const [message, setMessage] = useState(PROMPT)
   const handled = useRef(false)
 
   const onScan = (text: string) => {
@@ -34,46 +31,28 @@ export default function Scan() {
       router.replace('/import/scan')
       return
     }
-    if (scanned.kind === 'unknown' || !account || !canSend(account)) {
-      setMessage('This code cannot be paid from here.')
+    if (scanned.kind === 'refused') {
+      setMessage(scanned.reason)
       return
     }
-    handled.current = true
-    const { code } = scanned
-    const person = people.find((candidate) => candidate.address === code.recipient.toLowerCase())
-    // A name from a code is never trusted: the address book's name wins, and a code's name is labelled unchecked.
-    const recipient = person
-      ? { address: person.address, name: person.name, known: true }
-      : { address: code.recipient, known: false, ...(code.name ? { nameFromCode: code.name } : {}) }
-    const currency = code.amount || code.currency !== 'USD' ? code.currency : (person?.currency ?? yours)
-    startDraft(
-      recipient,
-      currency,
-      code.network ?? person?.chainId ?? null,
-      code.amount ?? '',
-      code.note ?? ''
-    )
-    const draft = useDraft.getState()
-    const holding = code.amount ? heldBalance(holdings, currency, code.amount, draft.chainId) : undefined
-    if (code.amount && holding) {
-      useDraft.setState({
-        review: transferReview(
-          {
-            payer: { address: account.address, name: account.name },
-            recipient,
-            currency,
-            amount: code.amount,
-            note: draft.note
-          },
-          holding
-        )
-      })
-      router.replace('/send/amount')
-      router.push('/send/review')
+    const refused = openCode(scanned.code, true)
+    if (refused) {
+      setMessage(refused)
     } else {
-      router.replace(code.amount ? '/send/pay-with' : '/send/amount')
+      handled.current = true
     }
   }
+
+  const latest = useRef(onScan)
+  useEffect(() => {
+    latest.current = onScan
+  })
+  // A link is read once, when the screen opens with it.
+  useEffect(() => {
+    if (link) {
+      latest.current(link)
+    }
+  }, [link])
 
   return (
     <View style={styles.fill}>

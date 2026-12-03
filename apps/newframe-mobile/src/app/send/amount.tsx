@@ -1,13 +1,13 @@
 import { useRouter } from 'expo-router'
 import { StyleSheet, View } from 'react-native'
 
-import { currencyInfo, tokenFor } from '../../currencies.ts'
+import { currencyInfo } from '../../currencies.ts'
 import { useSideValue } from '../../data/money.ts'
-import { useHoldings, useSelectedAccount } from '../../data/queries.ts'
-import { formatMoney, shortAddress } from '../../format.ts'
-import { transferReview } from '../../pay/build.ts'
+import { canSend, useHoldings, useSelectedAccount } from '../../data/queries.ts'
+import { formatMoney, groupTyped, shortAddress } from '../../format.ts'
 import { useDraft } from '../../pay/draft.ts'
-import { heldBalance } from '../../pay/plan.ts'
+import { heldAmount, heldBalance } from '../../pay/plan.ts'
+import { transferReview } from '../../pay/review.ts'
 import { Blockie, CurrencyIcon } from '../../ui/Avatar.tsx'
 import { Button } from '../../ui/Button.tsx'
 import { Input, Pill, TopBar } from '../../ui/Controls.tsx'
@@ -21,7 +21,10 @@ export default function HowMuch() {
   const router = useRouter()
   const draft = useDraft()
   const account = useSelectedAccount()
-  const holdings = useHoldings(account?.address).data ?? []
+  const holdingsQuery = useHoldings(account?.address)
+  const holdings = holdingsQuery.data ?? []
+  // Nothing is decided before the balances are in: held or not changes the next step.
+  const loading = holdingsQuery.data === undefined
   const side = useSideValue()
   const info = currencyInfo[draft.currency]
   const recipient = draft.recipient
@@ -30,15 +33,23 @@ export default function HowMuch() {
   }
 
   const amount = Number(draft.amount || '0')
-  const held = holdings
-    .filter((holding) => holding.address === tokenFor(draft.currency, holding.chainId).address)
-    .reduce((sum, holding) => sum + holding.balance, 0)
+  const held = heldAmount(holdings, draft.currency)
   const usd = side.toUsd(amount, draft.currency)
+  const about = `About ${usd === undefined ? '—' : side.format(usd)}`
   const holding = amount > 0 ? heldBalance(holdings, draft.currency, draft.amount, draft.chainId) : undefined
-  const line =
-    held > 0
-      ? `You have ${formatMoney(held, draft.currency)}`
-      : `About ${usd === undefined ? '—' : side.format(usd)} · you hold no ${info.noun}`
+  let line = `${about} · you hold no ${info.noun}`
+  if (held > 0) {
+    // The value in Your currency sits under the amount whenever the two differ.
+    line =
+      draft.currency === side.currency
+        ? `You have ${formatMoney(held, draft.currency)}`
+        : `${about} · you have ${formatMoney(held, draft.currency)}`
+  }
+  if (!canSend(account)) {
+    line = 'This account can only receive. Choose another in Accounts.'
+  } else if (loading) {
+    line = 'Loading your balances…'
+  }
 
   const next = () => {
     const base = {
@@ -81,7 +92,7 @@ export default function HowMuch() {
         <Text
           variant='amount'
           testID='typed-amount'
-        >{`${info.sign}${draft.amount || '0'}${info.suffix}`}</Text>
+        >{`${info.sign}${groupTyped(draft.amount || '0')}${info.suffix}`}</Text>
         <Pill
           testID='send-currency'
           label={info.name}

@@ -12,6 +12,7 @@ import { Card, Row } from '../ui/List.tsx'
 import { Screen } from '../ui/Screen.tsx'
 import { Text } from '../ui/Text.tsx'
 import { space } from '../ui/theme.ts'
+import { HoldingIcon } from './send/pay-with.tsx'
 
 /** The five you can pay in on top; everything else still pays for you by converting. */
 export default function Balance() {
@@ -63,7 +64,12 @@ export default function Balance() {
             <Text variant='supporting' tone='muted'>{`Other assets · ${side.format(othersUsd)}`}</Text>
             <Card>
               {others.slice(0, 1).map((holding) => (
-                <Row key={holding.address} title={holding.symbol} value={side.format(holding.usd)} />
+                <Row
+                  key={holding.address}
+                  leading={<HoldingIcon holding={holding} />}
+                  title={holding.symbol}
+                  value={side.format(holding.usd)}
+                />
               ))}
               {others.length > 1 ? (
                 <Row

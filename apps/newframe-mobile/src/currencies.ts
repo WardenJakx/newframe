@@ -6,8 +6,10 @@ import {
   FLASH_NATIVE_ETH_TOKEN_ADDRESS,
   FLASH_USDC_ADDRESS
 } from '@newframe/flash/constants'
+import { REQUEST_CURRENCIES } from '@newframe/schema/requestCode'
 
-export const CURRENCIES = ['USD', 'EUR', 'BTC', 'ETH', 'GOLD'] as const
+/** The five currencies, in the order the request code lists them. */
+export const CURRENCIES = REQUEST_CURRENCIES
 export type Currency = (typeof CURRENCIES)[number]
 
 export type Token = { chainId: number; address: string; symbol: string; decimals: number; isNative: boolean }
@@ -67,6 +69,8 @@ const tokens: Record<number, Record<Currency, Token>> = {
 export function tokenFor(currency: Currency, chainId: number) {
   return tokens[chainId][currency]
 }
+
+export const isSupportedNetwork = (chainId: number) => chainId in tokens
 
 export function currencyOfToken(chainId: number, address: string): Currency | undefined {
   const normalized = address.toLowerCase()

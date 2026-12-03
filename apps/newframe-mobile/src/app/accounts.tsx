@@ -3,7 +3,7 @@ import { useRouter } from 'expo-router'
 
 import { loadHoldings } from '../data/flash.ts'
 import { useSideValue } from '../data/money.ts'
-import { canSend, refreshLocal, useAccounts, useSelectedAccount } from '../data/queries.ts'
+import { refreshLocal, useAccounts, useSelectedAccount } from '../data/queries.ts'
 import { setSetting } from '../db.ts'
 import { capability } from '../import/importer.ts'
 import { Blockie } from '../ui/Avatar.tsx'
@@ -44,15 +44,12 @@ export default function Accounts() {
                   <Icon name='check' tone='action-primary' />
                 ) : undefined
               }
-              onPress={
-                canSend(account)
-                  ? () => {
-                      setSetting('account', account.address)
-                      void refreshLocal()
-                      router.back()
-                    }
-                  : undefined
-              }
+              onPress={() => {
+                // A receive-only account can be chosen to show its code and balance; Send refuses it.
+                setSetting('account', account.address)
+                void refreshLocal()
+                router.back()
+              }}
             />
           )
         })}

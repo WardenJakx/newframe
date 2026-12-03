@@ -1,7 +1,6 @@
-import { findFlashTypedData, flashObject, parseFlashTypedData } from '@newframe/flash/execution'
-import { TypedDataEncoder, type TypedDataField } from 'ethers'
+import { findFlashTypedData, parseFlashTypedData } from '@newframe/flash/execution'
 
-import { currencyInfo, currencyOfToken, tokenFor, type Currency, type Token } from '../currencies.ts'
+import { currencyOfToken, tokenFor, type Currency, type Token } from '../currencies.ts'
 import type { Holding } from '../data/flash.ts'
 import { currencyPrice, usePrices } from '../data/prices.ts'
 import { quoteSell, toFlashAsset } from '../data/pricing.ts'
@@ -9,78 +8,74 @@ import type { Recipient } from './draft.ts'
 import { marginFor } from './margins.ts'
 import { solveSpend } from './plan.ts'
 import type { Party, Review } from './review.ts'
+import { typedDataHash } from './typedData.ts'
 
 type Base = { payer: Party; recipient: Recipient; currency: Currency; amount: string; note: string }
 
-const holdingToken = (holding: Holding): Token => ({
-  chainId: holding.chainId,
-  address: holding.address,
-  symbol: holding.symbol,
-  decimals: holding.decimals,
-  isNative: holding.isNative
-})
-
-/** Paying from a held balance: a plain transfer of exactly the typed amount. */
-export function transferReview(base: Base, holding: Holding): Review {
-  const token = holdingToken(holding)
+/** A held token. For the five currencies its address and decimals come from the app's own config, never from Flash. */
+function holdingToken(holding: Holding): Token {
+  const currency = currencyOfToken(holding.chainId, holding.address)
+  if (currency) {
+    return tokenFor(currency, holding.chainId)
+  }
   return {
-    ...base,
-    receive: token,
-    spend: token,
-    spendAmount: base.amount,
-    crossNetwork: false,
-    floorMargin: 0
+    chainId: holding.chainId,
+    address: holding.address,
+    symbol: holding.symbol,
+    decimals: holding.decimals,
+    isNative: holding.isNative
   }
 }
 
-function orderHash(typedData: unknown) {
-  const { domain, types, message } = flashObject(typedData) as {
-    domain: Record<string, unknown>
-    types: Record<string, TypedDataField[]>
-    message: Record<string, unknown>
-  }
-  const { EIP712Domain: _domain, ...signed } = types
-  return TypedDataEncoder.hash(domain, signed, message)
+export type ConversionResult =
+  | { kind: 'ok'; review: Review }
+  | { kind: 'not-enough' }
+  | { kind: 'no-converge' }
+  | { kind: 'error'; message: string }
+
+/** A first spend to quote: the typed amount at known prices, else ten dollars' worth; never more than is held. */
+function probeSpend(base: Base, holding: Holding) {
+  const spendPrice = holding.usd / holding.balance
+  const receivePrice = currencyPrice(usePrices.getState().prices, base.currency)
+  const units = receivePrice ? (Number(base.amount) * receivePrice) / spendPrice : 10 / spendPrice
+  return Math.min(units, holding.balance).toFixed(Math.min(holding.decimals, 12))
 }
 
-/**
- * Paying with another balance: the spend whose quote, less the floorMargin, meets the typed amount. Null when this
- * balance cannot cover it.
- */
+/** Paying with another balance: the smallest spend whose quote, less the margin, meets the typed amount. */
 export async function conversionReview(
   base: Base,
   holding: Holding,
   deliveryChainId: number
-): Promise<Review | null> {
+): Promise<ConversionResult> {
   const receive = tokenFor(base.currency, deliveryChainId)
   const spend = holdingToken(holding)
   const floorMargin = marginFor(spend.symbol, receive.symbol)
-  const spendCurrency = currencyOfToken(spend.chainId, spend.address)
-  const prices = usePrices.getState().prices
-  const spendPrice = holding.usd / holding.balance
-  const receivePrice = currencyPrice(prices, base.currency) ?? spendPrice
-  const solved = await solveSpend({
-    quoteAt: async (qty) => {
-      const result = await quoteSell({
-        payer: base.payer.address,
-        recipient: base.recipient.address,
-        spend: toFlashAsset(spend),
-        receive: toFlashAsset(receive),
-        qty,
-        slippage: String(floorMargin * 100)
-      })
-      return { outputAmount: result.quote.outputAmount, result }
-    },
-    amount: base.amount,
-    receiveDecimals: receive.decimals,
-    spendDecimals: spend.decimals,
-    floorMargin,
-    estimate: (Number(base.amount) * receivePrice) / spendPrice,
-    maxSpend: holding.amount,
-    spendPlaces: spendCurrency ? currencyInfo[spendCurrency].places : 6
-  })
-  if (!solved) {
-    return null
+  let solved
+  try {
+    solved = await solveSpend({
+      quoteAt: async (qty) => {
+        const result = await quoteSell({
+          payer: base.payer.address,
+          recipient: base.recipient.address,
+          spend: toFlashAsset(spend),
+          receive: toFlashAsset(receive),
+          qty,
+          slippage: String(floorMargin * 100)
+        })
+        return { outputAmount: result.quote.outputAmount, result }
+      },
+      amount: base.amount,
+      receiveDecimals: receive.decimals,
+      spendDecimals: spend.decimals,
+      floorMargin,
+      probe: probeSpend(base, holding),
+      maxSpend: holding.amount
+    })
+  } catch (error) {
+    return { kind: 'error', message: error instanceof Error ? error.message : 'Flash did not answer.' }
+  }
+  if (solved.kind !== 'ok') {
+    return solved
   }
   const { quote, flash, request } = solved.quote.result
   // What is signed and submitted is the raw order Flash returned, parsed once and checked as that object.
@@ -89,18 +84,27 @@ export async function conversionReview(
       findFlashTypedData(quote, flash, 'orderTypedData')
   )
   return {
-    ...base,
-    receive,
-    spend,
-    spendAmount: quote.inputAmount,
-    crossNetwork: spend.chainId !== deliveryChainId,
-    floorMargin,
-    conversion: { quote, flash, request, orderTypedData, orderHash: orderHash(orderTypedData) }
+    kind: 'ok',
+    review: {
+      ...base,
+      receive,
+      spend,
+      spendAmount: quote.inputAmount,
+      crossNetwork: spend.chainId !== deliveryChainId,
+      floorMargin,
+      conversion: { quote, flash, request, orderTypedData, orderHash: typedDataHash(orderTypedData) }
+    }
   }
 }
 
 /** As on the desktop trade screen: the cost turns red when dollars arriving are more than 1% below dollars spent. */
 export function costIsHigh(review: Review) {
   const quote = review.conversion?.quote
-  return quote ? Number(quote.outputNotional) < Number(quote.inputNotional) * 0.99 : false
+  if (!quote) {
+    return false
+  }
+  const spent = Number(quote.inputNotional)
+  const arriving = Number(quote.outputNotional)
+  // With no dollar values to compare, warn rather than stay quiet.
+  return !(spent > 0 && arriving > 0) || arriving < spent * 0.99
 }

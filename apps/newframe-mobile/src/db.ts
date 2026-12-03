@@ -51,6 +51,10 @@ export function savePerson(person: Person) {
   )
 }
 
+export function removePerson(address: string) {
+  db().runSync('DELETE FROM people WHERE address = ?', address.toLowerCase())
+}
+
 export function getSetting(key: string) {
   return db().getFirstSync<{ value: string }>('SELECT value FROM settings WHERE key = ?', key)?.value
 }

@@ -15,6 +15,8 @@ function activityName(row: ActivityRow, people: Person[]) {
   )
 }
 
+const tones = { sent: 'muted', sending: 'accent', failed: 'warning' } as const
+
 /** Payments only: sent and received. Approvals and contract calls never appear as rows. */
 export function ActivityRows({ rows, people }: { rows: ActivityRow[]; people: Person[] }) {
   const router = useRouter()
@@ -36,7 +38,7 @@ export function ActivityRows({ rows, people }: { rows: ActivityRow[]; people: Pe
         leading={row.counterparty ? <Blockie address={row.counterparty} /> : undefined}
         title={name}
         subtitle={subtitle}
-        subtitleTone={row.status === 'sent' ? 'muted' : 'accent'}
+        subtitleTone={tones[row.status]}
         value={row.kind === 'received' ? `+${amount}` : amount}
         valueTone={row.kind === 'received' ? 'accent' : 'primary'}
         onPress={

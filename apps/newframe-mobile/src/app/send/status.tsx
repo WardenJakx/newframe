@@ -1,4 +1,5 @@
 import { useRouter } from 'expo-router'
+import { useEffect } from 'react'
 import { StyleSheet, View } from 'react-native'
 
 import { currencyInfo, currencyOfToken } from '../../currencies.ts'
@@ -10,43 +11,28 @@ import { Blockie } from '../../ui/Avatar.tsx'
 import { Button } from '../../ui/Button.tsx'
 import { Icon } from '../../ui/Icon.tsx'
 import { Screen } from '../../ui/Screen.tsx'
-import { Sheet } from '../../ui/Sheet.tsx'
 import { Text } from '../../ui/Text.tsx'
 import { color, radius, size, space } from '../../ui/theme.ts'
 
-/** Sending, Sent, or Could not send. The payment finishes in the background if the person leaves. */
+/** Sending, then Sent; a failure goes back to the amount for the same person, under the Could not send sheet. */
 export default function Status() {
   const router = useRouter()
   const status = usePayment((state) => state.status)
-  if (!status) {
+  const failed = status?.state === 'failed'
+  useEffect(() => {
+    if (failed) {
+      router.dismissTo('/send/amount')
+      router.push('/send/failed')
+    }
+  }, [failed, router])
+  if (!status || failed) {
     return null
   }
   const { review } = status
   const name = review.recipient.known ? (review.recipient.name ?? '') : shortAddress(review.recipient.address)
   const home = () => router.dismissAll()
 
-  if (status.state === 'failed') {
-    return (
-      <Sheet onClose={home}>
-        <Text variant='control' testID='payment-failed'>
-          The payment did not go through
-        </Text>
-        <Text variant='supporting' tone='secondary' testID='failure-message'>
-          {status.message}
-        </Text>
-        <Button
-          label='Try again'
-          onPress={() => {
-            useDraft.setState({ review: undefined })
-            router.back()
-          }}
-        />
-        <Button label='Close' appearance='subtle' onPress={home} />
-      </Sheet>
-    )
-  }
-
-  if (status.state === 'sending') {
+  if (status.state === 'started' || status.state === 'sending') {
     const spent = currencyOfToken(review.spend.chainId, review.spend.address)
     return (
       <Screen footer={<Button label='Close' appearance='subtle' onPress={home} />}>
@@ -61,19 +47,31 @@ export default function Status() {
               </Text>
             </View>
           ) : null}
+          {status.state === 'sending' ? (
+            <Text variant='supporting' tone='secondary' style={styles.center} testID='still-sending'>
+              Still sending. It will show in Activity when it is done.
+            </Text>
+          ) : null}
         </View>
       </Screen>
     )
   }
 
+  const short = status.state === 'short'
   const extra = Number(status.delivered) - Number(review.amount)
+  // The extra is mentioned only when it is at least one shown unit, so never as €0.00.
+  const shownUnit = 10 ** -currencyInfo[review.currency].places
   return (
     <Screen
       footer={
         review.recipient.known ? (
           <View style={styles.buttons}>
             <View style={styles.button}>
-              <Button label='Receipt' appearance='subtle' onPress={() => router.push('/send/details')} />
+              <Button
+                label='Receipt'
+                appearance='subtle'
+                onPress={() => router.push({ pathname: '/send/details', params: { receipt: '1' } })}
+              />
             </View>
             <View style={styles.button}>
               <Button label='Done' onPress={home} testID='done' />
@@ -84,9 +82,10 @@ export default function Status() {
             <Button
               label='Name this address'
               icon={<Icon name='plus' tone='text-inverse' />}
-              onPress={() =>
-                router.push({ pathname: '/person/new', params: { address: review.recipient.address } })
-              }
+              onPress={() => {
+                useDraft.setState({ newPerson: { address: review.recipient.address, name: '' } })
+                router.push('/person/new')
+              }}
             />
             <Button label='Done' appearance='subtle' onPress={home} testID='done' />
           </>
@@ -94,12 +93,17 @@ export default function Status() {
       }
     >
       <View style={styles.middle}>
-        <View style={styles.check}>
-          <Icon name='check' tone='text-inverse' />
+        <View style={[styles.check, short && styles.warning]}>
+          <Icon name={short ? 'alert' : 'check'} tone='text-inverse' />
         </View>
         <Text variant='label' testID='payment-sent'>{`${name} received`}</Text>
         <Amount value={Number(status.delivered)} currency={review.currency} testID='delivered' />
-        {review.conversion && extra > 0 ? (
+        {short ? (
+          <Text variant='supporting' tone='danger' style={styles.center} testID='short'>
+            {`Less than the ${formatMoney(Number(review.amount), review.currency)} you sent. Flash filled the order below its quote.`}
+          </Text>
+        ) : null}
+        {!short && review.conversion && extra >= shownUnit ? (
           <Text variant='caption' tone='muted' style={styles.center}>
             {`The extra ${formatMoney(extra, review.currency)} from the conversion is theirs.`}
           </Text>
@@ -125,6 +129,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center'
   },
+  warning: { backgroundColor: color['status-warning'] },
   buttons: { flexDirection: 'row', gap: space[5] },
   button: { flex: 1 },
   center: { textAlign: 'center' }

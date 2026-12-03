@@ -8,7 +8,7 @@ import { networks } from '../networks.ts'
 import { recordPrice } from './prices.ts'
 
 /** The client the desktop and CLI use, pointed at the stand-in in harness builds and at Flash otherwise. */
-const flashRuntime = { isDev: harness !== null }
+export const flashRuntime = { isDev: harness !== null }
 export const flash = createFlashApi({ baseUrl: flashUrl, runtime: flashRuntime })
 
 export type Holding = {

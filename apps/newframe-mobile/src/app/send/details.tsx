@@ -1,4 +1,4 @@
-import { useRouter } from 'expo-router'
+import { useLocalSearchParams, useRouter } from 'expo-router'
 
 import { useDraft } from '../../pay/draft.ts'
 import { usePayment } from '../../pay/execute.ts'
@@ -13,7 +13,9 @@ export default function Details() {
   const router = useRouter()
   const draftReview = useDraft((state) => state.review)
   const paid = usePayment((state) => state.status?.review)
-  const review = draftReview ?? paid
+  // From Sent, the receipt: exactly what was paid.
+  const { receipt } = useLocalSearchParams<{ receipt?: string }>()
+  const review = receipt ? paid : draftReview
   if (!review) {
     return null
   }
@@ -31,7 +33,7 @@ export default function Details() {
           />
         ))}
       </Card>
-      <Button label='Done' appearance='subtle' onPress={() => router.back()} />
+      <Button label='Done' appearance='subtle' onPress={() => router.back()} testID='details-done' />
     </Sheet>
   )
 }

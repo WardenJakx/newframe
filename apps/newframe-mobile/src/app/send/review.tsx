@@ -1,13 +1,13 @@
 import { useQuery } from '@tanstack/react-query'
 import { useRouter } from 'expo-router'
-import { StyleSheet, View } from 'react-native'
+import { Pressable, StyleSheet, View } from 'react-native'
 
 import { currencyOfToken } from '../../currencies.ts'
 import { useSideValue } from '../../data/money.ts'
-import { formatMoney } from '../../format.ts'
+import { formatExact, formatMoney } from '../../format.ts'
 import { conversionReview, costIsHigh } from '../../pay/build.ts'
 import { useDraft } from '../../pay/draft.ts'
-import { pay } from '../../pay/execute.ts'
+import { pay, usePayment } from '../../pay/execute.ts'
 import { useTransferFee } from '../../pay/fee.ts'
 import { deliveryChain } from '../../pay/plan.ts'
 import { receivesLabel, type Review } from '../../pay/review.ts'
@@ -22,47 +22,64 @@ import { Text } from '../../ui/Text.tsx'
 import { space } from '../../ui/theme.ts'
 import { holdingName } from './pay-with.tsx'
 
-const spendText = (review: Review) => {
+/** The amount spent, exactly, in its own currency or token. */
+export const spentText = (review: Review) => {
   const currency = currencyOfToken(review.spend.chainId, review.spend.address)
-  return currency
-    ? formatMoney(Number(review.spendAmount), currency)
-    : `${review.spendAmount} ${review.spend.symbol}`
+  return currency ? formatExact(review.spendAmount, currency) : `${review.spendAmount} ${review.spend.symbol}`
+}
+
+function useFeeText(review: Review | undefined) {
+  const side = useSideValue()
+  const fee = useTransferFee(review)
+  if (review?.conversion) {
+    return 'Included'
+  }
+  if (fee.isPending) {
+    return 'Estimating…'
+  }
+  if (fee.isError || fee.data === null) {
+    return 'Could not estimate'
+  }
+  const value = side.fromUsd(fee.data)
+  if (value === undefined) {
+    return 'Could not estimate'
+  }
+  return value < 0.01 ? `Less than ${formatMoney(0.01, side.currency)}` : side.format(fee.data)
 }
 
 /** Review shows who and how much; everything else is behind Details. */
 export default function ReviewSheet() {
   const router = useRouter()
   const draft = useDraft()
-  const side = useSideValue()
+  const paying = usePayment((state) => state.status?.state === 'started')
+  const paid = usePayment((state) => state.status !== undefined && state.status.review === draft.review)
   // A conversion's quote is renewed every 15 seconds while the review is open.
   useQuery({
     queryKey: ['review-quote', draft.review?.conversion?.quote.id, draft.payWith?.address],
-    enabled: Boolean(draft.review?.conversion && draft.payWith),
+    // Once paid, the review is what was signed: it is never renewed.
+    enabled: Boolean(draft.review?.conversion && draft.payWith) && !paid,
     refetchInterval: 15_000,
-    refetchIntervalInBackground: false,
     queryFn: async () => {
       const { review, payWith } = useDraft.getState()
-      if (review && payWith) {
+      if (review && payWith && usePayment.getState().status?.review !== review) {
         const renewed = await conversionReview(review, payWith, deliveryChain(draft.chainId))
-        if (renewed) {
-          useDraft.setState({ review: renewed })
+        if (renewed.kind === 'ok' && usePayment.getState().status?.review !== review) {
+          useDraft.setState({ review: renewed.review })
         }
       }
       return Date.now()
     }
   })
   const review = draft.review
-  const fee = useTransferFee(review)
+  const feeText = useFeeText(review)
   if (!review) {
     return null
   }
   const { recipient } = review
-  const feeText =
-    fee.data !== undefined && fee.data !== null && fee.data >= 0.01
-      ? side.format(fee.data)
-      : 'Less than $0.01'
   let caption: string | undefined
-  if (recipient.nameFromCode && !recipient.known) {
+  if (recipient.known && draft.recipient?.scanned) {
+    caption = 'In your address book'
+  } else if (recipient.nameFromCode && !recipient.known) {
     caption = 'Name set by this code, not checked'
   } else if (!recipient.known) {
     caption = 'Not in your address book'
@@ -77,7 +94,7 @@ export default function ReviewSheet() {
         </Text>
         <AddressMark address={recipient.address} known={recipient.known} />
         {caption ? (
-          <Text variant='supporting' tone='secondary'>
+          <Text variant='supporting' tone='secondary' testID='review-caption'>
             {caption}
           </Text>
         ) : null}
@@ -91,24 +108,22 @@ export default function ReviewSheet() {
           appearance='ghost'
           icon={<Icon name='plus' tone='action-primary' />}
           label={recipient.nameFromCode ? 'Save to your address book' : 'Name this address for next time'}
-          onPress={() =>
-            router.push({
-              pathname: '/person/new',
-              params: { address: recipient.address, name: recipient.nameFromCode ?? '' }
+          onPress={() => {
+            useDraft.setState({
+              newPerson: { address: recipient.address, name: recipient.nameFromCode ?? '' }
             })
-          }
+            router.push('/person/new')
+          }}
         />
       )}
       <Card raised>
-        <KeyValue label='You pay' value={spendText(review)} />
+        <KeyValue label='You pay' value={spentText(review)} />
         {review.conversion ? (
-          <KeyValue
-            label='Paid with'
-            value={`${holdingName({ ...review.spend, balance: 0, amount: '', usd: 0, imageUrl: '' })} ›`}
-            divided
-          />
+          <Pressable accessibilityRole='button' onPress={() => router.back()}>
+            <KeyValue label='Paid with' value={`${holdingName(review.spend)} ›`} divided />
+          </Pressable>
         ) : null}
-        <KeyValue label='Fee' value={review.conversion ? 'Included' : feeText} divided />
+        <KeyValue label='Fee' value={feeText} divided />
       </Card>
       {costIsHigh(review) ? (
         <Text variant='supporting' tone='danger'>
@@ -118,10 +133,10 @@ export default function ReviewSheet() {
       <Button
         label='Pay'
         testID='pay'
+        disabled={paying}
         icon={<Icon name='face' tone='text-inverse' />}
         onPress={() => {
           void pay(review)
-          router.dismissAll()
           router.push('/send/status')
         }}
       />
