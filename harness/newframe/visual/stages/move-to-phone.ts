@@ -232,6 +232,9 @@ export const moveToPhoneStage: VisualStage = {
     if (!harness) {
       runtime.fail('The harness account key did not cross')
     }
+    if (airgapRederived === 0) {
+      runtime.fail('No AirGap account crossed and re-derived its address; the harness profile has one')
+    }
 
     await screen.getByRole('button', { name: 'Done', exact: true }).click()
     await screen.waitFor({ state: 'hidden' })

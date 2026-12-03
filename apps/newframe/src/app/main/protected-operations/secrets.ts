@@ -14,6 +14,8 @@ interface SecretExportPorts extends SecretPorts {
   }
 }
 
+export const lockedRefusal = 'Unlock the active profile before exporting a private key.'
+
 export class PasswordConfirmationError extends Error {}
 /** No Newframe password exists yet: it is created with the first account that has a key. */
 export class NoPasswordError extends Error {}
@@ -44,7 +46,7 @@ export async function exportProtectedPrivateKeys(
     profile: account.profileId
   }))
   if (before.appLock.locked || identities.some(({ profile }) => profile !== before.currentProfile)) {
-    throw new Error('Unlock the active profile before exporting a private key.')
+    throw new Error(lockedRefusal)
   }
   if (!ports.hasPassword()) {
     throw new NoPasswordError('Newframe has no password yet.')

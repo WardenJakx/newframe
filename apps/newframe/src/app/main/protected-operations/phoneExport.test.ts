@@ -6,7 +6,7 @@ import { getAddress, Wallet } from 'ethers'
 
 import { deriveAirGapAddresses } from '../../../platform/signing/signers/airgap/protocol.ts'
 import { exportForPhone, PhoneExportError } from './phoneExport.ts'
-import { NoPasswordError, PasswordConfirmationError } from './secrets.ts'
+import { lockedRefusal, NoPasswordError, PasswordConfirmationError } from './secrets.ts'
 
 const hot = Wallet.createRandom()
 const watch = '0x000000000000000000000000000000000000dEaD'
@@ -127,6 +127,8 @@ it('refuses accounts outside the active profile and repeated accounts before any
     new PhoneExportError('ledger account is not in the active profile.')
   )
   expect(exportForPhone([safe, safe], 'pw', outside.ports)).rejects.toThrow('chosen twice')
+  outside.ports.snapshot().appLock.locked = true
+  expect(exportForPhone([watch.toLowerCase()], 'pw', outside.ports)).rejects.toThrow(lockedRefusal)
   expect(outside.calls).toEqual({ confirm: 0, export: 0 })
 })
 

@@ -235,7 +235,7 @@ apps/
 harness/         end-to-end and visual checks against the built app
 ```
 
-`packages/schema` is not a part. It exists so the two sides of a boundary (extension and desktop app, Newframe CLI and desktop app, tray and core, desktop app and phone) share one definition of each message instead of two that can drift, and so the trays have something to import that is not the core. Its only behaviour is the Move to phone code, which the desktop app and the phone must read, seal and open with the same code.
+`packages/schema` is not a part. It exists so the two sides of a boundary (extension and desktop app, Newframe CLI and desktop app, tray and core, desktop app and phone) share one definition of each message instead of two that can drift, and so the trays have something to import that is not the core. Its behaviour is limited to animated QR codes: the reader that both the Rabby import and Move to phone use, the password-vault schema the Rabby import validates with, and the sealing and opening of the Move to phone code, which the desktop app and the phone must run identically.
 
 Allowed imports, enforced by the compiler through package boundaries rather than a script:
 

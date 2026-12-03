@@ -43,11 +43,12 @@ export function MoveToPhone({
   capability,
   onBack
 }: {
-  capability: Pick<AccountsCapability, 'exportForPhone' | 'getSecurityStatus'>
+  capability: Pick<AccountsCapability, 'exportForPhone'>
   onBack: () => void
 }) {
   const { projection, model } = useAccountList()
   const locked = useWalletSelector((state) => state.appLock.locked)
+  const hasPassword = useWalletSelector((state) => state.appLock.vaultExists)
   const people = useWalletSelector(
     (state) => Object.values(state.addressNames).filter((entry) => entry.source === 'address-book').length
   )
@@ -60,18 +61,6 @@ export function MoveToPhone({
   const request = useRef(0)
   const focused = useWindowFocus()
   const chosen = accounts.filter((account) => !excluded.has(account.id))
-  const [hasPassword, setHasPassword] = useState<boolean>()
-
-  useEffect(() => {
-    let active = true
-    capability.getSecurityStatus().then(
-      (status) => active && setHasPassword(status.ok && status.vaultExists),
-      () => active && setHasPassword(false)
-    )
-    return () => {
-      active = false
-    }
-  }, [capability])
 
   useEffect(() => {
     if (!locked) {
@@ -103,8 +92,6 @@ export function MoveToPhone({
       setPassword('')
       if (result.ok) {
         setFrames(result.frames)
-      } else if (result.error === 'no_password') {
-        setHasPassword(false)
       } else {
         setError(
           result.error === 'confirmation_failed'
@@ -160,10 +147,12 @@ export function MoveToPhone({
   return (
     <TrayOverlay closeLabel='Back' label='Move to phone' onClose={close} title='Move to phone'>
       <Stack gap='medium'>
-        <Text tone='muted' variant='supporting'>
-          Enter your Newframe password and choose what to move.
-        </Text>
-        {hasPassword === false ? (
+        {hasPassword ? (
+          <Text tone='muted' variant='supporting'>
+            Enter your Newframe password and choose what to move.
+          </Text>
+        ) : null}
+        {!hasPassword ? (
           <Surface padding='medium' radius='card' tone='card'>
             <Text variant='supporting'>
               Move to phone needs a Newframe password. It is created when you add an account with a key, such
@@ -225,7 +214,7 @@ export function MoveToPhone({
             </Text>
           </div>
         ) : null}
-        {hasPassword === false ? null : (
+        {!hasPassword ? null : (
           <Button
             appearance='primary'
             disabled={busy || !password || !chosen.length}

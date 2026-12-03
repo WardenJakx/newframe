@@ -4,7 +4,7 @@ import { getAddress } from 'ethers'
 
 import { accountDisplayType } from '../../../features/accounts/domain/accountDisplayType.ts'
 import type { AirGapPublicAccount } from '../../../platform/signing/domain/airgap.ts'
-import { exportProtectedPrivateKeys, SecretExportError, type SecretPorts } from './secrets.ts'
+import { exportProtectedPrivateKeys, lockedRefusal, SecretExportError, type SecretPorts } from './secrets.ts'
 
 type PhoneAccount = {
   address: string
@@ -72,8 +72,11 @@ export async function exportForPhone(accountIds: string[], password: string, por
     return undefined
   }
   const outside = (accounts as PhoneAccount[]).find((account) => account.profileId !== before.currentProfile)
-  if (before.appLock.locked || outside) {
-    throw new PhoneExportError(`${outside?.name ?? 'An account'} is not in the active profile.`)
+  if (before.appLock.locked) {
+    throw new Error(lockedRefusal)
+  }
+  if (outside) {
+    throw new PhoneExportError(`${outside.name} is not in the active profile.`)
   }
   const chosen = (accounts as PhoneAccount[]).map((account, index) => {
     const type = phoneType(account)
