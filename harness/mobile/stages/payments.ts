@@ -38,7 +38,7 @@ type ListedOrder = {
   status: string
   qty: string
   contraAsset: { ticker: string; chain: { name: string } }
-  quote: { inputAmount: string; raw: { local: { maxSlippage?: string } } }
+  quote: { inputAmount: string; actions?: { approval?: unknown }; raw: { local: { maxSlippage?: string } } }
 }
 const newest = async (context: MobileContext) => (await latestOrder(context)) as ListedOrder | undefined
 
@@ -158,8 +158,10 @@ export const payConversionStage: MobileStage = {
       field(details, 'Pays') === `USDC ${qty}`,
       `Details Pays ${field(details, 'Pays')}; order spends ${qty}`
     )
+    // The sheet's own rows (the screen under it is in the snapshot too): the order's, plus its approval step if any.
+    const detailRows = rows(details.slice(details.lastIndexOf('"Details"')))
     expect(
-      JSON.stringify(Object.keys(rows(details)).sort()) ===
+      JSON.stringify(Object.keys(detailRows).sort()) ===
         JSON.stringify(
           [
             'Converted by',
@@ -170,10 +172,11 @@ export const payConversionStage: MobileStage = {
             'Price tolerance',
             'Rate',
             'Receives',
-            'To'
+            'To',
+            ...(order.quote.actions?.approval ? ['Approval'] : [])
           ].sort()
         ),
-      `Details rows: ${JSON.stringify(Object.keys(rows(details)))}`
+      `Details rows: ${JSON.stringify(Object.keys(detailRows))}`
     )
     expect(
       field(details, 'Receives') === `${order.contraAsset.ticker} 20.00 or more`,
@@ -247,7 +250,10 @@ export const payNewAddressStage: MobileStage = {
     await driver.waitForText(/Use copied address/)
     await driver.step('who')
     await driver.tap('id=use-copied')
-    await driver.acceptAlert()
+    // iOS asks before the app reads what another app copied: proof it is read only now, on the tap.
+    await driver.waitForText(/would like to paste/)
+    await driver.step('paste-prompt')
+    await driver.tap('Allow Paste')
     await driver.waitForText(/Add a note/)
     await sendIn(context, 'USD')
     await driver.keypad('5')
