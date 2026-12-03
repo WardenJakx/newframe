@@ -6091,7 +6091,7 @@ var FlashChainInputSchema = union([
 ]);
 var FlashQuoteRequestSchema = object({
   accountAddress: string2().optional(),
-  recipientAddress: string2().optional(),
+  recipientAddress: FlashAddressSchema.optional(),
   targetChain: FlashChainInputSchema.optional(),
   contraChain: FlashChainInputSchema.optional(),
   chainId: NumberOrStringSchema.optional(),
@@ -6627,7 +6627,7 @@ function buildFlashQuoteBodyValidated(request, runtime) {
   }
   return {
     funderAddress: request.accountAddress,
-    recipientAddress: request.accountAddress,
+    recipientAddress: request.recipientAddress ?? request.accountAddress,
     targetChain: getFlashChainSlug(chains.targetChainId),
     contraChain: getFlashChainSlug(chains.contraChainId),
     targetAsset: toFlashApiAssetAddress(targetAsset),
@@ -7154,7 +7154,7 @@ function buildFlashSubmitRequest({ accountAddress, bridgeQuoteId, flashPayload, 
     ...quoteRequest,
     accountAddress,
     funderAddress: accountAddress,
-    recipientAddress: accountAddress,
+    recipientAddress: quoteRequest.recipientAddress ?? accountAddress,
     contraChain: getFlashChainSlug(chains.contraChainId),
     targetChain: getFlashChainSlug(chains.targetChainId),
     quote,
@@ -7399,11 +7399,16 @@ async function withSubmitLock(key, task, directory = stateDirectory()) {
 // apps/newframe-cli/src/client.ts
 var defaultRpcUrl = "http://127.0.0.1:1248";
 var addressPattern = /^0x[0-9a-f]{40}$/i;
-function requireAddress(address) {
+function requireAddress(address, label = "account") {
   if (!addressPattern.test(address)) {
-    throw new Error("Invalid account address");
+    throw new Error(`Invalid ${label} address`);
   }
   return address.toLowerCase();
+}
+function assertSessionRecipient(request, account) {
+  if (request.recipientAddress !== undefined && requireAddress(request.recipientAddress, "recipient") !== requireAddress(account)) {
+    throw new Error("Quote recipient does not match the approved session account");
+  }
 }
 function parseQuoteEnvelope(value) {
   const record = flashObject(value);
@@ -7558,6 +7563,7 @@ class NewframeClient {
     if (request.accountAddress && requireAddress(request.accountAddress) !== requireAddress(session.account)) {
       throw new Error("Quote account does not match the approved session account");
     }
+    assertSessionRecipient(request, session.account);
     const boundRequest = { ...request, accountAddress: session.account };
     const { quote, flash } = await this.flash.quote(boundRequest);
     return { request: boundRequest, quote, flash };
@@ -7595,6 +7601,7 @@ class NewframeClient {
     if (!request.accountAddress || requireAddress(request.accountAddress) !== account) {
       throw new Error("Quote account does not match the approved session account");
     }
+    assertSessionRecipient(request, account);
     const idempotencyKey = createHash("sha256").update(JSON.stringify({ account, request, quoteId: quote.id, flash })).digest("hex");
     const directory = this.stateDir ?? stateDirectory();
     return withSubmitLock(idempotencyKey, async () => {

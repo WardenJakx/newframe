@@ -10,7 +10,7 @@ import {
   FLASH_USDC_ADDRESS,
   FLASH_WETH_ADDRESS
 } from '@newframe/flash/constants'
-import { Interface, JsonRpcProvider, Wallet } from 'ethers'
+import { getAddress, Interface, JsonRpcProvider, Wallet } from 'ethers'
 
 import { LOCAL_MARKET_FILL_DELAY_MS } from './constants.ts'
 import { handleLocalTradeRequest, resetLocalTradeState, subscribeLocalTradeOrders } from './handler.ts'
@@ -18,6 +18,9 @@ import { handleLocalTradeRequest, resetLocalTradeState, subscribeLocalTradeOrder
 const funderWallet = new Wallet('0x59c6995e998f97a5a0044976f094538a2f7d1c9f4e35b7b4a39e621ce6b38a13')
 const FUNDER_ADDRESS = funderWallet.address
 const ZERO_ALLOWANCE = `0x${'0'.repeat(64)}`
+const settlement = new Interface([
+  'function swapExactInput(address payer, address recipient, address inputToken, address outputToken, uint256 inputAmount, uint256 outputAmount)'
+])
 
 interface OrderView {
   cancellable: boolean
@@ -679,6 +682,61 @@ describe('local trade service handler', () => {
     expect(lookup.fillTransactionHash).toBe(`0x${'1'.repeat(64)}`)
   })
 
+  it('signs and delivers to the requested recipient, defaulting to the funder, and signs none cross-network', async () => {
+    const recipient = getAddress('0x00000000000000000000000000000000000000aa')
+    for (const [overrides, expected] of [
+      [{}, FUNDER_ADDRESS],
+      [{ recipientAddress: recipient }, recipient]
+    ] as const) {
+      sendTransaction.mockClear()
+      const request = quoteRequest(overrides)
+      const quoted = await requestQuote(overrides)
+      const typedData = JSON.parse(quoted.body.evm.orderTypedData) as { message: { recipient: string } }
+      expect(typedData.message.recipient).toBe(expected)
+      const submitted = await json(
+        await post('/v1/order', {
+          ...request,
+          targetAsset: quoted.body.targetAsset,
+          contraAsset: quoted.body.contraAsset,
+          quoteId: quoted.body.quoteId,
+          userSignature: await signOrder(quoted.body.evm.orderTypedData),
+          evmOrderTypedData: quoted.body.evm.orderTypedData
+        })
+      )
+      expect(submitted.order).toMatchObject({ recipientAddress: expected })
+
+      timers.advanceTimersByTime(LOCAL_MARKET_FILL_DELAY_MS)
+      await Promise.resolve()
+      const call = settlement.parseTransaction({ data: String(sendTransaction.mock.calls[0]?.[0].data) })
+      expect(call?.args.payer).toBe(FUNDER_ADDRESS)
+      expect(call?.args.recipient).toBe(expected)
+    }
+
+    const crossRequest = quoteRequest({
+      contraAsset: FLASH_BASE_USDC_ADDRESS,
+      contraChain: 'base',
+      recipientAddress: recipient
+    })
+    const cross = await json(await post('/v1/quote', crossRequest))
+    const crossTypedData = JSON.parse(cross.evm.orderTypedData) as {
+      types: { Order: Array<{ name: string }> }
+      message: Record<string, unknown>
+    }
+    expect(crossTypedData.types.Order.map((field) => field.name)).not.toContain('recipient')
+    expect(crossTypedData.message).not.toHaveProperty('recipient')
+    const crossSubmitted = await json(
+      await post('/v1/order', {
+        ...crossRequest,
+        targetAsset: cross.targetAsset,
+        contraAsset: cross.contraAsset,
+        bridgeQuoteId: cross.bridgeQuoteId,
+        userSignature: await signOrder(cross.evm.orderTypedData),
+        evmOrderTypedData: cross.evm.orderTypedData
+      })
+    )
+    expect(crossSubmitted.order).toMatchObject({ recipientAddress: recipient })
+  })
+
   it('uses the settlement contract native token address for ETH output', async () => {
     const request = quoteRequest({ contraAsset: FLASH_NATIVE_ETH_TOKEN_ADDRESS })
     const quoted = await requestQuote({ contraAsset: FLASH_NATIVE_ETH_TOKEN_ADDRESS })
@@ -695,9 +753,6 @@ describe('local trade service handler', () => {
     timers.advanceTimersByTime(LOCAL_MARKET_FILL_DELAY_MS)
     await Promise.resolve()
     const transaction = sendTransaction.mock.calls[0]?.[0]
-    const settlement = new Interface([
-      'function swapExactInput(address payer, address recipient, address inputToken, address outputToken, uint256 inputAmount, uint256 outputAmount)'
-    ])
     const call = settlement.parseTransaction({ data: String(transaction.data) })
     expect(call?.args.outputToken).toBe('0x0000000000000000000000000000000000000000')
   })
