@@ -40,17 +40,12 @@ export default defineConfig({
     }
   },
   globalFontface: {
-    VCR: [{ fontWeight: '100 700', src: "url('../assets/fonts/VCR/VCR.ttf')" }],
     FiraCode: [
-      { fontWeight: 100, src: "url('../assets/fonts/FiraCode/FiraCode-Light.ttf')" },
-      { fontWeight: 200, src: "url('../assets/fonts/FiraCode/FiraCode-Regular.ttf')" },
-      { fontWeight: 250, src: "url('../assets/fonts/FiraCode/FiraCode-Retina.ttf')" },
       { fontWeight: 300, src: "url('../assets/fonts/FiraCode/FiraCode-Medium.ttf')" },
       { fontWeight: 400, src: "url('../assets/fonts/FiraCode/FiraCode-SemiBold.ttf')" },
       { fontWeight: 500, src: "url('../assets/fonts/FiraCode/FiraCode-Bold.ttf')" }
     ],
     MainFont: [
-      { fontWeight: 200, src: "url('../assets/fonts/Ubuntu/Ubuntu-Light.ttf')" },
       { fontWeight: 300, src: "url('../assets/fonts/Ubuntu/Ubuntu-Regular.ttf')" },
       { fontWeight: 400, src: "url('../assets/fonts/Ubuntu/Ubuntu-Medium.ttf')" },
       { fontWeight: 500, src: "url('../assets/fonts/Ubuntu/Ubuntu-Bold.ttf')" }

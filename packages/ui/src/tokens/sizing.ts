@@ -32,7 +32,6 @@ export const sizingTokens = {
   'nf-size-field-vertical': 64,
   'nf-size-range': 18,
   'nf-size-progress-marker': 18,
-  'nf-size-progress-rail': 2,
   'nf-size-media-small': 30,
   'nf-size-media-medium': 38,
   'nf-size-media-large': 64,

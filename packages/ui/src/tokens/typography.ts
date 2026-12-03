@@ -19,7 +19,6 @@ export const typographyTokens = {
   'nf-font-size-amount': 28,
   'nf-font-size-display-fraction': 24,
   'nf-font-size-display': 46,
-  'nf-font-weight-body': 300,
   'nf-font-weight-regular': 300,
   'nf-font-weight-medium': 400,
   'nf-font-weight-bold': 500,

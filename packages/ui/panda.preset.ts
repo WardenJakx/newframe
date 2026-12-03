@@ -94,8 +94,6 @@ export const newframePreset = definePreset({
         shadows: tokensWithPrefix(elevationTokens, 'nf-', shadow),
         sizes: {
           ...tokensWithPrefix(sizingTokens, 'nf-size-', px),
-          'focus-outline-offset': { value: px(borderTokens['nf-focus-outline-offset']) },
-          'focus-outline-offset-inset': { value: px(borderTokens['nf-focus-outline-offset-inset']) },
           'motion-distance-overlay': { value: px(motionTokens['nf-motion-distance-overlay']) },
           'motion-distance-hover': { value: px(motionTokens['nf-motion-distance-hover']) },
           'motion-rotation-half': { value: deg(motionTokens['nf-motion-rotation-half']) }
