@@ -1,9 +1,9 @@
 import { AddressBookNameSchema } from '@newframe/schema/addressBook'
-import { getAddress, isAddress } from 'ethers'
 import { useRouter } from 'expo-router'
 import { useEffect, useState } from 'react'
 import { Keyboard, ScrollView, StyleSheet, View } from 'react-native'
 
+import { ADDRESS_REFUSED, payableAddress } from '../../address.ts'
 import { currencyInfo, type Currency } from '../../currencies.ts'
 import {
   refreshLocal,
@@ -42,11 +42,15 @@ export default function NewPerson() {
   const [sheet, setSheet] = useState<'currency' | 'network' | null>(null)
   // What was prefilled is used once.
   useEffect(() => () => useDraft.setState({ newPerson: undefined }), [])
-  const valid = isAddress(address.trim()) && AddressBookNameSchema.safeParse(name).success
+  const checked = payableAddress(address)
+  const valid = checked !== undefined && AddressBookNameSchema.safeParse(name).success
   const shown = currency ?? yours
 
   const save = () => {
-    const checksummed = getAddress(address.trim())
+    if (!checked) {
+      return
+    }
+    const checksummed = checked
     savePerson({ address: checksummed, name: AddressBookNameSchema.parse(name), currency, chainId })
     // A review open for this address now shows the saved name and the green mark.
     const review = useDraft.getState().review
@@ -75,7 +79,7 @@ export default function NewPerson() {
         contentContainerStyle={styles.form}
       >
         <View style={styles.head}>
-          {isAddress(address.trim()) ? <Blockie address={address.trim()} avatar='avatar-hero' /> : null}
+          {checked ? <Blockie address={address.trim()} avatar='avatar-hero' /> : null}
         </View>
         <View style={styles.field}>
           <Text variant='supporting' tone='muted'>
@@ -102,6 +106,11 @@ export default function NewPerson() {
             testID='person-address'
             editable={!existing}
           />
+          {address.trim().length >= 42 && !checked ? (
+            <Text variant='supporting' tone='warning' testID='address-refused'>
+              {ADDRESS_REFUSED}
+            </Text>
+          ) : null}
         </View>
         <View style={styles.field}>
           <Text variant='supporting' tone='muted'>

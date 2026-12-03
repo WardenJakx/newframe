@@ -1,9 +1,19 @@
+import { flashObject } from '@newframe/flash/execution'
 import { useRouter } from 'expo-router'
 
 import type { ActivityRow, Person } from '../db.ts'
 import { formatMoney, relativeDay, shortAddress } from '../format.ts'
+import { REASONS, type Reason } from '../pay/run.ts'
 import { Blockie } from './Avatar.tsx'
 import { Row } from './List.tsx'
+
+function safeJson(text: string): unknown {
+  try {
+    return JSON.parse(text)
+  } catch {
+    return {}
+  }
+}
 
 function activityName(row: ActivityRow, people: Person[]) {
   if (!row.counterparty) {
@@ -17,18 +27,35 @@ function activityName(row: ActivityRow, people: Person[]) {
 
 const tones = { sent: 'muted', sending: 'accent', failed: 'warning' } as const
 
-/** Payments only: sent and received. Approvals and contract calls never appear as rows. */
-export function ActivityRows({ rows, people }: { rows: ActivityRow[]; people: Person[] }) {
+/**
+ * Payments only: sent and received. Approvals and contract calls never appear as rows. A sent row shows what arrived;
+ * a short one and one not sent say why. `when` names the day, or nothing under a header that already does.
+ */
+export function ActivityRows({
+  rows,
+  people,
+  when = (row) => relativeDay(row.createdAt)
+}: {
+  rows: ActivityRow[]
+  people: Person[]
+  when?: (row: ActivityRow) => string | undefined
+}) {
   const router = useRouter()
   return rows.map((row, index) => {
     const name = activityName(row, people)
-    const amount = formatMoney(Number(row.amount), row.currency)
-    const when = relativeDay(row.createdAt)
-    let subtitle = row.note ? `${row.note} · ${when}` : when
+    const detail = flashObject(safeJson(row.detail))
+    const delivered = typeof detail.delivered === 'string' ? detail.delivered : row.amount
+    const amount = formatMoney(Number(delivered), row.currency)
+    let subtitle = [row.note, when(row)].filter(Boolean).join(' · ')
+    let tone: 'muted' | 'accent' | 'warning' = tones[row.status]
     if (row.status === 'sending') {
       subtitle = 'Sending'
     } else if (row.status === 'failed') {
-      subtitle = 'Not sent'
+      const reason = REASONS[detail.reason as Reason] as string | undefined
+      subtitle = reason ? `Not sent · ${reason}` : 'Not sent'
+    } else if (detail.short === true) {
+      subtitle = `Less than the ${formatMoney(Number(row.amount), row.currency)} sent`
+      tone = 'warning'
     }
     return (
       <Row
@@ -38,7 +65,7 @@ export function ActivityRows({ rows, people }: { rows: ActivityRow[]; people: Pe
         leading={row.counterparty ? <Blockie address={row.counterparty} /> : undefined}
         title={name}
         subtitle={subtitle}
-        subtitleTone={tones[row.status]}
+        subtitleTone={tone}
         value={row.kind === 'received' ? `+${amount}` : amount}
         valueTone={row.kind === 'received' ? 'accent' : 'primary'}
         onPress={

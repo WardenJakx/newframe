@@ -1,7 +1,7 @@
 import { flashAssetId } from '@newframe/flash/assets'
 import type { FlashAsset, FlashQuote } from '@newframe/flash/schemas'
 
-import { tokenFor, tokenKey, type Token } from '../currencies.ts'
+import { currencyOfToken, tokenFor, tokenKey, type Token } from '../currencies.ts'
 import { flash, type Holding } from './flash.ts'
 import { currencyPrice, recordPrice, unpricedCurrencies, usePrices } from './prices.ts'
 
@@ -55,6 +55,8 @@ export async function quoteSell({
     side: 'sell' as const,
     qty,
     orderType: 'market' as const,
+    // Approvals go straight to Flash's settlement contract; the phone never signs a Permit2 permit.
+    evmUsePermit2: false,
     ...(slippage === undefined ? {} : { slippage })
   }
   const result = await flash.quote(request)
@@ -64,20 +66,24 @@ export async function quoteSell({
 
 /** Flash has no price call: a currency the payer does not hold is priced by one small quote from the largest balance. */
 export async function priceUnheldCurrencies(payer: string, holdings: Holding[]) {
-  const largest = holdings.reduce<Holding | undefined>(
-    (best, holding) => (best && best.usd >= holding.usd ? best : holding),
-    undefined
-  )
+  // Priced from one of the five currencies, whose decimals are the app's own.
+  const largest = holdings
+    .filter((holding) => currencyOfToken(holding.chainId, holding.address))
+    .reduce<Holding | undefined>(
+      (best, holding) => (best && best.usd >= holding.usd ? best : holding),
+      undefined
+    )
   if (!largest) {
     return
   }
+  const spend = tokenFor(currencyOfToken(largest.chainId, largest.address) ?? 'USD', largest.chainId)
   const price = largest.usd / largest.balance
-  const qty = Math.min(largest.balance, 5 / price).toFixed(Math.min(largest.decimals, 8))
+  const qty = Math.min(largest.balance, 5 / price).toFixed(Math.min(spend.decimals, 8))
   await Promise.allSettled(
     unpricedCurrencies(usePrices.getState().prices).map(async (currency) => {
       const receive = tokenFor(currency, largest.chainId)
-      if (receive.address !== largest.address && !currencyPrice(usePrices.getState().prices, currency)) {
-        await quoteSell({ payer, spend: toFlashAsset(largest), receive: toFlashAsset(receive), qty })
+      if (receive.address !== spend.address && !currencyPrice(usePrices.getState().prices, currency)) {
+        await quoteSell({ payer, spend: toFlashAsset(spend), receive: toFlashAsset(receive), qty })
       }
     })
   )

@@ -8,7 +8,7 @@ import { tokenFor, type Token } from '../currencies.ts'
 import type { ActivityRow } from '../db.ts'
 import { PayloadMismatch, checkConversion, checkTransfer, transferTransaction } from './check.ts'
 import { detailRows, transferReview, type Review } from './review.ts'
-import { reconcile, runPayment, type PaymentPorts } from './run.ts'
+import { REASONS, reconcile, runPayment, type PaymentPorts } from './run.ts'
 import { typedDataHash } from './typedData.ts'
 
 const NOW = 1_800_000_000_000
@@ -181,19 +181,35 @@ describe('the order signed is the one reviewed', () => {
           verifyingContract: usdc.address
         },
         primaryType: 'TransferWithAuthorization',
-        types: { TransferWithAuthorization: [...FIELDS, { name: 'validAfter', type: 'uint256' }] }
+        types: {
+          TransferWithAuthorization: [...FIELDS, { name: 'validAfter', type: 'uint256' }]
+        }
       }
     )
     refuses(conversion({ typed: transferWithAuthorization }))
   })
 
   it('refuses another contract, another network, another domain name, or reordered fields', () => {
-    refuses(conversion({ typed: order({}, { domain: { ...order().domain, verifyingContract: stranger } }) }))
-    refuses(conversion({ typed: order({}, { domain: { ...order().domain, chainId: 8453 } }) }))
     refuses(
-      conversion({ typed: order({}, { domain: { ...order().domain, name: 'Definitive Flash Local' } }) })
+      conversion({
+        typed: order({}, { domain: { ...order().domain, verifyingContract: stranger } })
+      })
     )
-    refuses(conversion({ typed: order({}, { types: { FlashOrder: [...FIELDS].reverse() } }) }))
+    refuses(
+      conversion({
+        typed: order({}, { domain: { ...order().domain, chainId: 8453 } })
+      })
+    )
+    refuses(
+      conversion({
+        typed: order({}, { domain: { ...order().domain, name: 'Definitive Flash Local' } })
+      })
+    )
+    refuses(
+      conversion({
+        typed: order({}, { types: { FlashOrder: [...FIELDS].reverse() } })
+      })
+    )
   })
 
   it('refuses a quote that delivers less than the typed amount after the margin', () => {
@@ -202,7 +218,11 @@ describe('the order signed is the one reviewed', () => {
 
   it('refuses an approval to another spender, of too little, that is really a transfer, or on another token', () => {
     refuses(conversion({ actions: { approval: approve(stranger) } }))
-    refuses(conversion({ actions: { approval: approve(flashContract, parseUnits('1', 6)) } }))
+    refuses(
+      conversion({
+        actions: { approval: approve(flashContract, parseUnits('1', 6)) }
+      })
+    )
     refuses(
       conversion({
         actions: {
@@ -215,7 +235,11 @@ describe('the order signed is the one reviewed', () => {
         }
       })
     )
-    refuses(conversion({ actions: { approval: approve(flashContract, undefined, eurc.address) } }))
+    refuses(
+      conversion({
+        actions: { approval: approve(flashContract, undefined, eurc.address) }
+      })
+    )
   })
 
   it('accepts a wrap of exactly the ether spent into wrapped ether, and nothing else', () => {
@@ -224,19 +248,34 @@ describe('the order signed is the one reviewed', () => {
       ...approve(),
       id: 'wrap',
       kind: 'wrap',
-      tx: { chainId: FLASH_ANVIL_CHAIN_ID, to, data, value: `0x${value.toString(16)}` }
+      tx: {
+        chainId: FLASH_ANVIL_CHAIN_ID,
+        to,
+        data,
+        value: `0x${value.toString(16)}`
+      }
     })
     const paying = (action: unknown) =>
       conversion({
         spend: ether,
         spendAmount: '0.0092',
-        typed: order({ fromToken: FLASH_WETH_ADDRESS, fromAmount: amount.toString() }),
+        typed: order({
+          fromToken: FLASH_WETH_ADDRESS,
+          fromAmount: amount.toString()
+        }),
         actions: { wrap: action }
       })
     expect(() => checkConversion(paying(wrap()), NOW)).not.toThrow()
     refuses(paying(wrap(stranger)))
     refuses(paying(wrap(FLASH_WETH_ADDRESS, amount + 1n)))
     refuses(conversion({ actions: { wrap: wrap() } }))
+  })
+
+  it('refuses a quote that states a price tolerance other than the one sent, or a bound below the amount', () => {
+    expect(() => checkConversion(conversion({ flash: { maxSlippage: '0' } }), NOW)).not.toThrow()
+    expect(() => checkConversion(conversion({ flash: { minToAmount: '20.00' } }), NOW)).not.toThrow()
+    refuses(conversion({ flash: { maxSlippage: '0.005' } }))
+    refuses(conversion({ flash: { quote: { minToAmount: '19.9' } } }))
   })
 
   it('refuses a quote that carries a permit, or any other action', () => {
@@ -253,7 +292,10 @@ describe('the order signed is the one reviewed', () => {
     refuses(conversion({ typed: crossing, crossNetwork: false }))
     refuses(
       conversion({
-        typed: { ...crossing, message: { ...crossing.message, fromAmount: '1' } },
+        typed: {
+          ...crossing,
+          message: { ...crossing.message, fromAmount: '1' }
+        },
         crossNetwork: true
       })
     )
@@ -281,8 +323,14 @@ describe('a plain transfer', () => {
     const transaction = transferTransaction(review)
     expect(() => checkTransfer(review, transaction)).not.toThrow()
     for (const changed of [
-      { ...transaction, data: erc20.encodeFunctionData('transfer', [stranger, 20_000_000n]) },
-      { ...transaction, data: erc20.encodeFunctionData('transfer', [maya, 21_000_000n]) },
+      {
+        ...transaction,
+        data: erc20.encodeFunctionData('transfer', [stranger, 20_000_000n])
+      },
+      {
+        ...transaction,
+        data: erc20.encodeFunctionData('transfer', [maya, 21_000_000n])
+      },
       { ...transaction, to: eurc.address }
     ]) {
       expect(() => checkTransfer(review, changed)).toThrow(PayloadMismatch)
@@ -291,38 +339,131 @@ describe('a plain transfer', () => {
 })
 
 describe('running a payment', () => {
-  type Calls = { readKey: number; sent: number; submitted: number; rows: ActivityRow[] }
-  function ports(overrides: Partial<PaymentPorts> = {}): { ports: PaymentPorts; calls: Calls } {
-    const calls: Calls = { readKey: 0, sent: 0, submitted: 0, rows: [] }
+  /** A node and Flash in memory, each doing what the real ones can: lose answers, drop or replace transactions. */
+  function world({
+    broadcast = 'takes',
+    mined = 1,
+    submit = 'takes',
+    fill = { status: 'ORDER_STATUS_FILLED', filledOutputAmount: '20.003' },
+    stepStatus = 1
+  }: {
+    broadcast?: 'takes' | 'takes-then-throws' | 'refuses'
+    mined?: 1 | 0 | 'never'
+    submit?: 'takes' | 'takes-then-times-out' | 'unreachable' | 'refuses'
+    fill?: Record<string, unknown> | null
+    stepStatus?: 1 | 0 | 'never'
+  } = {}) {
     let clock = NOW
-    return {
-      calls,
-      ports: {
-        readKey: async () => {
-          calls.readKey += 1
-          return `0x${'1'.repeat(64)}`
-        },
-        sendTransaction: async () => {
-          calls.sent += 1
-          return `0x${'a'.repeat(64)}`
-        },
-        receipt: async () => ({ status: 1 }),
-        signTypedData: async () => '0xsigned',
-        submitOrder: async () => {
-          calls.submitted += 1
-          return { orderId: 'order-1' }
-        },
-        order: async () => ({ status: 'ORDER_STATUS_FILLED', filledOutputAmount: '20.003' }),
-        orderChanged: async () => {
-          clock += 5_000
-        },
-        record: (row) => calls.rows.push(row),
-        sleep: async (ms) => {
-          clock += ms
-        },
-        now: () => clock,
-        ...overrides
+    let nonce = 0
+    const mempool = new Map<string, { nonce: number; step: boolean }>()
+    const receipts = new Map<string, number>()
+    const orders: Array<Record<string, unknown>> = []
+    const rows: ActivityRow[] = []
+    const calls = { readKey: 0, broadcasts: [] as string[], submits: 0 }
+    const take = (raw: string) => {
+      const entry = mempool.get(raw)
+      if (!entry) {
+        return
       }
+      const status = entry.step ? stepStatus : mined
+      if (status !== 'never') {
+        receipts.set(raw, status)
+        nonce = Math.max(nonce, entry.nonce + 1)
+      }
+    }
+    const ports: PaymentPorts = {
+      readKey: async () => {
+        calls.readKey += 1
+        return `0x${'1'.repeat(64)}`
+      },
+      signTransaction: async (_key, _chainId, tx) => {
+        const hash = `0x${String(mempool.size + 1).padStart(64, '0')}`
+        // The hash stands for the raw transaction here.
+        mempool.set(hash, {
+          nonce: nonce + mempool.size,
+          step:
+            tx.to.toLowerCase() !== usdc.address.toLowerCase() ||
+            tx.data.startsWith(erc20.getFunction('approve')!.selector)
+        })
+        return {
+          hash,
+          raw: hash,
+          nonce: mempool.get(hash)!.nonce,
+          from: payer
+        }
+      },
+      broadcast: async (raw) => {
+        calls.broadcasts.push(raw)
+        // A node reads the nonce from the raw transaction; here the first payment's is 0.
+        if (!mempool.has(raw)) {
+          mempool.set(raw, { nonce: 0, step: false })
+        }
+        if (broadcast !== 'refuses') {
+          take(raw)
+        }
+        if (broadcast !== 'takes') {
+          throw new Error('socket hang up')
+        }
+      },
+      receipt: async (hash) => (receipts.has(hash) ? { status: receipts.get(hash)! } : null),
+      minedNonce: async () => nonce,
+      signTypedData: async () => '0xsigned',
+      submitOrder: async () => {
+        calls.submits += 1
+        if (submit === 'refuses') {
+          throw Object.assign(new Error('Flash API 400'), { status: 400 })
+        }
+        if (submit === 'unreachable') {
+          throw new Error('Network request failed')
+        }
+        const orderId = `order-${calls.submits}`
+        orders.unshift({
+          orderId,
+          funderAddress: payer,
+          targetAsset: { address: usdc.address },
+          contraAsset: { address: eurc.address },
+          qty: '22.017615',
+          placedAt: new Date(clock).toISOString(),
+          status: 'ORDER_STATUS_ACCEPTED'
+        })
+        if (submit === 'takes-then-times-out') {
+          throw Object.assign(new Error('Flash API 504'), { status: 504 })
+        }
+        return { orderId }
+      },
+      orders: async () => orders,
+      order: async (_payer, id) => {
+        const order = orders.find((candidate) => candidate.orderId === id)
+        return order && fill ? { ...order, ...fill } : (order ?? null)
+      },
+      orderChanged: async () => {
+        clock += 5_000
+      },
+      record: (row) => rows.push({ ...row }),
+      sleep: async (ms) => {
+        clock += ms
+      },
+      now: () => clock
+    }
+    const last = () => rows.at(-1)!
+    const detail = (row = last()) =>
+      JSON.parse(row.detail) as {
+        tx?: { hash: string; raw: string }
+        order?: { hash: string }
+        orderId?: string
+        reason?: string
+        delivered?: string
+        short?: boolean
+      }
+    return {
+      ports,
+      calls,
+      rows,
+      orders,
+      last,
+      detail,
+      advance: (ms: number) => (clock += ms),
+      forget: () => orders.splice(0)
     }
   }
   const transfer = () =>
@@ -338,98 +479,185 @@ describe('running a payment', () => {
     )
 
   it('checks before the key is read: a payload that differs never reaches Face ID', async () => {
-    const { ports: live, calls } = ports()
-    const outcome = await runPayment(conversion({ typed: order({ recipient: stranger }) }), live, 'p1')
+    const { ports, calls } = world()
+    const outcome = await runPayment(conversion({ typed: order({ recipient: stranger }) }), ports, 'p1')
     expect(outcome.state).toBe('failed')
     expect(calls.readKey).toBe(0)
-    expect(calls.sent + calls.submitted).toBe(0)
+    expect(calls.broadcasts.length + calls.submits).toBe(0)
   })
 
-  it('pays, then records the order it followed and what was delivered', async () => {
-    const { ports: live, calls } = ports()
-    expect(await runPayment(conversion(), live, 'p2')).toEqual({ state: 'sent', delivered: '20.003' })
-    expect(calls.rows.at(-1)).toMatchObject({ status: 'sent', amount: '20.003' })
-    expect(calls.rows[0]).toMatchObject({ status: 'sending' })
-    expect(JSON.parse(calls.rows.at(-1)?.detail ?? '{}')).toMatchObject({ orderId: 'order-1' })
+  it('ends in a final state, without throwing, for a recipient with a bad checksum', async () => {
+    const { ports, calls } = world()
+    const review = transfer()
+    review.recipient.address = '0x4C1e000000000000000000000000000000009A07'
+    expect((await runPayment(review, ports, 'p0')).state).toBe('failed')
+    expect(calls.readKey).toBe(0)
   })
 
-  it('stays Sending when the node cannot say after a broadcast, instead of saying nothing was sent', async () => {
-    const { ports: live, calls } = ports({
-      receipt: async () => {
-        throw new Error('rpc down')
-      }
+  it('saves the hash before broadcasting; a node that takes it and then errors does not make it “not sent”', async () => {
+    const { ports, calls, rows, last, detail } = world({
+      broadcast: 'takes-then-throws'
     })
-    expect((await runPayment(transfer(), live, 'p3', 10_000)).state).toBe('sending')
-    expect(calls.rows.at(-1)).toMatchObject({ status: 'sending' })
-    expect(JSON.parse(calls.rows.at(-1)?.detail ?? '{}')).toHaveProperty('hash')
+    const outcome = await runPayment(transfer(), ports, 'p2')
+    expect(outcome).toEqual({ state: 'sent', delivered: '20' })
+    const saved = rows.find((row) => detail(row).tx)!
+    expect(rows.indexOf(saved)).toBeLessThan(rows.length - 1)
+    expect(detail(saved).tx?.hash).toBe(calls.broadcasts[0])
+    expect(last()).toMatchObject({ status: 'sent', amount: '20' })
   })
 
-  it('stays Sending when Flash cannot say after the order is in, or says something unknown', async () => {
-    for (const order of [
-      async () => {
-        throw new Error('poll failed')
-      },
-      async () => ({ status: 'ORDER_STATUS_SOMETHING_NEW' })
-    ]) {
-      const { ports: live, calls } = ports({ order })
-      expect((await runPayment(conversion(), live, 'p4', 10_000)).state).toBe('sending')
-      expect(calls.rows.at(-1)).toMatchObject({ status: 'sending' })
+  it('stays Sending while nothing says otherwise, and a timer alone never calls it not sent', async () => {
+    const { ports, last, advance } = world({ mined: 'never' })
+    expect((await runPayment(transfer(), ports, 'p3', 10_000)).state).toBe('sending')
+    advance(24 * 60 * 60_000)
+    expect(await reconcile(last(), ports)).toBeNull()
+  })
+
+  it('killed after saving the hash but before broadcasting: the next look broadcasts it again', async () => {
+    const { ports, calls, rows, detail } = world({ broadcast: 'refuses' })
+    expect((await runPayment(transfer(), ports, 'p4', 5_000)).state).toBe('sending')
+    const killed = rows.find((row) => detail(row).tx)!
+    const healthy = world()
+    const { tx } = detail(killed)
+    expect(await reconcile(killed, healthy.ports)).toBeNull()
+    expect(healthy.calls.broadcasts).toEqual([tx?.raw ?? ''])
+    expect(await reconcile(killed, healthy.ports)).toMatchObject({
+      status: 'sent'
+    })
+    expect(calls.broadcasts.length).toBe(1)
+  })
+
+  it('a transaction whose nonce another one used is not sent, and says why', async () => {
+    const { ports, last, detail } = world({ broadcast: 'refuses' })
+    expect((await runPayment(transfer(), ports, 'p5', 5_000)).state).toBe('sending')
+    const replaced = await reconcile(last(), {
+      ...ports,
+      minedNonce: async () => 1
+    })
+    expect(replaced).toMatchObject({ status: 'failed' })
+    expect(detail(replaced!).reason).toBe('replaced')
+    expect(REASONS[detail(replaced!).reason as keyof typeof REASONS]).toMatch(/took its place/)
+  })
+
+  it('a reverted payment is the network refusing it', async () => {
+    const outcome = await runPayment(transfer(), world({ mined: 0 }).ports, 'p6')
+    expect(outcome.state === 'failed' && /refused/.test(outcome.message)).toBe(true)
+  })
+
+  it('a submit whose answer was lost is found in the payer’s orders and followed, placed once', async () => {
+    const { ports, calls, last, detail } = world({
+      submit: 'takes-then-times-out'
+    })
+    expect(await runPayment(conversion(), ports, 'p7')).toMatchObject({
+      state: 'sent',
+      delivered: '20.003'
+    })
+    expect(calls.submits).toBe(1)
+    expect(detail().orderId).toBe('order-1')
+    expect(last().amount).toBe('20.00')
+  })
+
+  it('only Flash refusing the order is a failure before its deadline', async () => {
+    const refused = await runPayment(conversion(), world({ submit: 'refuses' }).ports, 'p8')
+    expect(refused.state === 'failed' && /Flash refused/.test(refused.message)).toBe(true)
+
+    const { ports, last, advance, detail } = world({ submit: 'unreachable' })
+    expect((await runPayment(conversion(), ports, 'p9', 10_000)).state).toBe('sending')
+    expect(detail().order?.hash).toBe(typedDataHash(order()))
+    expect(await reconcile(last(), ports)).toBeNull()
+    advance(10 * 60_000)
+    const gone = await reconcile(last(), ports)
+    expect(gone).toMatchObject({ status: 'failed' })
+    expect(detail(gone!).reason).toBe('noRecord')
+  })
+
+  it('an order Flash no longer knows is not sent once its deadline has passed', async () => {
+    const { ports, last, forget, advance } = world({
+      fill: { status: 'ORDER_STATUS_ACCEPTED' }
+    })
+    expect((await runPayment(conversion(), ports, 'p10', 10_000)).state).toBe('sending')
+    forget()
+    expect(await reconcile(last(), ports)).toBeNull()
+    advance(10 * 60_000)
+    expect(await reconcile(last(), ports)).toMatchObject({ status: 'failed' })
+  })
+
+  it('a reverted or unconfirmed approval never says the step went through', async () => {
+    for (const stepStatus of [0, 'never'] as const) {
+      const outcome = await runPayment(
+        conversion({ actions: { approval: approve() } }),
+        world({ stepStatus }).ports,
+        'p11',
+        10_000
+      )
+      expect(outcome.state).toBe('failed')
+      if (outcome.state === 'failed') {
+        expect(outcome.message).not.toMatch(/went through|may now use/)
+        expect(outcome.message).toMatch(stepStatus === 0 ? /refused the step/ : /has not gone through/)
+      }
     }
   })
 
-  it('fails only on a reverted transaction or an order Flash ended unfilled, and reports a short fill', async () => {
-    expect(
-      (await runPayment(transfer(), ports({ receipt: async () => ({ status: 0 }) }).ports, 'p5')).state
-    ).toBe('failed')
-    expect(
-      (
-        await runPayment(
-          conversion(),
-          ports({ order: async () => ({ status: 'ORDER_STATUS_REJECTED' }) }).ports,
-          'p6'
-        )
-      ).state
-    ).toBe('failed')
-    const short = await runPayment(
-      conversion(),
-      ports({ order: async () => ({ status: 'ORDER_STATUS_FILLED', filledOutputAmount: '19.8' }) }).ports,
-      'p7'
-    )
-    expect(short).toEqual({ state: 'short', delivered: '19.8' })
-  })
-
-  it('after a mined approval, a failed order does not say nothing left the balance', async () => {
+  it('after a mined approval, an unfilled order says the approval’s fee was paid', async () => {
     const outcome = await runPayment(
       conversion({ actions: { approval: approve() } }),
-      ports({ order: async () => ({ status: 'ORDER_STATUS_REJECTED' }) }).ports,
-      'p8'
+      world({ fill: { status: 'ORDER_STATUS_REJECTED' } }).ports,
+      'p12'
     )
     expect(outcome.state === 'failed' && /network fee was paid/.test(outcome.message)).toBe(true)
   })
 
-  it('follows a Sending row to its end when the app opens again', async () => {
+  it('a cancelled order with a partial fill is a short payment, not “nothing left your balance”', async () => {
+    const { ports, last, detail } = world({
+      fill: {
+        status: 'ORDER_STATUS_CANCELLED',
+        filled: { contraAmount: '8.5' }
+      }
+    })
+    const outcome = await runPayment(conversion(), ports, 'p13')
+    expect(outcome).toMatchObject({
+      state: 'short',
+      delivered: '8.5',
+      partial: true
+    })
+    expect(last()).toMatchObject({ status: 'sent', amount: '20.00' })
+    expect(detail()).toMatchObject({ delivered: '8.5', short: true })
+  })
+
+  it('catching up later keeps the typed amount and the short fill', async () => {
+    const { ports, last } = world({
+      fill: { status: 'ORDER_STATUS_ACCEPTED' }
+    })
+    await runPayment(conversion(), ports, 'p14', 10_000)
+    const later = await reconcile(last(), {
+      ...ports,
+      order: async () => ({
+        status: 'ORDER_STATUS_FILLED',
+        filled: { contraAmount: '19.8' }
+      })
+    })
+    expect(later).toMatchObject({ status: 'sent', amount: '20.00' })
+    expect(JSON.parse(later!.detail)).toMatchObject({
+      delivered: '19.8',
+      short: true
+    })
+  })
+
+  it('a row that never got as far as signing is not sent, at once', async () => {
+    const { ports } = world()
     const row: ActivityRow = {
       id: 'r',
       kind: 'sent',
       account: payer,
       counterparty: maya,
       amount: '20',
-      currency: 'EUR',
+      currency: 'USD',
       chainId: FLASH_ANVIL_CHAIN_ID,
       note: '',
       status: 'sending',
-      detail: JSON.stringify({ orderId: 'order-1', payer }),
+      detail: JSON.stringify({ payer }),
       createdAt: NOW
     }
-    const filled = await reconcile(row, {
-      receipt: async () => null,
-      order: async () => ({ status: 'ORDER_STATUS_FILLED', filled: { contraAmount: '20.01' } })
-    })
-    expect(filled).toMatchObject({ status: 'sent', amount: '20.01' })
-    const pending = await reconcile(
-      { ...row, detail: JSON.stringify({ hash: '0xabc', chainId: FLASH_ANVIL_CHAIN_ID }) },
-      { receipt: async () => null, order: async () => ({}) }
-    )
-    expect(pending).toBeNull()
+    expect(JSON.parse((await reconcile(row, ports))!.detail)).toMatchObject({ reason: 'closed' })
   })
 })

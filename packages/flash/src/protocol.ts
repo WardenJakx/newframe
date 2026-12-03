@@ -242,7 +242,8 @@ export function buildFlashQuoteBodyValidated(request: FlashBoundQuoteRequest, ru
     ...(orderType === 'twap' && request.startTime?.trim() ? { startTime: request.startTime.trim() } : {}),
     ...(durationSeconds !== undefined ? { durationSeconds } : {}),
     ...(twapBucketCount !== undefined ? { twapBucketCount } : {}),
-    ...(triggers?.length ? { triggers } : {})
+    ...(triggers?.length ? { triggers } : {}),
+    ...(request.evmUsePermit2 === undefined ? {} : { evmUsePermit2: request.evmUsePermit2 })
   }
 }
 
@@ -606,7 +607,13 @@ export function buildFlashSubmitBodyValidated(request: FlashSubmitOrderRequest, 
     typeof wrap.wrappedAsset === 'string' && wrap.wrappedAsset.trim() ? wrap.wrappedAsset.trim() : ''
   const targetAsset = wrappedAsset && quote.side === 'sell' ? wrappedAsset : quotedTargetAsset
   const contraAsset = wrappedAsset && quote.side === 'buy' ? wrappedAsset : quotedContraAsset
-  const { durationSeconds: _durationSeconds, expireTime: _expireTime, ...submitFields } = quoteFields
+  // A quote-only flag: the order follows whichever approval path the quote chose.
+  const {
+    durationSeconds: _durationSeconds,
+    expireTime: _expireTime,
+    evmUsePermit2: _evmUsePermit2,
+    ...submitFields
+  } = quoteFields
 
   return {
     ...submitFields,

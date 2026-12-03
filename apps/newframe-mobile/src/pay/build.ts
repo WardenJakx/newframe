@@ -1,6 +1,7 @@
 import { findFlashTypedData, parseFlashTypedData } from '@newframe/flash/execution'
 
 import { currencyOfToken, tokenFor, type Currency, type Token } from '../currencies.ts'
+import { onChainDecimals } from '../data/decimals.ts'
 import type { Holding } from '../data/flash.ts'
 import { currencyPrice, usePrices } from '../data/prices.ts'
 import { quoteSell, toFlashAsset } from '../data/pricing.ts'
@@ -12,8 +13,11 @@ import { typedDataHash } from './typedData.ts'
 
 type Base = { payer: Party; recipient: Recipient; currency: Currency; amount: string; note: string }
 
-/** A held token. For the five currencies its address and decimals come from the app's own config, never from Flash. */
-function holdingToken(holding: Holding): Token {
+/**
+ * A held token. For the five currencies its address and decimals come from the app's own config, never from Flash;
+ * any other token's decimals are read from its contract on chain, and it is not offered when they cannot be.
+ */
+async function holdingToken(holding: Holding): Promise<Token> {
   const currency = currencyOfToken(holding.chainId, holding.address)
   if (currency) {
     return tokenFor(currency, holding.chainId)
@@ -22,9 +26,15 @@ function holdingToken(holding: Holding): Token {
     chainId: holding.chainId,
     address: holding.address,
     symbol: holding.symbol,
-    decimals: holding.decimals,
+    decimals: await onChainDecimals(holding.chainId, holding.address),
     isNative: holding.isNative
   }
+}
+
+/** The balance as an amount of the token, cut (never rounded up) to its decimals. */
+function spendable(amount: string, decimals: number) {
+  const [whole = '0', fraction = ''] = amount.split('.')
+  return fraction.slice(0, decimals) ? `${whole}.${fraction.slice(0, decimals)}` : whole
 }
 
 export type ConversionResult =
@@ -34,11 +44,11 @@ export type ConversionResult =
   | { kind: 'error'; message: string }
 
 /** A first spend to quote: the typed amount at known prices, else ten dollars' worth; never more than is held. */
-function probeSpend(base: Base, holding: Holding) {
+function probeSpend(base: Base, holding: Holding, decimals: number) {
   const spendPrice = holding.usd / holding.balance
   const receivePrice = currencyPrice(usePrices.getState().prices, base.currency)
   const units = receivePrice ? (Number(base.amount) * receivePrice) / spendPrice : 10 / spendPrice
-  return Math.min(units, holding.balance).toFixed(Math.min(holding.decimals, 12))
+  return Math.min(units, holding.balance).toFixed(Math.min(decimals, 12))
 }
 
 /** Paying with another balance: the smallest spend whose quote, less the margin, meets the typed amount. */
@@ -48,7 +58,12 @@ export async function conversionReview(
   deliveryChainId: number
 ): Promise<ConversionResult> {
   const receive = tokenFor(base.currency, deliveryChainId)
-  const spend = holdingToken(holding)
+  let spend: Token
+  try {
+    spend = await holdingToken(holding)
+  } catch {
+    return { kind: 'error', message: 'This balance cannot be used to pay.' }
+  }
   const floorMargin = marginFor(spend.symbol, receive.symbol)
   let solved
   try {
@@ -68,8 +83,8 @@ export async function conversionReview(
       receiveDecimals: receive.decimals,
       spendDecimals: spend.decimals,
       floorMargin,
-      probe: probeSpend(base, holding),
-      maxSpend: holding.amount
+      probe: probeSpend(base, holding, spend.decimals),
+      maxSpend: spendable(holding.amount, spend.decimals)
     })
   } catch (error) {
     return { kind: 'error', message: error instanceof Error ? error.message : 'Flash did not answer.' }

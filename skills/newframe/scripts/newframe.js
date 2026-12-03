@@ -6112,7 +6112,8 @@ var FlashQuoteRequestSchema = object({
   takeProfitNotionalPrice: NumberOrStringSchema.optional(),
   triggerNotionalPrice: NumberOrStringSchema.optional(),
   triggers: array(FlashPriceTriggerInputSchema).optional(),
-  twapBucketCount: NumberOrStringSchema.optional()
+  twapBucketCount: NumberOrStringSchema.optional(),
+  evmUsePermit2: boolean2().optional()
 });
 var FlashBoundQuoteRequestSchema = FlashQuoteRequestSchema.extend({
   accountAddress: string2().min(1)
@@ -6643,7 +6644,8 @@ function buildFlashQuoteBodyValidated(request, runtime) {
     ...orderType === "twap" && request.startTime?.trim() ? { startTime: request.startTime.trim() } : {},
     ...durationSeconds !== undefined ? { durationSeconds } : {},
     ...twapBucketCount !== undefined ? { twapBucketCount } : {},
-    ...triggers?.length ? { triggers } : {}
+    ...triggers?.length ? { triggers } : {},
+    ...request.evmUsePermit2 === undefined ? {} : { evmUsePermit2: request.evmUsePermit2 }
   };
 }
 var buildFlashQuoteBody = _function({ input: [FlashBoundQuoteRequestSchema, FlashRuntimeSchema.default(flashRuntimeFromEnv)] }).implement(buildFlashQuoteBodyValidated);
@@ -6908,7 +6910,7 @@ function buildFlashSubmitBodyValidated(request, runtime) {
   const wrappedAsset = typeof wrap.wrappedAsset === "string" && wrap.wrappedAsset.trim() ? wrap.wrappedAsset.trim() : "";
   const targetAsset = wrappedAsset && quote.side === "sell" ? wrappedAsset : quotedTargetAsset;
   const contraAsset = wrappedAsset && quote.side === "buy" ? wrappedAsset : quotedContraAsset;
-  const { durationSeconds: _durationSeconds, expireTime: _expireTime, ...submitFields } = quoteFields;
+  const { durationSeconds: _durationSeconds, expireTime: _expireTime, evmUsePermit2: _evmUsePermit2, ...submitFields } = quoteFields;
   return {
     ...submitFields,
     targetAsset,

@@ -1,6 +1,7 @@
 import { parseQuery, parseRequestCode, type RequestCode } from '@newframe/schema/requestCode'
-import { formatUnits, getAddress, isAddress } from 'ethers'
+import { formatUnits } from 'ethers'
 
+import { ADDRESS_REFUSED, AMOUNT_REFUSED, payableAddress, payableAmount } from './address.ts'
 import { currencyInfo, currencyOfToken, isSupportedNetwork, tokenFor } from './currencies.ts'
 import { networks } from './networks.ts'
 
@@ -34,22 +35,30 @@ function eip681(value: string): RequestCode | string | undefined {
   const chainId = chain ? Number(chain) : EIP681_DEFAULT_CHAIN
   if (!transfer) {
     const wei = params.value
+    const recipient = payableAddress(target)
+    if (!recipient) {
+      return ADDRESS_REFUSED
+    }
     return {
       v: 1,
-      recipient: getAddress(target),
+      recipient,
       currency: wei ? 'ETH' : 'USD',
       network: chainId,
       ...(wei && /^\d+$/.test(wei) ? { amount: formatUnits(wei, 18) } : {})
     }
   }
   const currency = isSupportedNetwork(chainId) ? currencyOfToken(chainId, target) : undefined
-  if (!params.address || !isAddress(params.address) || !currency) {
+  if (!currency) {
     return 'This code asks for a currency Newframe does not pay.'
+  }
+  const recipient = payableAddress(params.address)
+  if (!recipient) {
+    return ADDRESS_REFUSED
   }
   const raw = params.uint256
   return {
     v: 1,
-    recipient: getAddress(params.address),
+    recipient,
     currency,
     network: chainId,
     ...(raw && /^\d+$/.test(raw) ? { amount: formatUnits(raw, tokenFor(currency, chainId).decimals) } : {})
@@ -68,7 +77,7 @@ export function readScan(text: string, now = Date.now()): Scanned {
   }
   let code: RequestCode | undefined
   if (/^0x[0-9a-fA-F]{40}$/.test(value)) {
-    code = { v: 1, recipient: getAddress(value), currency: 'USD' }
+    code = { v: 1, recipient: value, currency: 'USD' }
   } else if (value.startsWith('newframe:')) {
     code = parseRequestCode(value)
     if (!code) {
@@ -83,6 +92,14 @@ export function readScan(text: string, now = Date.now()): Scanned {
   }
   if (!code) {
     return { kind: 'refused', reason: 'This is not a payment code.' }
+  }
+  const recipient = payableAddress(code.recipient)
+  if (!recipient) {
+    return { kind: 'refused', reason: ADDRESS_REFUSED }
+  }
+  code = { ...code, recipient }
+  if (code.amount !== undefined && !payableAmount(code.amount)) {
+    return { kind: 'refused', reason: AMOUNT_REFUSED }
   }
   if (code.expires !== undefined && code.expires * 1000 < now) {
     return { kind: 'refused', reason: 'This request has expired.' }

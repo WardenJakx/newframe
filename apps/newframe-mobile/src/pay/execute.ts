@@ -1,7 +1,7 @@
-import { flashApiKey, flashWebSocketUrl } from '@newframe/flash/api'
+import { FlashApiError, flashApiKey, flashWebSocketUrl } from '@newframe/flash/api'
 import { FlashOrderStream, type FlashWebSocket } from '@newframe/flash/websocket'
 import { useQuery } from '@tanstack/react-query'
-import { JsonRpcProvider, Wallet, hexlify, randomBytes } from 'ethers'
+import { JsonRpcProvider, Wallet, hexlify, keccak256, randomBytes } from 'ethers'
 import { create } from 'zustand'
 
 import { flashUrl, rpcUrl } from '../config.ts'
@@ -10,7 +10,7 @@ import { queryClient, refreshLocal } from '../data/queries.ts'
 import { getSetting, listActivity, listPeople, saveActivity, savePerson } from '../db.ts'
 import { readKey } from '../keys/keychain.ts'
 import type { Review } from './review.ts'
-import { reconcile, runPayment, type Outcome, type PaymentPorts } from './run.ts'
+import { NOT_SENT, reconcile, runPayment, type Outcome, type PaymentPorts } from './run.ts'
 import type { signableTypedData } from './typedData.ts'
 
 type PaymentStatus = { review: Review } & (Outcome | { state: 'started' })
@@ -22,7 +22,9 @@ const providers = new Map<number, JsonRpcProvider>()
 function provider(chainId: number) {
   let existing = providers.get(chainId)
   if (!existing) {
-    existing = new JsonRpcProvider(rpcUrl(chainId), chainId, { staticNetwork: true })
+    existing = new JsonRpcProvider(rpcUrl(chainId), chainId, {
+      staticNetwork: true
+    })
     providers.set(chainId, existing)
   }
   return existing
@@ -72,19 +74,47 @@ function orderChanged(payer: string) {
 
 const livePorts: PaymentPorts = {
   readKey,
-  async sendTransaction(key, chainId, transaction) {
-    return (await new Wallet(key, provider(chainId)).sendTransaction(transaction)).hash
+  async signTransaction(key, chainId, transaction) {
+    const wallet = new Wallet(key, provider(chainId))
+    const populated = await wallet.populateTransaction(transaction)
+    const fee = BigInt(populated.gasLimit ?? 0n) * BigInt(populated.maxFeePerGas ?? populated.gasPrice ?? 0n)
+    if ((await provider(chainId).getBalance(wallet.address)) < fee + BigInt(populated.value ?? 0n)) {
+      throw Object.assign(new Error('Not enough ether for the network fee'), {
+        code: 'INSUFFICIENT_FUNDS'
+      })
+    }
+    const raw = await wallet.signTransaction(populated)
+    return {
+      raw,
+      hash: keccak256(raw),
+      nonce: Number(populated.nonce),
+      from: wallet.address
+    }
+  },
+  async broadcast(raw, chainId) {
+    await provider(chainId).broadcastTransaction(raw)
   },
   async receipt(hash, chainId) {
     const receipt = await provider(chainId).getTransactionReceipt(hash)
     return receipt ? { status: receipt.status ?? 0 } : null
   },
+  minedNonce: (address, chainId) => provider(chainId).getTransactionCount(address, 'latest'),
   async signTypedData(key, typedData) {
     const { domain, types, message } = typedData as ReturnType<typeof signableTypedData>
     return new Wallet(key).signTypedData(domain, types, message)
   },
   submitOrder: (request) => flash.submitOrder(request),
-  order: async (payer, orderId) => (await flash.getOrder(payer, orderId)).order,
+  orders: async (payer) => (await flash.listOrders(payer, { pageSize: 20 })).orders,
+  async order(payer, orderId) {
+    try {
+      return (await flash.getOrder(payer, orderId)).order
+    } catch (error) {
+      if (error instanceof FlashApiError && error.status === 404) {
+        return null
+      }
+      throw error
+    }
+  },
   orderChanged: (payer) => orderChanged(payer),
   record: (row) => {
     saveActivity(row)
@@ -95,16 +125,20 @@ const livePorts: PaymentPorts = {
 }
 
 let inFlight = false
+/** The row of the payment this app is following right now; reconcile leaves it to the runner. */
+let following: string | undefined
 
-/** One payment at a time: a second Pay while one is in flight does nothing. */
+/** One payment at a time: a second Pay while one is in flight does nothing. It always ends in a final state. */
 export async function pay(review: Review) {
   if (inFlight) {
     return
   }
   inFlight = true
+  following = hexlify(randomBytes(16))
   usePayment.setState({ status: { review, state: 'started' } })
+  let outcome: Outcome = { state: 'failed', message: NOT_SENT }
   try {
-    const outcome = await runPayment(review, livePorts, hexlify(randomBytes(16)))
+    outcome = await runPayment(review, livePorts, following)
     if (outcome.state === 'sent' || outcome.state === 'short') {
       // Paying a person in another currency makes it the one they receive next time; Your currency pins nothing.
       const person = listPeople().find(
@@ -114,9 +148,12 @@ export async function pay(review: Review) {
         savePerson({ ...person, currency: review.currency })
       }
     }
-    usePayment.setState({ status: { review, ...outcome } })
+  } catch {
+    // runPayment settles every path itself; this keeps the screen from waiting on anything else.
   } finally {
+    usePayment.setState({ status: { review, ...outcome } })
     inFlight = false
+    following = undefined
     void refreshLocal()
     void queryClient.invalidateQueries({ queryKey: ['holdings'] })
   }
@@ -128,7 +165,7 @@ export function useReconcileSending() {
     queryKey: ['reconcile'],
     refetchInterval: 15_000,
     queryFn: async () => {
-      const rows = listActivity().filter((row) => row.status === 'sending')
+      const rows = listActivity().filter((row) => row.status === 'sending' && row.id !== following)
       for (const row of rows) {
         const updated = await reconcile(row, livePorts)
         if (updated) {

@@ -4,6 +4,7 @@ import { FLASH_ANVIL_CHAIN_ID, FLASH_USDC_ADDRESS } from '@newframe/flash/consta
 import { formatRequestCode } from '@newframe/schema/requestCode'
 import { getAddress } from 'ethers'
 
+import { redirectSystemPath } from './app/+native-intent.tsx'
 import { readScan } from './scan.ts'
 
 const shop = '0x91d26f0e4a11c07b52e98a3d77b00c4fe1d533bf'
@@ -51,5 +52,35 @@ describe('the scanner', () => {
     // EIP-681 without a network means Ethereum, which the harness build does not pay on.
     expect(readScan(`ethereum:${shop}`).kind).toBe('refused')
     expect(readScan('hello').kind).toBe('refused')
+  })
+})
+
+describe('addresses and amounts entering the app', () => {
+  const badChecksum = '0x91D26f0e4a11c07b52e98a3d77b00c4fe1d533bf'
+  const zero = '0x0000000000000000000000000000000000000000'
+  it.each([
+    ['a plain address with a bad checksum', badChecksum],
+    ['the zero address', zero],
+    ['a request code to a bad checksum', `newframe:${badChecksum}?v=1&currency=USD`],
+    ['an EIP-681 link to a bad checksum', `ethereum:${badChecksum}@${FLASH_ANVIL_CHAIN_ID}`],
+    [
+      'an EIP-681 transfer to the zero address',
+      `ethereum:${FLASH_USDC_ADDRESS}@${FLASH_ANVIL_CHAIN_ID}/transfer?address=${zero}&uint256=1`
+    ],
+    ['a zero amount', `newframe:${shop}?v=1&currency=USD&amount=0.00`]
+  ])('refuses %s instead of throwing', (_case, text) => {
+    expect(readScan(text, NOW).kind).toBe('refused')
+  })
+})
+
+describe('links from other apps', () => {
+  it('open only a request code; anything else is ignored and never crashes', () => {
+    expect(redirectSystemPath({ path: `newframe:${shop}?v=1&currency=EUR`, initial: false })).toBe(
+      `/scan?link=${encodeURIComponent(`newframe:${shop}?v=1&currency=EUR`)}`
+    )
+    for (const path of ['newframe://request?currency=X', 'newframe://send/review', '/import/password']) {
+      expect(redirectSystemPath({ path, initial: false })).toBeNull()
+      expect(redirectSystemPath({ path, initial: true })).toBe('/')
+    }
   })
 })

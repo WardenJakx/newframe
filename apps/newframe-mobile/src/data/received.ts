@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { JsonRpcProvider, formatUnits, getAddress, id, zeroPadValue } from 'ethers'
+import { create } from 'zustand'
 
 import { rpcUrl } from '../config.ts'
 import { CURRENCIES, currencyOfToken, tokenFor } from '../currencies.ts'
@@ -12,6 +13,9 @@ const TRANSFER = id('Transfer(address,address,uint256)')
 const CHUNK = 2_000
 /** Chunks per scan: a phone far behind catches up over several scans instead of one long one. */
 const CHUNKS_PER_SCAN = 5
+
+/** Networks still reading blocks from before the last scan: the phone is catching up after a long absence. */
+export const useCatchingUp = create<{ behind: number[] }>(() => ({ behind: [] }))
 
 /**
  * One network: transfer logs of the currency tokens to any of the accounts, one call per chunk for all tokens and
@@ -36,9 +40,17 @@ async function scanNetwork(network: Network, accounts: Account[]) {
         fromBlock: from,
         toBlock: to
       })
+      const blockTimes = new Map<number, number>()
+      const blockTime = async (block: number) => {
+        if (!blockTimes.has(block)) {
+          blockTimes.set(block, ((await provider.getBlock(block))?.timestamp ?? Date.now() / 1000) * 1000)
+        }
+        return blockTimes.get(block) ?? Date.now()
+      }
       for (const log of logs) {
         const currency = currencyOfToken(network.chainId, log.address)
-        if (currency) {
+        // A zero-value transfer is noise anyone can send; it is not a payment.
+        if (currency && BigInt(log.data) > 0n) {
           found += 1
           saveActivity({
             id: `${log.transactionHash}:${log.index}`,
@@ -51,13 +63,20 @@ async function scanNetwork(network: Network, accounts: Account[]) {
             note: '',
             status: 'sent',
             detail: JSON.stringify({ hash: log.transactionHash }),
-            createdAt: Date.now()
+            // When it was paid, not when this phone noticed.
+            createdAt: await blockTime(log.blockNumber)
           })
         }
       }
       from = to + 1
       setSetting(cursorKey, String(from))
     }
+    const behind = from <= latest
+    useCatchingUp.setState(({ behind: list }) => ({
+      behind: behind
+        ? [...new Set([...list, network.chainId])]
+        : list.filter((chainId) => chainId !== network.chainId)
+    }))
     for (const account of accounts) {
       const etherKey = `ether:${network.chainId}:${account.address}`
       const ether = await provider.getBalance(account.address)

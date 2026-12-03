@@ -1,5 +1,5 @@
-import { useQuery } from '@tanstack/react-query'
 import { useRouter } from 'expo-router'
+import { useEffect } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
 
 import { currencyOfToken } from '../../currencies.ts'
@@ -10,6 +10,7 @@ import { useDraft } from '../../pay/draft.ts'
 import { pay, usePayment } from '../../pay/execute.ts'
 import { useTransferFee } from '../../pay/fee.ts'
 import { deliveryChain } from '../../pay/plan.ts'
+import { renewEvery } from '../../pay/renew.ts'
 import { receivesLabel, type Review } from '../../pay/review.ts'
 import { AddressMark } from '../../ui/AddressMark.tsx'
 import { Amount } from '../../ui/Amount.tsx'
@@ -53,23 +54,29 @@ export default function ReviewSheet() {
   const draft = useDraft()
   const paying = usePayment((state) => state.status?.state === 'started')
   const paid = usePayment((state) => state.status !== undefined && state.status.review === draft.review)
-  // A conversion's quote is renewed every 15 seconds while the review is open.
-  useQuery({
-    queryKey: ['review-quote', draft.review?.conversion?.quote.id, draft.payWith?.address],
-    // Once paid, the review is what was signed: it is never renewed.
-    enabled: Boolean(draft.review?.conversion && draft.payWith) && !paid,
-    refetchInterval: 15_000,
-    queryFn: async () => {
-      const { review, payWith } = useDraft.getState()
-      if (review && payWith && usePayment.getState().status?.review !== review) {
-        const renewed = await conversionReview(review, payWith, deliveryChain(draft.chainId))
-        if (renewed.kind === 'ok' && usePayment.getState().status?.review !== review) {
-          useDraft.setState({ review: renewed.review })
-        }
-      }
-      return Date.now()
+  // A conversion's quote is renewed every 15 seconds while the review is open, for the balance chosen to pay with.
+  const payWithKey = draft.payWith ? `${draft.payWith.chainId}:${draft.payWith.address}` : undefined
+  const converting = Boolean(draft.review?.conversion)
+  useEffect(() => {
+    if (!payWithKey || !converting || paid) {
+      return undefined
     }
-  })
+    return renewEvery(async () => {
+      const { review, payWith, chainId } = useDraft.getState()
+      if (!review || !payWith || usePayment.getState().status?.review === review) {
+        return
+      }
+      const renewed = await conversionReview(review, payWith, deliveryChain(chainId))
+      // Once Pay is pressed, the review is what was signed: it is never replaced.
+      if (
+        renewed.kind === 'ok' &&
+        usePayment.getState().status?.review !== review &&
+        useDraft.getState().review === review
+      ) {
+        useDraft.setState({ review: renewed.review })
+      }
+    })
+  }, [payWithKey, converting, paid])
   const review = draft.review
   const feeText = useFeeText(review)
   if (!review) {

@@ -55,6 +55,11 @@ function sameFields(actual: unknown, expected: readonly (readonly [string, strin
 }
 
 const raw = (amount: string, decimals: number) => parseUnits(amount, decimals)
+/** A stated amount, cut (never rounded up) to the token's decimals. */
+const rawDown = (amount: string, decimals: number) => {
+  const [whole = '0', fraction = ''] = amount.trim().split('.')
+  return parseUnits(`${whole}.${fraction.slice(0, decimals) || '0'}`, decimals)
+}
 
 /** The plain transfer for a review: the token's `transfer`, or ether straight to the recipient. */
 export function transferTransaction(review: Review) {
@@ -135,6 +140,29 @@ function checkActions(review: Review) {
 }
 
 /**
+ * What Flash's answer says about the price tolerance it will apply. Flash documents none on the quote: `maxSlippage`
+ * is sent on the quote and the order, and `recommendedSlippage` is applied only when no tolerance is sent. An older
+ * schema had `minToAmount`. Any of these, where a quote or order states them, is read here.
+ */
+export function statedTolerance(payload: unknown) {
+  const sources = [payload, flashObject(payload).quote, flashObject(payload).raw].map(flashObject)
+  const pick = (field: string) => {
+    for (const source of sources) {
+      const value = source[field]
+      if ((typeof value === 'string' && value.trim() !== '') || typeof value === 'number') {
+        return String(value)
+      }
+    }
+    return undefined
+  }
+  return {
+    maxSlippage: pick('maxSlippage'),
+    minToAmount: pick('minToAmount'),
+    recommendedSlippage: pick('recommendedSlippage')
+  }
+}
+
+/**
  * The Flash order is real Flash's order, bound to this payment: its type, domain and contract, payer, both tokens,
  * the amount spent, the recipient on the same network, and a near deadline. Across networks Flash names its own
  * intermediate recipient and a placeholder output, so those two stay unchecked there. The quote must also deliver
@@ -196,5 +224,15 @@ export function checkConversion(review: Review, now = Date.now()) {
   const floor = raw(review.amount, review.receive.decimals)
   const marginPpm = BigInt(Math.round(review.floorMargin * 1_000_000))
   ensure(delivered * (1_000_000n - marginPpm) >= floor * 1_000_000n, 'amount delivered')
+  // Where the quote states the tolerance it will apply, it must be the one sent, and its bound must meet the floor.
+  const stated = statedTolerance(conversion.flash)
+  ensure(
+    stated.maxSlippage === undefined || Number(stated.maxSlippage) === review.floorMargin,
+    'price tolerance'
+  )
+  ensure(
+    stated.minToAmount === undefined || rawDown(stated.minToAmount, review.receive.decimals) >= floor,
+    'price tolerance'
+  )
   checkActions(review)
 }

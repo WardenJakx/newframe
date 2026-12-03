@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { useRouter } from 'expo-router'
+import { useIsFocused, useRouter } from 'expo-router'
 import { Image, ScrollView, StyleSheet, View } from 'react-native'
 
 import { currencyInfo, currencyOfToken } from '../../currencies.ts'
@@ -11,6 +11,7 @@ import { networkOf } from '../../networks.ts'
 import { conversionReview, costIsHigh, type ConversionResult } from '../../pay/build.ts'
 import { useDraft } from '../../pay/draft.ts'
 import { deliveryChain, payWithOptions } from '../../pay/plan.ts'
+import { RENEW_MS } from '../../pay/renew.ts'
 import { Amount } from '../../ui/Amount.tsx'
 import { CurrencyIcon } from '../../ui/Avatar.tsx'
 import { Button } from '../../ui/Button.tsx'
@@ -80,7 +81,8 @@ export default function PayWith() {
   const shown = options.slice(0, SHOWN)
   const rest = options.slice(SHOWN)
   const recipient = draft.recipient
-  // A new quote every 15 seconds while the payment is being set up.
+  // A new quote every 15 seconds while this screen is in front; not under Review, which renews its own.
+  const focused = useIsFocused()
   const results = useQuery({
     queryKey: [
       'pay-with',
@@ -92,7 +94,7 @@ export default function PayWith() {
       shown.map((option) => `${option.chainId}:${option.address}`)
     ],
     enabled: Boolean(account && recipient),
-    refetchInterval: 15_000,
+    refetchInterval: focused ? RENEW_MS : false,
     queryFn: () =>
       Promise.all(
         shown.map((holding) =>

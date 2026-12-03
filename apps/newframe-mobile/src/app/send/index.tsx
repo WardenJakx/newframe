@@ -1,15 +1,14 @@
 import { useQuery } from '@tanstack/react-query'
-import { JsonRpcProvider, getAddress, isAddress } from 'ethers'
-import { getStringAsync } from 'expo-clipboard'
+import { getStringAsync, hasStringAsync } from 'expo-clipboard'
 import { useRouter } from 'expo-router'
 import { useState } from 'react'
 import { ScrollView, StyleSheet } from 'react-native'
 
-import { rpcUrl } from '../../config.ts'
+import { ADDRESS_REFUSED, payableAddress } from '../../address.ts'
+import { useEnsAddress, useEnsNames } from '../../data/ens.ts'
 import { useActivity, usePeople, useYourCurrency } from '../../data/queries.ts'
 import type { Person } from '../../db.ts'
 import { relativeTime, shortAddress } from '../../format.ts'
-import { networks } from '../../networks.ts'
 import { startDraft } from '../../pay/draft.ts'
 import { useOpenCode } from '../../pay/openCode.ts'
 import { readScan } from '../../scan.ts'
@@ -21,27 +20,6 @@ import { Screen } from '../../ui/Screen.tsx'
 import { Text } from '../../ui/Text.tsx'
 import { space } from '../../ui/theme.ts'
 
-const ETHEREUM = 1
-
-/** An ENS name, resolved on Ethereum. Off when this build pays on no Ethereum network. */
-function useEnsName(name: string) {
-  const enabled =
-    /^[a-z0-9-]+(\.[a-z0-9-]+)*\.eth$/i.test(name) && networks.some((network) => network.chainId === ETHEREUM)
-  return useQuery({
-    queryKey: ['ens', name.toLowerCase()],
-    enabled,
-    staleTime: 60_000,
-    queryFn: async () => {
-      const provider = new JsonRpcProvider(rpcUrl(ETHEREUM), ETHEREUM, { staticNetwork: true })
-      try {
-        return await provider.resolveName(name)
-      } finally {
-        provider.destroy()
-      }
-    }
-  }).data
-}
-
 /** Who: name, ENS name or address in one field. Recents first; a copied address is the first row. */
 export default function Who() {
   const router = useRouter()
@@ -51,12 +29,10 @@ export default function Who() {
   const openCode = useOpenCode()
   const [query, setQuery] = useState('')
   const typed = query.trim()
-  const copied = useQuery({
-    queryKey: ['clipboard'],
-    queryFn: () => getStringAsync(),
-    staleTime: 0
-  }).data?.trim()
-  const resolved = useEnsName(typed)
+  // Whether something was copied is asked without reading it; it is read only when the row is tapped.
+  const hasCopied = useQuery({ queryKey: ['clipboard'], queryFn: () => hasStringAsync(), staleTime: 0 }).data
+  const [copiedRefused, setCopiedRefused] = useState(false)
+  const resolved = useEnsAddress(typed)
 
   const choose = (address: string, person?: Person) => {
     startDraft(
@@ -84,8 +60,18 @@ export default function Who() {
     .map((address) => personOf(address))
     .filter((person): person is Person => person !== undefined && matches.includes(person))
     .slice(0, 3)
-  const pasted = isAddress(typed) ? getAddress(typed) : (resolved ?? undefined)
-  const clipboardAddress = !typed && copied && isAddress(copied) ? getAddress(copied) : undefined
+  const typedAddress = /^0x[0-9a-fA-F]{40}$/.test(typed) ? payableAddress(typed) : undefined
+  const pasted = typedAddress ?? resolved ?? undefined
+  const refused = /^0x[0-9a-fA-F]{40}$/.test(typed) && !typedAddress
+  const ensNames = useEnsNames(people.map((person) => person.address))
+  const pasteCopied = async () => {
+    const address = payableAddress(await getStringAsync())
+    if (address) {
+      choose(address, personOf(address))
+    } else {
+      setCopiedRefused(true)
+    }
+  }
 
   const personRow =
     (prefix: string, when?: (person: Person) => string) => (person: Person, index: number) => (
@@ -95,7 +81,9 @@ export default function Who() {
         testID={`${prefix}-${person.name}`}
         leading={<Blockie address={person.address} />}
         title={person.name}
-        subtitle={when ? `${shortAddress(person.address)} · ${when(person)}` : shortAddress(person.address)}
+        subtitle={[ensNames.get(person.address) ?? shortAddress(person.address), when?.(person)]
+          .filter(Boolean)
+          .join(' · ')}
         onPress={() => choose(person.address, person)}
       />
     )
@@ -142,13 +130,19 @@ export default function Who() {
             onPress={() => choose(pasted, personOf(pasted))}
           />
         ) : null}
-        {clipboardAddress ? (
+        {refused ? (
+          <Text variant='supporting' tone='warning' testID='address-refused'>
+            {ADDRESS_REFUSED}
+          </Text>
+        ) : null}
+        {!typed && hasCopied ? (
           <Row
             testID='use-copied'
             leading={<Icon name='copy' />}
             title='Use copied address'
-            subtitle={shortAddress(clipboardAddress)}
-            onPress={() => choose(clipboardAddress, personOf(clipboardAddress))}
+            subtitle={copiedRefused ? ADDRESS_REFUSED : undefined}
+            subtitleTone={copiedRefused ? 'warning' : undefined}
+            onPress={() => void pasteCopied()}
           />
         ) : null}
         {recent.length > 0 ? (

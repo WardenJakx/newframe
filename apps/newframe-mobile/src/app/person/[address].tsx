@@ -1,9 +1,9 @@
-import { getAddress } from 'ethers'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useState } from 'react'
 import { ScrollView, StyleSheet, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 
+import { payableAddress } from '../../address.ts'
 import { currencyInfo } from '../../currencies.ts'
 import { refreshLocal, useActivity, usePeople, useYourCurrency } from '../../data/queries.ts'
 import { removePerson } from '../../db.ts'
@@ -33,7 +33,7 @@ export default function PersonPage() {
     .reverse()
   const currency = person?.currency ?? yours
   const edit = (name: string) => {
-    useDraft.setState({ newPerson: { address: getAddress(address), name } })
+    useDraft.setState({ newPerson: { address: payableAddress(address) ?? address, name } })
     router.push('/person/new')
   }
 

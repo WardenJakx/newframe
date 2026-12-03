@@ -6,10 +6,15 @@ import { flashUrl, harness } from '../config.ts'
 import { tokenKey } from '../currencies.ts'
 import { networks } from '../networks.ts'
 import { recordPrice } from './prices.ts'
+import { rateLimited } from './rate.ts'
 
 /** The client the desktop and CLI use, pointed at the stand-in in harness builds and at Flash otherwise. */
 export const flashRuntime = { isDev: harness !== null }
-export const flash = createFlashApi({ baseUrl: flashUrl, runtime: flashRuntime })
+export const flash = createFlashApi({
+  baseUrl: flashUrl,
+  runtime: flashRuntime,
+  fetch: rateLimited((input: string | URL | Request, init?: RequestInit) => fetch(input, init))
+})
 
 export type Holding = {
   chainId: number

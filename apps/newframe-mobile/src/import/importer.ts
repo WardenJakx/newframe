@@ -1,11 +1,20 @@
 import { openPhoneExport, type PhoneExport } from '@newframe/schema/phoneExport'
 
+import { ADDRESS_REFUSED, payableAddress } from '../address.ts'
 import { db, type AccountType } from '../db.ts'
 import { deleteKey, hasKey, storeKey } from '../keys/keychain.ts'
 import { verifyAccounts } from './verify.ts'
 
 export async function openImport(data: string, password: string) {
   const payload = await openPhoneExport(data, password)
+  // Every address that enters the app is one it would pay: a bad checksum or the zero address refuses the import.
+  if (
+    ![...payload.accounts.map((account) => account.address), ...Object.keys(payload.addressBook)].every(
+      (address) => payableAddress(address) !== undefined
+    )
+  ) {
+    throw new Error(ADDRESS_REFUSED)
+  }
   verifyAccounts(payload)
   return payload
 }

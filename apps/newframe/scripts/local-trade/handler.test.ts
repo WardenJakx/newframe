@@ -25,6 +25,7 @@ const settlement = new Interface([
 
 interface OrderView {
   cancellable: boolean
+  orderId: string
   contraAsset: { chain: { id: string } }
   normalizedStatus: string
   open: boolean
@@ -422,35 +423,22 @@ describe('local trade service handler', () => {
     })
     expect(wrongSigner.status).toBe(400)
 
+    // Like Flash, an Idempotency-Key header changes nothing: each accepted submit places an order.
     const first = await post('/v1/order', submitBody, { 'Idempotency-Key': 'test-submit' })
     const second = await post('/v1/order', submitBody, { 'Idempotency-Key': 'test-submit' })
     expect(first.status).toBe(200)
     const firstOrderId = (await json(first)).orderId
-    expect(firstOrderId).toBe((await json(second)).orderId)
+    const secondOrderId = (await json(second)).orderId
+    expect(secondOrderId).not.toBe(firstOrderId)
 
-    const anotherQuote = await requestQuote({ limitNotionalPrice: '2500', orderType: 'limit' })
-    const reused = await post(
-      '/v1/order',
-      {
-        ...submitBody,
-        quoteId: anotherQuote.body.quoteId,
-        evmOrderTypedData: anotherQuote.body.evm.orderTypedData,
-        userSignature: await signOrder(anotherQuote.body.evm.orderTypedData)
-      },
-      { 'Idempotency-Key': 'test-submit' }
-    )
-    expect(reused.status).toBe(409)
+    await post('/local/lose-submit-answer', {})
+    const lost = await post('/v1/order', submitBody)
+    expect(lost.status).toBe(504)
+    const listed = await get(`/v1/orders?funderAddress=${submitBody.funderAddress}`)
+    const ids = (await json(listed)).orders.map((order) => order.orderId)
+    expect(ids.slice(1)).toEqual([secondOrderId, firstOrderId])
 
     timers.setSystemTime(Date.parse(quoted.body.expiresAt) + 1)
-    const replay = await post('/v1/order', submitBody, { 'Idempotency-Key': 'test-submit' })
-    expect(replay.status).toBe(200)
-    expect((await json(replay)).orderId).toBe(firstOrderId)
-    const changedReplay = await post(
-      '/v1/order',
-      { ...submitBody, userSignature: '0xwrong' },
-      { 'Idempotency-Key': 'test-submit' }
-    )
-    expect(changedReplay.status).toBe(409)
     const expired = await post('/v1/order', submitBody)
     expect(expired.status).toBe(400)
     expect((await json(expired)).message).toContain('expired')

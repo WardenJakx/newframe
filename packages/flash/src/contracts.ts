@@ -42,7 +42,9 @@ export const FlashQuoteRequestSchema = z.object({
   takeProfitNotionalPrice: NumberOrStringSchema.optional(),
   triggerNotionalPrice: NumberOrStringSchema.optional(),
   triggers: z.array(FlashPriceTriggerInputSchema).optional(),
-  twapBucketCount: NumberOrStringSchema.optional()
+  twapBucketCount: NumberOrStringSchema.optional(),
+  /** Set only by callers that want EVM approvals straight to the settlement contract; omitted otherwise. */
+  evmUsePermit2: z.boolean().optional()
 })
 
 export const FlashBoundQuoteRequestSchema = FlashQuoteRequestSchema.extend({

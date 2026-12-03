@@ -97,10 +97,8 @@ class LocalTradeValidationError extends Error {}
 
 const quotes = new Map<string, LocalQuoteRecord>()
 const orders = new Map<string, LocalOrderRecord>()
-const idempotentOrders = new Map<
-  string,
-  { quoteReference: string; bodyFingerprint: string; orderId: string }
->()
+/** Harness control: the next submit places the order but answers as if the gateway timed out. */
+let loseNextSubmitAnswer = false
 const orderListeners = new Set<(order: Record<string, unknown>) => void>()
 
 export function subscribeLocalTradeOrders(listener: (order: Record<string, unknown>) => void) {
@@ -1054,12 +1052,8 @@ function validateSubmitBody(quoteRecord: LocalQuoteRecord, body: Record<string, 
     validationError('Local Flash order signature is invalid')
   }
 
-  const expectedPermitTypedData = objectRecord(quoteResponse.evm).permitTypedData
-  if (expectedPermitTypedData) {
-    if (body.evmPermitTypedData !== expectedPermitTypedData || !body.evmPermitSignature) {
-      validationError('Local Flash submit requires the quoted permit typed data and signature')
-    }
-  } else if (body.evmPermitTypedData !== undefined || body.evmPermitSignature !== undefined) {
+  // The stand-in's quotes never carry a permit.
+  if (body.evmPermitTypedData !== undefined || body.evmPermitSignature !== undefined) {
     validationError('Local Flash submit must not include permit fields when the quote has no permit')
   }
 }
@@ -1242,7 +1236,9 @@ function filterOrders(url: URL) {
   )
   const pageSize = Math.min(200, Math.max(1, Number(url.searchParams.get('pageSize') ?? 50)))
 
+  // Most recent first, as Flash lists them.
   return Array.from(orders.values())
+    .reverse()
     .filter((order) => {
       if (funder && order.accountAddress.toLowerCase() !== funder) {
         return false
@@ -1260,7 +1256,7 @@ export function resetLocalTradeState() {
   fillDelayMs = LOCAL_MARKET_FILL_DELAY_MS
   quotes.clear()
   orders.clear()
-  idempotentOrders.clear()
+  loseNextSubmitAnswer = false
 }
 
 export async function handleLocalTradeRequest(req: Request) {
@@ -1292,32 +1288,16 @@ export async function handleLocalTradeRequest(req: Request) {
       if (!quoteRecord) {
         return errorResponse(`Unknown local Flash quote: ${quoteReference}`, 404)
       }
-      const idempotencyKey = req.headers.get('idempotency-key')?.trim()
-      const bodyFingerprint = createHash('sha256').update(JSON.stringify(body)).digest('hex')
-      if (idempotencyKey) {
-        const previous = idempotentOrders.get(idempotencyKey)
-        if (previous) {
-          if (previous.quoteReference !== quoteReference) {
-            return errorResponse('Local Flash idempotency key already belongs to another quote', 409)
-          }
-          if (previous.bodyFingerprint !== bodyFingerprint) {
-            return errorResponse('Local Flash idempotency key already belongs to another submission', 409)
-          }
-          const order = orders.get(previous.orderId)
-          if (order) {
-            return jsonResponse({ orderId: order.orderId, order: orderResponse(order) })
-          }
-        }
-      }
-
       if (!body.userSignature) {
         return errorResponse('Local Flash submit requires userSignature', 400)
       }
       validateSubmitBody(quoteRecord, body)
 
+      // Like Flash, no Idempotency-Key: each accepted submit places an order.
       const order = storeOrder(quoteRecord, body)
-      if (idempotencyKey) {
-        idempotentOrders.set(idempotencyKey, { quoteReference, bodyFingerprint, orderId: order.orderId })
+      if (loseNextSubmitAnswer) {
+        loseNextSubmitAnswer = false
+        return errorResponse('Gateway timeout', 504)
       }
 
       return jsonResponse({ orderId: order.orderId, order: orderResponse(order) })
@@ -1335,6 +1315,11 @@ export async function handleLocalTradeRequest(req: Request) {
       }
       fillShortfall = fraction
       return jsonResponse({ fillShortfall })
+    }
+
+    if (req.method === 'POST' && url.pathname === '/local/lose-submit-answer') {
+      loseNextSubmitAnswer = true
+      return jsonResponse({ loseNextSubmitAnswer })
     }
 
     if (req.method === 'POST' && url.pathname === '/local/fill-delay') {
