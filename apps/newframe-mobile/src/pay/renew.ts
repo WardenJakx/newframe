@@ -33,10 +33,13 @@ export function renewEvery(
 export const CHANGE_HOLD_MS = 1_000
 
 /** Why a renewal did not give a new price, as the review says it. */
-export type RenewalFailure = 'not-enough' | 'no-converge' | 'error'
+export type RenewalFailure = 'not-enough' | 'no-converge' | 'too-small' | 'no-route' | 'error'
 const FAILURE_NOTES: Record<RenewalFailure, string> = {
   'not-enough': 'At the current price this balance no longer covers the payment.',
   'no-converge': 'Flash has no price for this conversion right now.',
+  'too-small':
+    'This amount is too small to convert on this network: the fees would be more than it delivers.',
+  'no-route': 'Flash has no route between these networks for this amount.',
   error: 'Flash did not answer. Check your connection and keep this open.'
 }
 

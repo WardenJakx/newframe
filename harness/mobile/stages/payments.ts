@@ -1,6 +1,7 @@
 import { formatRequestCode } from '@newframe/schema/requestCode'
 import { formatUnits, getAddress, parseUnits } from 'ethers'
 
+import { marginFor } from '../../../apps/newframe-mobile/src/pay/margins.ts'
 import {
   EURC,
   USDC,
@@ -31,6 +32,9 @@ import {
   sendIn,
   sendTo
 } from './helpers.ts'
+
+/** The tolerance the app orders a same-network conversion with, read from its own config. */
+const SAME_NETWORK_MARGIN = marginFor('USDC', 'EURC', false)
 
 type ListedOrder = {
   orderId: string
@@ -410,8 +414,9 @@ export const receiveStage: MobileStage = {
 }
 
 /**
- * MN3: the stand-in fills 0.3% below the quote. At margin 0 the order carries a tolerance of exactly zero, so it
- * reverts and no money moves; were the app to stop sending zero, the stand-in's own default would let it fill.
+ * MN3: the stand-in fills 0.3% below the quote. The order carries exactly the configured margin (one part in 10^18
+ * on one network), so a fill short by more reverts and no money moves; were the app to send no tolerance, the
+ * stand-in's own default would let it fill.
  * Once with the approval already in place, once on a first use (paying with ether: wrap and approval first).
  */
 export const belowFloorStage: MobileStage = {
@@ -464,8 +469,8 @@ export const belowFloorStage: MobileStage = {
         `The order was not rejected: ${JSON.stringify(order?.status)}`
       )
       expect(
-        order.quote.raw.local.maxSlippage === '0',
-        `The order carried tolerance ${order.quote.raw.local.maxSlippage}, not zero`
+        order.quote.raw.local.maxSlippage === SAME_NETWORK_MARGIN,
+        `The order carried tolerance ${order.quote.raw.local.maxSlippage}, not the configured ${SAME_NETWORK_MARGIN}`
       )
 
       // First use: ether is wrapped and approved, then the order reverts. Sam gets nothing; only network fees left.
@@ -499,8 +504,8 @@ export const belowFloorStage: MobileStage = {
         `The first-use order was not rejected: ${firstOrder.status}`
       )
       expect(
-        firstOrder.quote.raw.local.maxSlippage === '0',
-        `The first-use order carried tolerance ${firstOrder.quote.raw.local.maxSlippage}, not zero`
+        firstOrder.quote.raw.local.maxSlippage === SAME_NETWORK_MARGIN,
+        `The first-use order carried tolerance ${firstOrder.quote.raw.local.maxSlippage}, not the configured ${SAME_NETWORK_MARGIN}`
       )
       const wrapped = parseUnits(firstAfter.payerWeth, 18) - parseUnits(firstBefore.payerWeth, 18)
       // The wrapped ether stays with the payer: exactly what the order would have spent.

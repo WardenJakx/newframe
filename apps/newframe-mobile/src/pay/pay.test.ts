@@ -12,6 +12,7 @@ import { tokenFor, type Token } from '../currencies.ts'
 import type { ActivityRow } from '../db.ts'
 import { groupedAddress } from '../format.ts'
 import { PayloadMismatch, checkConversion, checkTransfer, transferTransaction } from './check.ts'
+import { marginFor, marginPercent } from './margins.ts'
 import { STALE_MS } from './renew.ts'
 import { detailRows, transferReview, type Review } from './review.ts'
 import {
@@ -27,6 +28,8 @@ import {
 import { typedDataHash } from './typedData.ts'
 
 const NOW = 1_800_000_000_000
+/** The margin every same-network pair is ordered with. */
+const MARGIN = marginFor('USDC', 'EURC', false)
 const payer = '0x1111111111111111111111111111111111111111'
 const maya = '0x4c1e000000000000000000000000000000009a07'
 const stranger = '0x2222222222222222222222222222222222222222'
@@ -136,7 +139,7 @@ function conversion({
     spend,
     spendAmount,
     crossNetwork,
-    floorMargin: 0,
+    floorMargin: MARGIN,
     note: '',
     conversion: {
       quote: {
@@ -168,7 +171,8 @@ describe('the order signed is the one reviewed', () => {
     expect(rows.To).toBe(`Maya\n${groupedAddress(message.recipient)}`)
     expect(rows.To).toContain(getAddress(message.recipient).slice(0, 6))
     expect(rows.Rate).toBe('€1 = $1.1009')
-    expect(rows['Price tolerance']).toBe('0% sent\nFlash states none')
+    expect(rows['Price tolerance']).toBe(`${marginPercent(MARGIN)}% sent\nFlash states none`)
+    expect(rows['Price tolerance']).toBe('0.0000000000000001% sent\nFlash states none')
     expect(rows.Pays).toBe(`USDC ${formatUnits(message.fromAmount, 6)}`)
     expect(rows.Receives).toBe('EURC 20.00 or more')
     expect(rows.Network).toBe('Anvil')
@@ -291,14 +295,16 @@ describe('the order signed is the one reviewed', () => {
   })
 
   it('refuses a quote that states a price tolerance other than the one sent, or a bound below the amount', () => {
-    expect(() => checkConversion(conversion({ flash: { maxSlippage: '0' } }), NOW)).not.toThrow()
+    expect(() => checkConversion(conversion({ flash: { maxSlippage: MARGIN } }), NOW)).not.toThrow()
+    expect(() => checkConversion(conversion({ flash: { maxSlippage: `${MARGIN}0` } }), NOW)).not.toThrow()
+    refuses(conversion({ flash: { maxSlippage: '0' } }))
     expect(() => checkConversion(conversion({ flash: { minToAmount: '20.00' } }), NOW)).not.toThrow()
     refuses(conversion({ flash: { maxSlippage: '0.005' } }))
     refuses(conversion({ flash: { quote: { minToAmount: '19.9' } } }))
     for (const malformed of ['', null, false, {}, [0.5], 'abc', '-0.01']) {
       refuses(conversion({ flash: { maxSlippage: malformed } }))
     }
-    refuses(conversion({ flash: { maxSlippage: '0', quote: { maxSlippage: '0.01' } } }))
+    refuses(conversion({ flash: { maxSlippage: MARGIN, quote: { maxSlippage: '0.01' } } }))
     refuses(conversion({ flash: { evm: { deep: { minToAmount: null } } } }))
   })
 

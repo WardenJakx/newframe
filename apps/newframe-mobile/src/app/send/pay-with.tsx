@@ -6,7 +6,8 @@ import { useSideValue } from '../../data/money.ts'
 import { useHoldings, useSelectedAccount } from '../../data/queries.ts'
 import { formatMoney } from '../../format.ts'
 import { networkOf } from '../../networks.ts'
-import { conversionReview, costIsHigh, type ConversionResult } from '../../pay/build.ts'
+import { conversionReview, type ConversionResult } from '../../pay/build.ts'
+import { costIsHigh } from '../../pay/cost.ts'
 import { useDraft } from '../../pay/draft.ts'
 import { deliveryChain, payWithOptions } from '../../pay/plan.ts'
 import { RENEW_MS } from '../../pay/renew.ts'
@@ -22,6 +23,14 @@ import { space } from '../../ui/theme.ts'
 
 const SHOWN = 4
 
+/** Flash's refusal for this balance, in plain words, under its name. */
+function refusalText(result: ConversionResult | undefined) {
+  if (result?.kind === 'too-small') {
+    return 'Too small to convert on this network'
+  }
+  return result?.kind === 'no-route' ? 'No route between these networks for this amount' : undefined
+}
+
 function resultText(result: ConversionResult | undefined) {
   if (!result) {
     return '…'
@@ -33,6 +42,9 @@ function resultText(result: ConversionResult | undefined) {
       return 'Not enough'
     case 'no-converge':
       return 'No price'
+    case 'too-small':
+    case 'no-route':
+      return 'Not available'
     case 'error':
       return 'Flash did not answer'
   }
@@ -121,7 +133,8 @@ export default function PayWith() {
                 testID={`pay-with-${holding.symbol}`}
                 leading={<HoldingIcon holding={holding} />}
                 title={holdingName(holding)}
-                subtitle={`You have ${holdingAmount(holding)}`}
+                subtitle={refusalText(result) ?? `You have ${holdingAmount(holding)}`}
+                subtitleTone={refusalText(result) ? 'warning' : 'muted'}
                 value={nothingCovers ? undefined : resultText(result)}
                 detail={costDetail}
                 valueTone={review && costIsHigh(review) ? 'danger' : 'primary'}

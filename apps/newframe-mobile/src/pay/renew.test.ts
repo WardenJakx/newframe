@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, jest } from 'bun:test'
 
 import { FLASH_REQUESTS_PER_SECOND, rateLimited } from '../data/rate.ts'
+import { flashRefusal } from './refusal.ts'
 import { CHANGE_HOLD_MS, RENEW_MS, STALE_MS, renewAtOnce, renewEvery, reviewFreshness } from './renew.ts'
 
 afterEach(() => {
@@ -121,5 +122,30 @@ describe('the review after a renewal', () => {
     expect(reviewFreshness({ ...stale, failure: 'not-enough' }).note).toMatch(/no longer covers/)
     expect(reviewFreshness({ ...stale, failure: 'no-converge' }).note).toMatch(/no price/)
     expect(reviewFreshness({ ...stale, failure: 'error' }).note).toMatch(/did not answer/)
+  })
+})
+
+describe('Flash’s refusals in plain words', () => {
+  it('reads a too-small trade and a missing bridge route from Flash’s answers', () => {
+    expect(
+      flashRefusal(
+        new Error(
+          'Flash API 400 Bad Request: {"error":{"code":"INVALID_ARGUMENT","message":"trade size too small: fees would exceed output amount"}}'
+        )
+      )
+    ).toEqual({ kind: 'too-small' })
+    expect(
+      flashRefusal(
+        new Error(
+          'Flash API 404 Not Found: {"error":{"code":"NOT_FOUND","message":"flash quote failed: no bridge routes available for this cross-chain transfer"}}'
+        )
+      )
+    ).toEqual({ kind: 'no-route' })
+    expect(flashRefusal(new Error('socket hang up'))).toBeUndefined()
+    const stale = { quotedAt: 0, now: STALE_MS + 1, failures: 2 }
+    expect(reviewFreshness({ ...stale, failure: 'too-small' }).note).toMatch(
+      /too small to convert on this network/
+    )
+    expect(reviewFreshness({ ...stale, failure: 'no-route' }).note).toMatch(/no route between these networks/)
   })
 })

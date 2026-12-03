@@ -95,6 +95,18 @@ type LocalTrigger = {
 }
 
 class LocalTradeValidationError extends Error {}
+/** A refusal in Flash's own words and shape, as its quote endpoint answers. */
+class FlashRefusal extends Error {
+  constructor(
+    readonly status: number,
+    readonly body: { error: { code: string; message: string; details?: Record<string, string[]> } }
+  ) {
+    super(body.error.message)
+  }
+}
+
+/** The smallest tolerance Flash routes across networks: below it, it finds no bridge. */
+const LOCAL_MIN_CROSS_CHAIN_SLIPPAGE = 0.0001
 
 const quotes = new Map<string, LocalQuoteRecord>()
 const orders = new Map<string, LocalOrderRecord>()
@@ -242,6 +254,19 @@ function cleanOptionalAmount(amount: unknown, label: string) {
 function optionalProtection(value: unknown, label: string) {
   if (value === undefined || value === null || value === '') {
     return undefined
+  }
+  // Like Flash: a tolerance must be a positive plain decimal (zero and exponent form are refused).
+  if (
+    label === 'maxSlippage' &&
+    (typeof value !== 'string' || !/^\d+(\.\d+)?$/.test(value) || !(Number(value) > 0))
+  ) {
+    throw new FlashRefusal(400, {
+      error: {
+        code: 'VALIDATION_ERROR',
+        message: 'Request validation failed',
+        details: { maxSlippage: ['maxSlippage must be a positive decimal'] }
+      }
+    })
   }
 
   const clean = cleanFlashDecimal(value)
@@ -776,6 +801,18 @@ async function buildQuote(body: Record<string, unknown>) {
     validationError('Local Flash cross-chain trades support market orders only')
   }
   const orderParameters = validateOrderParameters(body, orderType, side)
+  if (
+    chains.isCrossChain &&
+    orderParameters.maxSlippage !== undefined &&
+    Number(orderParameters.maxSlippage) < LOCAL_MIN_CROSS_CHAIN_SLIPPAGE
+  ) {
+    throw new FlashRefusal(404, {
+      error: {
+        code: 'NOT_FOUND',
+        message: 'flash quote failed: no bridge routes available for this cross-chain transfer'
+      }
+    })
+  }
   const qty = cleanFlashDecimal(body.qty ?? body.inputAmount)
   const amount = positiveFlashNumber(qty)
 
@@ -1405,6 +1442,9 @@ export async function handleLocalTradeRequest(req: Request) {
 
     return errorResponse('Not found', 404)
   } catch (error) {
+    if (error instanceof FlashRefusal) {
+      return jsonResponse(error.body, error.status)
+    }
     return errorResponse(error, error instanceof LocalTradeValidationError ? 400 : 500)
   }
 }

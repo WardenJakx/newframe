@@ -5,6 +5,7 @@ import { currencyInfo, currencyOfToken, tokenFor, type Currency, type Token } fr
 import { formatExact, formatMoney, groupedAddress, shortTokenAmount } from '../format.ts'
 import { networkOf } from '../networks.ts'
 import { statedTolerance } from './check.ts'
+import { marginPercent } from './margins.ts'
 
 export type Party = { address: string; name?: string }
 
@@ -20,7 +21,8 @@ export type Review = {
   spend: Token
   spendAmount: string
   crossNetwork: boolean
-  floorMargin: number
+  /** The price tolerance the order carries, as a fraction (a decimal string). */
+  floorMargin: string
   note: string
   conversion?: {
     quote: FlashQuote
@@ -46,7 +48,7 @@ export function transferReview(base: Base, held: { chainId: number }): Review {
     spend: token,
     spendAmount: base.amount,
     crossNetwork: false,
-    floorMargin: 0
+    floorMargin: '0'
   }
 }
 
@@ -71,7 +73,7 @@ function rateText(review: Review) {
  * order Flash reports.
  */
 function toleranceText(review: Review, order: unknown) {
-  const sent = `${review.floorMargin * 100}% sent`
+  const sent = `${marginPercent(review.floorMargin)}% sent`
   // After paying, what the order states; before, what the quote states. The check refused anything malformed.
   const stated = [
     statedTolerance(order),

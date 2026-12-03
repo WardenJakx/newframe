@@ -6536,9 +6536,16 @@ function normalizePercent(value) {
   if (value === undefined || String(value).trim() === "") {
     return;
   }
-  const parsed = Number(normalizeAmount(value));
+  const text = normalizeAmount(value);
+  const parsed = Number(text);
   if (!Number.isFinite(parsed) || parsed < 0) {
     return;
+  }
+  if (/^\d+(\.\d+)?$/.test(text)) {
+    const [whole = "0", fraction = ""] = text.split(".");
+    const padded = whole.padStart(3, "0");
+    const shifted = `${padded.slice(0, -2)}.${padded.slice(-2)}${fraction}`;
+    return shifted.replace(/^0+(?=\d)/, "").replace(/\.?0+$/, "") || "0";
   }
   return (parsed / 100).toString();
 }

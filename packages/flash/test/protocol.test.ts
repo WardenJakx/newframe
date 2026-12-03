@@ -26,4 +26,14 @@ describe('Flash quote body', () => {
       `${DESKTOP_BODY.slice(0, -1)},"evmUsePermit2":false}`
     )
   })
+
+  it('writes a small tolerance as a plain decimal, never in exponent form', () => {
+    const body = (slippage: string) =>
+      (buildFlashQuoteBody({ ...request, slippage }, { isDev: true }) as { maxSlippage?: string }).maxSlippage
+    expect(body('0.0001')).toBe('0.000001')
+    expect(body('0.0000000000000001')).toBe('0.000000000000000001')
+    expect(body('0.01')).toBe('0.0001')
+    expect(body('50')).toBe('0.5')
+    expect(body('0.7')).toBe('0.007')
+  })
 })

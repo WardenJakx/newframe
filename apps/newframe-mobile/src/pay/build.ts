@@ -6,8 +6,9 @@ import type { Holding } from '../data/flash.ts'
 import { currencyPrice, usePrices } from '../data/prices.ts'
 import { quoteSell, toFlashAsset } from '../data/pricing.ts'
 import type { Recipient } from './draft.ts'
-import { marginFor } from './margins.ts'
+import { marginFor, marginPercent } from './margins.ts'
 import { solveSpend } from './plan.ts'
+import { flashRefusal } from './refusal.ts'
 import type { Party, Review } from './review.ts'
 import { typedDataHash } from './typedData.ts'
 
@@ -41,6 +42,8 @@ export type ConversionResult =
   | { kind: 'ok'; review: Review }
   | { kind: 'not-enough' }
   | { kind: 'no-converge' }
+  | { kind: 'too-small' }
+  | { kind: 'no-route' }
   | { kind: 'error'; message: string }
 
 /** A first spend to quote: the typed amount at known prices, else ten dollars' worth; never more than is held. */
@@ -64,7 +67,7 @@ export async function conversionReview(
   } catch {
     return { kind: 'error', message: 'This balance cannot be used to pay.' }
   }
-  const floorMargin = marginFor(spend.symbol, receive.symbol)
+  const floorMargin = marginFor(spend.symbol, receive.symbol, spend.chainId !== deliveryChainId)
   let solved
   try {
     solved = await solveSpend({
@@ -75,7 +78,7 @@ export async function conversionReview(
           spend: toFlashAsset(spend),
           receive: toFlashAsset(receive),
           qty,
-          slippage: String(floorMargin * 100)
+          slippage: marginPercent(floorMargin)
         })
         return { outputAmount: result.quote.outputAmount, result }
       },
@@ -87,7 +90,7 @@ export async function conversionReview(
       maxSpend: spendable(holding.amount, spend.decimals)
     })
   } catch (error) {
-    return { kind: 'error', message: error instanceof Error ? error.message : 'Flash did not answer.' }
+    return flashRefusal(error) ?? { kind: 'error', message: 'Flash did not answer.' }
   }
   if (solved.kind !== 'ok') {
     return solved
@@ -117,16 +120,4 @@ export async function conversionReview(
       }
     }
   }
-}
-
-/** As on the desktop trade screen: the cost turns red when dollars arriving are more than 1% below dollars spent. */
-export function costIsHigh(review: Review) {
-  const quote = review.conversion?.quote
-  if (!quote) {
-    return false
-  }
-  const spent = Number(quote.inputNotional)
-  const arriving = Number(quote.outputNotional)
-  // With no dollar values to compare, warn rather than stay quiet.
-  return !(spent > 0 && arriving > 0) || arriving < spent * 0.99
 }

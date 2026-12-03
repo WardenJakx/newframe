@@ -33,7 +33,7 @@ describe('the spend for a typed amount', () => {
           amount,
           receiveDecimals,
           spendDecimals,
-          floorMargin: 0,
+          floorMargin: '0',
           probe,
           maxSpend: balance
         })
@@ -63,7 +63,7 @@ describe('the spend for a typed amount', () => {
       amount: '20',
       receiveDecimals: 6,
       spendDecimals: 6,
-      floorMargin: 0.01,
+      floorMargin: '0.01',
       probe: '5',
       maxSpend: '100'
     })
@@ -79,7 +79,7 @@ describe('the spend for a typed amount', () => {
           amount: '20',
           receiveDecimals: 6,
           spendDecimals: 6,
-          floorMargin: 0,
+          floorMargin: '0',
           probe: '5',
           maxSpend: '21'
         })
@@ -93,7 +93,7 @@ describe('the spend for a typed amount', () => {
           amount: '20',
           receiveDecimals: 6,
           spendDecimals: 6,
-          floorMargin: 0,
+          floorMargin: '0',
           probe: '5',
           maxSpend: '1000'
         })

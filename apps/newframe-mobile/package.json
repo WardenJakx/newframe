@@ -8,7 +8,7 @@
     "build:device-harness": "bun ./scripts/build.ts device-harness",
     "build:device": "bun ./scripts/build.ts device",
     "start": "expo start",
-    "test": "EXPO_PUBLIC_NEWFRAME_HARNESS=1 bun test --conditions react-native",
+    "test": "EXPO_PUBLIC_NEWFRAME_HARNESS=1 bun test --conditions react-native --path-ignore-patterns='**/*.release.test.ts' && bun test --conditions react-native release.test",
     "typecheck": "bun check"
   },
   "dependencies": {

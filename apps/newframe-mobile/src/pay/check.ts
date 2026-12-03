@@ -3,6 +3,7 @@ import { findFlashTypedData, flashObject } from '@newframe/flash/execution'
 import { Interface, getAddress, isAddress, parseUnits } from 'ethers'
 
 import { networkOf } from '../networks.ts'
+import { afterMargin, marginParts } from './margins.ts'
 import type { Review } from './review.ts'
 
 /** Thrown before Face ID when anything that would be signed or sent differs from what the person saw. */
@@ -171,6 +172,15 @@ export function statedTolerance(...payloads: unknown[]) {
   return found
 }
 
+/** Two margins written differently but equal (`0.0001`, `0.00010`); one too precise to read is not equal. */
+function sameMargin(stated: string, sent: string) {
+  try {
+    return marginParts(stated) === marginParts(sent)
+  } catch {
+    return false
+  }
+}
+
 const DECIMAL = /^\d+(\.\d+)?$/
 /** A stated value is only ever a decimal string or a finite number; anything else is not a statement Flash makes. */
 const decimalOf = (value: unknown) => {
@@ -240,8 +250,8 @@ export function checkConversion(review: Review, now = Date.now()) {
   }
   const delivered = raw(quote.outputAmount, review.receive.decimals)
   const floor = raw(review.amount, review.receive.decimals)
-  const marginPpm = BigInt(Math.round(review.floorMargin * 1_000_000))
-  ensure(delivered * (1_000_000n - marginPpm) >= floor * 1_000_000n, 'amount delivered')
+
+  ensure(afterMargin(delivered, review.floorMargin) >= floor, 'amount delivered')
   // Only an absent field means Flash states nothing. Wherever its answer carries one, a tolerance must be exactly the
   // one sent and a bound must meet the floor; any other value, of any type, refuses.
   for (const { field, value } of statedTolerance(conversion.flash, conversion.quote)) {
@@ -249,7 +259,7 @@ export function checkConversion(review: Review, now = Date.now()) {
     ensure(decimal !== undefined, 'price tolerance')
     ensure(
       field === 'maxSlippage'
-        ? Number(decimal) === review.floorMargin
+        ? sameMargin(decimal, review.floorMargin)
         : rawDown(decimal, review.receive.decimals) >= floor,
       'price tolerance'
     )

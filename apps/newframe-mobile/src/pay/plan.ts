@@ -3,6 +3,7 @@ import { formatUnits, parseUnits } from 'ethers'
 import { tokenFor, type Currency } from '../currencies.ts'
 import type { Holding } from '../data/flash.ts'
 import { networks } from '../networks.ts'
+import { afterMargin } from './margins.ts'
 
 /**
  * A held balance pays with no further question: the payer holds enough of the currency on the delivery network,
@@ -41,9 +42,6 @@ const PPM = 1_000_000n
 const OVERSHOOT_PPM = 1_000n
 const MAX_QUOTES = 10
 
-const net = (delivered: bigint, floorMargin: number) =>
-  (delivered * (PPM - BigInt(Math.round(floorMargin * 1_000_000)))) / PPM
-
 export type Solved<Q> =
   | { kind: 'ok'; qty: string; quote: Q }
   | { kind: 'not-enough' }
@@ -67,7 +65,8 @@ export async function solveSpend<Q extends { outputAmount: string }>({
   amount: string
   receiveDecimals: number
   spendDecimals: number
-  floorMargin: number
+  /** The margin as a fraction (a decimal string), taken off every quote before it is compared with the floor. */
+  floorMargin: string
   /** A first spend to quote, from which the pair's real rate is read. */
   probe: string
   /** The balance: a spend above it is not enough. */
@@ -77,7 +76,11 @@ export async function solveSpend<Q extends { outputAmount: string }>({
   const max = parseUnits(maxSpend, spendDecimals)
   const ask = async (spend: bigint) => {
     const quote = await quoteAt(formatUnits(spend, spendDecimals))
-    return { spend, quote, delivered: net(parseUnits(quote.outputAmount, receiveDecimals), floorMargin) }
+    return {
+      spend,
+      quote,
+      delivered: afterMargin(parseUnits(quote.outputAmount, receiveDecimals), floorMargin)
+    }
   }
   let current = await ask(parseUnits(probe, spendDecimals) > max ? max : parseUnits(probe, spendDecimals))
   let lower = 0n

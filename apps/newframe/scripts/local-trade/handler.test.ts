@@ -45,6 +45,7 @@ interface JsonBody {
   fillTransactionHash: string
   from: { asset: string }
   local: Record<string, unknown>
+  error?: unknown
   message: string
   ok: boolean
   order: OrderView
@@ -715,7 +716,8 @@ describe('local trade service handler', () => {
 
   it('reverts a fill that lands below the quote less its slippage, and fills one within it', async () => {
     for (const [maxSlippage, shortfall, expected] of [
-      ['0', '0.003', 'rejected'],
+      // The smallest tolerance an order can carry: a fill short by more is rejected.
+      ['0.000000000000000001', '0.003', 'rejected'],
       ['0.02', '0.01', 'filled'],
       // No tolerance named: the service's own default absorbs a small shortfall.
       [undefined, '0.003', 'filled']
@@ -743,6 +745,30 @@ describe('local trade service handler', () => {
       expect(lookup).toMatchObject({ normalizedStatus: expected })
       expect(sendTransaction.mock.calls).toHaveLength(expected === 'filled' ? 1 : 0)
     }
+  })
+
+  it('refuses a tolerance that is not a positive decimal, and one too small to route across networks, as Flash does', async () => {
+    for (const maxSlippage of ['0', '1e-7', '-0.01']) {
+      const refused = await requestQuote({ maxSlippage })
+      expect(refused.response.status).toBe(400)
+      expect(refused.body.error).toEqual({
+        code: 'VALIDATION_ERROR',
+        message: 'Request validation failed',
+        details: { maxSlippage: ['maxSlippage must be a positive decimal'] }
+      })
+    }
+    const crossChain = {
+      contraAsset: FLASH_BASE_USDC_ADDRESS,
+      contraChain: 'base',
+      recipientAddress: FUNDER_ADDRESS
+    }
+    const unrouted = await requestQuote({ ...crossChain, maxSlippage: '0.000099' })
+    expect(unrouted.response.status).toBe(404)
+    expect(unrouted.body.error).toEqual({
+      code: 'NOT_FOUND',
+      message: 'flash quote failed: no bridge routes available for this cross-chain transfer'
+    })
+    expect((await requestQuote({ ...crossChain, maxSlippage: '0.0001' })).response.status).toBe(200)
   })
 
   it('uses the settlement contract native token address for ETH output', async () => {
