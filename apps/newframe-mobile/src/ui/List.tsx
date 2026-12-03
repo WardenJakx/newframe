@@ -50,7 +50,7 @@ export function Row({
       {value || detail ? (
         <View style={styles.end}>
           {value ? (
-            <Text variant='numeric' tone={valueTone}>
+            <Text variant='numeric' tone={valueTone} numberOfLines={1} adjustsFontSizeToFit>
               {value}
             </Text>
           ) : null}
@@ -114,8 +114,9 @@ const styles = StyleSheet.create({
   raised: { backgroundColor: color['bg-secondary'] },
   row: { flexDirection: 'row', alignItems: 'center', gap: space[6], minHeight: size['list-row'] },
   divided: { borderTopWidth: border.thin, borderTopColor: color['border-subtle'] },
-  middle: { flex: 1, gap: space[1] },
-  end: { alignItems: 'flex-end', gap: space[1] },
+  // The name keeps its width; a long exact amount on the right shrinks to fit instead.
+  middle: { flexGrow: 1, flexShrink: 0, gap: space[1] },
+  end: { alignItems: 'flex-end', gap: space[1], flexShrink: 1 },
   keyValue: {
     flexDirection: 'row',
     justifyContent: 'space-between',
