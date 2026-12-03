@@ -100,7 +100,9 @@ function dependencies(canonicalStore = store) {
       lock: mock(),
       summary: mock(() => ({ exists: false, unlocked: false })),
       unlock: mock(() => ''),
-      unlockWithKey: mock(() => '')
+      unlockWithKey: mock(() => ''),
+      confirm: mock(),
+      confirmKey: mock()
     }
   }
 }

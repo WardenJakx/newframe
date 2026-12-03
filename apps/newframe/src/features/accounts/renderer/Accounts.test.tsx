@@ -245,11 +245,14 @@ describe('Accounts profile controls', () => {
 
     await user.click(screen.getByRole('button', { name: 'Primary account actions' }))
     await user.click(screen.getByRole('button', { name: 'Export private key' }))
+    expect(screen.getByRole('button', { name: 'Export Primary' }).hasAttribute('disabled')).toBe(true)
+    await user.type(screen.getByLabelText('Newframe password'), 'harness password')
     await user.click(screen.getByRole('button', { name: 'Export Primary' }))
     await user.click(await screen.findByRole('button', { name: 'Copy key' }))
 
     expect(capability.exportAccountPrivateKey.mock.calls.at(-1)?.[0]).toEqual({
-      accountId: hotAccount.address
+      accountId: hotAccount.address,
+      confirmation: { method: 'password', password: 'harness password' }
     })
     expect(capability.writeClipboard.mock.calls.at(-1)?.[0]).toEqual({
       text: privateKey
@@ -279,6 +282,8 @@ describe('Accounts profile controls', () => {
     )
     await user.click(screen.getByRole('button', { name: 'Primary account actions' }))
     await user.click(screen.getByRole('button', { name: 'Export private key' }))
+    expect(screen.getByRole('button', { name: 'Export Primary' }).hasAttribute('disabled')).toBe(true)
+    await user.type(screen.getByLabelText('Newframe password'), 'harness password')
     await user.click(screen.getByRole('button', { name: 'Export Primary' }))
     await user.click(screen.getByRole('button', { name: 'Back to accounts' }))
 

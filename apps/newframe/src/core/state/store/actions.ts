@@ -1,9 +1,9 @@
+import { ADDRESS_BOOK_NAME_MAX_LENGTH } from '@newframe/schema/addressBook'
 import log from 'electron-log'
 import type { Draft } from 'immer'
 import { v5 as uuidv5 } from 'uuid'
 
 import {
-  ADDRESS_BOOK_NAME_MAX_LENGTH,
   DEFAULT_PROFILE_ID,
   DEFAULT_PROFILE_NAME,
   getProfileAccountIds,

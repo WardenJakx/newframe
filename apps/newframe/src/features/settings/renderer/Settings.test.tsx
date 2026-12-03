@@ -73,6 +73,7 @@ function renderSettings(runtime: BiometricRuntime) {
     <Settings
       capability={settingsCapability}
       onBack={mock()}
+      onMoveToPhone={mock()}
       onPostLockNavigation={onPostLockNavigation}
       onSelectedChainChange={mock()}
       selectedChainId={0}

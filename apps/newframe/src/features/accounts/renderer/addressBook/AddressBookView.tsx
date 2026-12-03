@@ -1,3 +1,4 @@
+import { ADDRESS_BOOK_NAME_MAX_LENGTH } from '@newframe/schema/addressBook'
 import { Button } from '@newframe/ui/button'
 import { Field } from '@newframe/ui/field'
 import { HoverSwapText } from '@newframe/ui/hover-swap-text'
@@ -11,7 +12,6 @@ import { Text } from '@newframe/ui/text'
 import { useRef } from 'react'
 
 import { cva } from '../../../../../generated/styled-system/css/cva.js'
-import { ADDRESS_BOOK_NAME_MAX_LENGTH } from '../../../../app/contracts/state/main.ts'
 import type { ClipboardCapability } from '../../../../shared/renderer/capabilities.ts'
 import { AddressAvatar } from '../../../../shared/renderer/ui/AddressAvatar.tsx'
 import { shortAddress } from '../../../../shared/renderer/ui/AddressIdentity.tsx'

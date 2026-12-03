@@ -60,6 +60,7 @@ const trezorDerivation = (value: string | undefined): 'standard' | 'legacy' | 't
 export interface SettingsProps {
   capability: Pick<SettingsCapability, 'update' | 'restart'>
   onBack: () => void
+  onMoveToPhone: () => void
   onPostLockNavigation: () => void
   onSelectedChainChange: (chainId: number) => void
   selectedChainId: number
@@ -69,6 +70,7 @@ export interface SettingsProps {
 export function Settings({
   capability,
   onBack,
+  onMoveToPhone,
   onPostLockNavigation,
   onSelectedChainChange,
   selectedChainId,
@@ -251,6 +253,7 @@ export function Settings({
       onBack={onBack}
       onBiometricUnlockChange={(enabled) => void setBiometricUnlock(enabled)}
       onLock={() => void lockWallet()}
+      onMoveToPhone={onMoveToPhone}
       onReset={(scope) => void resetWallet(scope)}
       onRestart={() => void capability.restart()}
       onShowTestnetsChange={setShowTestnets}

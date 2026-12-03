@@ -265,6 +265,9 @@ it('owns account creation and authorized hardware sessions while keeping all onb
       (_address: string, done: (error: unknown, value?: { type: string; value: string }) => void) =>
         done(null, { type: 'privateKey', value: '0xcallback-secret' })
     ),
+    confirmPassword: mock((_confirmation: unknown, done: (error: unknown, value?: boolean) => void) =>
+      done(null, true)
+    ),
     get: mock(() => undefined),
     newPhrase: mock((done: (error: unknown, value?: string) => void) => {
       phraseCallback = done

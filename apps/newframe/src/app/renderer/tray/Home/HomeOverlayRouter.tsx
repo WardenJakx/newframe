@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode 
 import { cva } from '../../../../../generated/styled-system/css/cva.js'
 import { Accounts } from '../../../../features/accounts/renderer/Accounts.tsx'
 import { AddressBook } from '../../../../features/accounts/renderer/addressBook/AddressBook.tsx'
+import { MoveToPhone } from '../../../../features/accounts/renderer/MoveToPhone.tsx'
 import { Receive } from '../../../../features/accounts/renderer/Receive.tsx'
 import { AddChain } from '../../../../features/chains/renderer/AddChain.tsx'
 import { Chains } from '../../../../features/chains/renderer/Chains.tsx'
@@ -207,12 +208,19 @@ function OverlayRoute({
         <Settings
           capability={capabilities.settings}
           onBack={backToMenu}
+          onMoveToPhone={() => {
+            if (activeRef.current) {
+              push({ type: 'moveToPhone' })
+            }
+          }}
           onPostLockNavigation={() => openOverlay({ type: 'menu' })}
           onSelectedChainChange={setSelectedChainId}
           selectedChainId={selectedChainId}
           security={capabilities.security}
         />
       )
+    case 'moveToPhone':
+      return <MoveToPhone capability={capabilities.accounts} onBack={closeOverlay} />
     case 'about':
       return <About capability={capabilities.settings} onBack={backToMenu} />
     case 'requests':

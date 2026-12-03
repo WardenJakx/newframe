@@ -42,6 +42,7 @@ export function Accounts({ capability, camera, onClose }: AccountsProps) {
         />
       }
       state={controller.state}
+      touchId={controller.touchId}
     />
   )
 }

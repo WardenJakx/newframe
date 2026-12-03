@@ -180,7 +180,7 @@ class Biometrics {
     })
   }
 
-  async unlock(payload: BiometricUnlockPayload) {
+  async unlock(payload: BiometricUnlockPayload, reason = 'unlock Newframe') {
     const biometric = this.read()
 
     if (payload.method !== biometric.method) {
@@ -191,7 +191,7 @@ class Biometrics {
       if (biometric.method !== 'native') {
         throw new Error('Biometric unlock method mismatch')
       }
-      await promptTouchID('unlock Newframe')
+      await promptTouchID(reason)
       return electronSafeStorage!.decryptString(Buffer.from(biometric.encryptedKey, 'base64'))
     }
 

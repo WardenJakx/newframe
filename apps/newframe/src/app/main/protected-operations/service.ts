@@ -34,8 +34,10 @@ import type {
 } from '../../../platform/signing/signers/Signer/index.ts'
 import type { Callback } from '../../../shared/domain/async.ts'
 import type { RPCRequestCallback, RPCRequestPayload } from '../../../shared/domain/rpc.ts'
+import type { PasswordConfirmation } from '../../contracts/operations.ts'
 import { isAiSessionActive, type AiSessionClientSource } from '../gateway/requestSource.ts'
-import { exportProtectedPrivateKey } from './secrets.ts'
+import { exportForPhone } from './phoneExport.ts'
+import { exportProtectedPrivateKey, type SecretPorts } from './secrets.ts'
 type AccountHandle = NonNullable<ReturnType<AccountRequestPort['getFrameAccount']>>
 const arrayValue = (value: unknown): unknown[] => (Array.isArray(value) ? value : [])
 
@@ -46,17 +48,22 @@ export class ProtectedOperationsService {
     private readonly connection: Pick<Chains, 'send'>,
     private readonly store: CanonicalStoreReader,
     private readonly getNonce: (data: TransactionData, respond: RPCRequestCallback) => void,
-    private readonly exportSecret?: (address: string) => Promise<{ type: string; value: string }>
+    private readonly secrets?: SecretPorts
   ) {}
 
-  async exportPrivateKey(accountId: string): Promise<string | undefined> {
-    if (!this.exportSecret) {
+  private secretPorts() {
+    if (!this.secrets) {
       throw new Error('Private key export is unavailable')
     }
-    return exportProtectedPrivateKey(accountId, {
-      snapshot: () => this.store.getState().main,
-      exportSecret: this.exportSecret
-    })
+    return { ...this.secrets, snapshot: () => this.store.getState().main }
+  }
+
+  exportPrivateKey(accountId: string, confirmation: PasswordConfirmation): Promise<string | undefined> {
+    return exportProtectedPrivateKey(accountId, confirmation, this.secretPorts())
+  }
+
+  exportForPhone(accountIds: string[], password: string): Promise<string[] | undefined> {
+    return exportForPhone(accountIds, password, this.secretPorts())
   }
 
   submitRawTransaction(payload: RPCRequestPayload, respond: RPCRequestCallback, chain: Chain) {

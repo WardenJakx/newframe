@@ -179,7 +179,7 @@ it('acknowledges a real command and projects its completion only to the owning w
   const tokens = createTokenService({ lookup: async () => undefined, operations, store: store.store })
   const services = {
     accounts: { current: () => null, get: () => undefined },
-    protectedOperations: { exportPrivateKey: async () => undefined },
+    protectedOperations: { exportPrivateKey: async () => undefined, exportForPhone: async () => undefined },
     airgap: {} as OperationServices['airgap'],
     safes: {} as OperationServices['safes'],
     accountMutations: {} as OperationServices['accountMutations'],

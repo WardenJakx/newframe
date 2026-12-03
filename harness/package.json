@@ -10,10 +10,12 @@
     "@metamask/browser-passworder": "catalog:",
     "@newframe/desktop-api": "workspace:*",
     "@newframe/flash": "workspace:*",
+    "@newframe/schema": "workspace:*",
     "@ngraveio/bc-ur": "catalog:",
     "ethers": "catalog:",
     "@safe-global/safe-smart-account": "1.5.0",
     "fflate": "catalog:",
+    "qr": "0.7.0",
     "qrcode": "catalog:"
   },
   "devDependencies": {

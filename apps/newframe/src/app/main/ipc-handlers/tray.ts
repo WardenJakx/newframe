@@ -10,6 +10,7 @@ import {
   FlashQuoteResultSchema,
   KeystoreLocateResultSchema,
   type AddressChainUsageQuery,
+  type AccountPhoneExportQuery,
   type AccountPrivateKeyExportQuery,
   type CommandMap,
   type CommandResult,
@@ -24,6 +25,7 @@ import {
   type TrayContextMenuCommand,
   type TokenLookupQuery
 } from '../../contracts/operations.ts'
+import { PasswordConfirmationError } from '../protected-operations/secrets.ts'
 
 export type TrayOperationContext = AuthorizationContext & {
   source: import('../gateway/requestSource.ts').NewframeInternalSource
@@ -33,7 +35,7 @@ export interface OperationServices {
   rabby?: import('../../../features/accounts/main/rabby/service.ts').RabbyImportService
   protectedOperations: Pick<
     import('../protected-operations/service.ts').ProtectedOperationsService,
-    'exportPrivateKey'
+    'exportPrivateKey' | 'exportForPhone'
   >
   airgap: import('../../../features/accounts/main/airgap/service.ts').AirGapService
   accounts: {
@@ -149,6 +151,13 @@ function signingUiContext(
       }
     }
   }
+}
+
+function confirmationFailure(error: unknown) {
+  if (error instanceof PasswordConfirmationError) {
+    return { ok: false, error: 'confirmation_failed', message: error.message } as const
+  }
+  throw error
 }
 
 const operationCommandAcknowledgement = (accepted: boolean | void) =>
@@ -779,14 +788,34 @@ export function createOperationRegistry(services: OperationServices) {
     'account.private-key-export': defineQuery('account.private-key-export', {
       roles: ['main-tray'],
       entrypoints: ['tray'],
-      async handle({ accountId }: AccountPrivateKeyExportQuery) {
-        const privateKey = await services.protectedOperations.exportPrivateKey(accountId)
-        if (!privateKey) {
-          return { ok: false, error: 'account_not_found', message: 'Account was not found.' } as const
+      async handle({ accountId, confirmation }: AccountPrivateKeyExportQuery) {
+        try {
+          const privateKey = await services.protectedOperations.exportPrivateKey(accountId, confirmation)
+          if (!privateKey) {
+            return { ok: false, error: 'account_not_found', message: 'Account was not found.' } as const
+          }
+          return { ok: true, privateKey } as const
+        } catch (error) {
+          return confirmationFailure(error)
         }
-        return { ok: true, privateKey } as const
       },
       failure: { ok: false, error: 'export_failed', message: 'Could not export the private key.' }
+    }),
+    'account.phone-export': defineQuery('account.phone-export', {
+      roles: ['main-tray'],
+      entrypoints: ['tray'],
+      async handle({ accountIds, password }: AccountPhoneExportQuery) {
+        try {
+          const frames = await services.protectedOperations.exportForPhone(accountIds, password)
+          if (!frames) {
+            return { ok: false, error: 'account_not_found', message: 'Account was not found.' } as const
+          }
+          return { ok: true, frames } as const
+        } catch (error) {
+          return confirmationFailure(error)
+        }
+      },
+      failure: { ok: false, error: 'export_failed', message: 'Could not build the code for your phone.' }
     }),
     'seed.generate': defineQuery('seed.generate', {
       roles: ['main-tray'],

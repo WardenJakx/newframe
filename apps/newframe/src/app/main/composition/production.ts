@@ -183,7 +183,7 @@ export interface ProductionCapabilityAdapters {
         commit: (signers: Signer[]) => T
       ): T
     }
-    protectedOperations: { exportSecret(address: string): Promise<{ type: string; value: string }> }
+    protectedOperations: import('../protected-operations/secrets.ts').SecretPorts
     dispose(): void
   }
   chain: Pick<ChainServicePorts, 'rpcMatchesChain'> & {
@@ -200,10 +200,10 @@ function createProductionProvider(
   reveal: RevealService,
   requests: RequestService,
   safeTransactions: SafeTransactionPort,
-  exportSecret: NonNullable<import('../ipc-handlers/rpc.ts').RpcIpcHandlerDependencies['exportSecret']>
+  secrets: import('../protected-operations/secrets.ts').SecretPorts
 ) {
   return new RpcIpcHandlers({
-    exportSecret,
+    secrets,
     origins: createProductionOriginsService(store, accounts, requests),
     accounts,
     chains,
@@ -295,7 +295,7 @@ export function createProductionCapabilities(
     reveal,
     requestService,
     safeTransactions,
-    (address) => adapters.accountOnboarding.protectedOperations.exportSecret(address)
+    adapters.accountOnboarding.protectedOperations
   )
   const requestApprovals = createRequestApprovalAdapter(provider.protectedOperations)
   const resolveName = (name: string) => nameResolution.resolveAddress(name)

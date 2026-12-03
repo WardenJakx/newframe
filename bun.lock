@@ -33,6 +33,7 @@
         "@metamask/eth-sig-util": "^8.2.0",
         "@newframe/desktop-api": "workspace:*",
         "@newframe/flash": "workspace:*",
+        "@newframe/schema": "workspace:*",
         "@newframe/ui": "workspace:*",
         "@ngraveio/bc-ur": "catalog:",
         "@scure/bip32": "^2.2.0",
@@ -47,7 +48,6 @@
         "electron-log": "^5.4.4",
         "ethereum-blockies-base64": "1.0.2",
         "ethers": "catalog:",
-        "fflate": "catalog:",
         "gridplus-sdk": "^4.0.0",
         "hotkeys-js": "^4.0.4",
         "immer": "^11.1.11",
@@ -84,6 +84,7 @@
         "electron-builder": "26.15.2",
         "electron-devtools-installer": "4.0.0",
         "events": "catalog:",
+        "fflate": "catalog:",
         "knip": "6.16.1",
         "node-gyp": "^12.3.0",
         "playwright-core": "catalog:",
@@ -130,10 +131,12 @@
         "@metamask/browser-passworder": "catalog:",
         "@newframe/desktop-api": "workspace:*",
         "@newframe/flash": "workspace:*",
+        "@newframe/schema": "workspace:*",
         "@ngraveio/bc-ur": "catalog:",
         "@safe-global/safe-smart-account": "1.5.0",
         "ethers": "catalog:",
         "fflate": "catalog:",
+        "qr": "0.7.0",
         "qrcode": "catalog:",
       },
       "devDependencies": {
@@ -166,6 +169,20 @@
         "@types/bun": "catalog:",
         "@types/node": "catalog:",
         "@types/ws": "catalog:",
+        "typescript": "catalog:",
+      },
+    },
+    "packages/schema": {
+      "name": "@newframe/schema",
+      "version": "0.1.0",
+      "dependencies": {
+        "@metamask/browser-passworder": "catalog:",
+        "@ngraveio/bc-ur": "catalog:",
+        "fflate": "catalog:",
+        "zod": "catalog:",
+      },
+      "devDependencies": {
+        "@types/bun": "catalog:",
         "typescript": "catalog:",
       },
     },
@@ -468,6 +485,8 @@
     "@newframe/flash": ["@newframe/flash@workspace:packages/flash"],
 
     "@newframe/harness": ["@newframe/harness@workspace:harness"],
+
+    "@newframe/schema": ["@newframe/schema@workspace:packages/schema"],
 
     "@newframe/ui": ["@newframe/ui@workspace:packages/ui"],
 

@@ -1,6 +1,5 @@
+import { ADDRESS_BOOK_NAME_MAX_LENGTH } from '@newframe/schema/addressBook'
 import { getAddress, isAddress } from 'ethers'
-
-import { ADDRESS_BOOK_NAME_MAX_LENGTH } from '../../../../app/contracts/state/main.ts'
 
 export interface SafeAddressBookCsv {
   entries: { address: string; name: string }[]

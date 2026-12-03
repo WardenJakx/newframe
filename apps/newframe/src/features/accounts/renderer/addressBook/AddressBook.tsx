@@ -1,9 +1,9 @@
+import { ADDRESS_BOOK_NAME_MAX_LENGTH } from '@newframe/schema/addressBook'
 import { getAddress, isAddress } from 'ethers'
 import { useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 
 import type { CommandResult } from '../../../../app/contracts/operations.ts'
-import { ADDRESS_BOOK_NAME_MAX_LENGTH } from '../../../../app/contracts/state/main.ts'
 import type { MainTrayProjection } from '../../../../platform/state-sync/contract/projections.ts'
 import { useWalletSelector } from '../../../../platform/state-sync/renderer/useAppSelector.tsx'
 import { parseSafeAddressBookCsv, type SafeAddressBookCsv } from '../../domain/addressBook/safeCsv.ts'

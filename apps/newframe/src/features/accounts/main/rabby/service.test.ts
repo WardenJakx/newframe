@@ -57,7 +57,9 @@ function setup(
         },
         summary: () => ({ exists: true, unlocked: key !== null }),
         unlock: () => key!,
-        unlockWithKey: () => key!
+        unlockWithKey: () => key!,
+        confirm: () => {},
+        confirmKey: () => {}
       }
     },
     [],
