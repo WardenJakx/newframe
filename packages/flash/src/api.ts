@@ -68,9 +68,7 @@ export function flashBaseUrl(runtime: FlashRuntime = flashRuntimeFromEnv()): str
 /** The phone passes its base URL; the desktop reads it from the environment. */
 export function flashWebSocketUrl(runtime?: FlashRuntime, baseUrl = flashBaseUrl(runtime)) {
   const url = new URL(baseUrl)
-  url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
-  url.pathname = `${url.pathname.replace(/\/$/, '')}/ws`
-  return url.toString()
+  return `${url.protocol === 'https:' ? 'wss:' : 'ws:'}//${url.host}${url.pathname.replace(/\/$/, '')}/ws${url.search}${url.hash}`
 }
 
 export function flashHeaders(runtime: FlashRuntime = flashRuntimeFromEnv(), baseUrl = flashBaseUrl(runtime)) {

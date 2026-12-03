@@ -19,7 +19,8 @@ const WEBSOCKET_CLOSING = 2
 
 export type FlashOrderStreamOptions = {
   apiKey: string
-  createSocket?: FlashWebSocketFactory
+  /** Callers choose the socket: the desktop routes through its internet lock, the phone uses the platform one. */
+  createSocket: FlashWebSocketFactory
   funderAddress: string
   onAvailabilityChange?: (available: boolean) => void
   onError?: (error: unknown) => void
@@ -91,7 +92,7 @@ export class FlashOrderStream {
 
     let socket: FlashWebSocket
     try {
-      socket = (this.options.createSocket ?? ((url) => new WebSocket(url)))(this.options.url)
+      socket = this.options.createSocket(this.options.url)
     } catch (error) {
       this.options.onError?.(error)
       this.scheduleReconnect()
@@ -211,6 +212,10 @@ export class FlashOrderStream {
         if (socket.terminate) {
           socket.terminate()
         } else {
+          // A WHATWG close() waits for a closing handshake a dead connection never answers: drop it and reconnect now.
+          this.socket = undefined
+          this.setAvailable(false)
+          this.scheduleReconnect()
           socket.close()
         }
       }
