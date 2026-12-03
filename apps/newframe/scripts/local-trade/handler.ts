@@ -30,7 +30,9 @@ import {
   Interface,
   JsonRpcProvider,
   MaxUint256,
+  Signature,
   Wallet,
+  formatUnits,
   getAddress,
   isAddress,
   parseUnits,
@@ -58,6 +60,7 @@ interface LocalQuoteRecord {
 
 interface LocalOrderRecord {
   accountAddress: string
+  permit?: { typedData: string; signature: string }
   recipientAddress: string
   bridgeQuoteId?: string
   cancellable: boolean
@@ -128,7 +131,15 @@ function persistOrder(order: LocalOrderRecord) {
 
 const erc20Interface = new Interface([
   'function allowance(address owner,address spender) view returns (uint256)',
-  'function approve(address spender,uint256 amount) returns (bool)'
+  'function approve(address spender,uint256 amount) returns (bool)',
+  'function balanceOf(address owner) view returns (uint256)'
+])
+const permitInterface = new Interface([
+  'function DOMAIN_SEPARATOR() view returns (bytes32)',
+  'function nonces(address owner) view returns (uint256)',
+  'function name() view returns (string)',
+  'function version() view returns (string)',
+  'function permit(address owner,address spender,uint256 value,uint256 deadline,uint8 v,bytes32 r,bytes32 s)'
 ])
 const wethInterface = new Interface(['function deposit() payable'])
 const settlementInterface = new Interface([
@@ -581,6 +592,84 @@ async function buildApprovalAction({
   }
 }
 
+async function readToken(token: string, data: string) {
+  try {
+    return await provider().call({ to: token, data })
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Like Flash, a token that implements EIP-2612 is approved by a signed permit instead of a transaction.
+ * Returns null for tokens without one (MockUSDC, WETH), so their quotes keep the approval transaction.
+ */
+async function buildPermitTypedData({
+  accountAddress,
+  amountRaw,
+  expiresAt,
+  spentAsset
+}: {
+  accountAddress: string
+  amountRaw: bigint
+  expiresAt: string
+  spentAsset: FlashAsset
+}) {
+  const asset = settlementSpentAsset(spentAsset)
+  if (asset.isNative || !asset.address) {
+    return null
+  }
+  const token = checksumAddress(asset.address, `${asset.symbol} token`)
+  const owner = checksumAddress(accountAddress, 'funder')
+  const [separator, nonce, name, version] = await Promise.all([
+    readToken(token, permitInterface.encodeFunctionData('DOMAIN_SEPARATOR')),
+    readToken(token, permitInterface.encodeFunctionData('nonces', [owner])),
+    readToken(token, permitInterface.encodeFunctionData('name')),
+    readToken(token, permitInterface.encodeFunctionData('version'))
+  ])
+  if (!separator || BigInt(separator) === 0n || !nonce || !name) {
+    return null
+  }
+  return JSON.stringify({
+    domain: {
+      name: permitInterface.decodeFunctionResult('name', name)[0] as string,
+      version: version ? (permitInterface.decodeFunctionResult('version', version)[0] as string) : '1',
+      chainId: FLASH_ANVIL_CHAIN_ID,
+      verifyingContract: token
+    },
+    primaryType: 'Permit',
+    types: {
+      EIP712Domain: [
+        { name: 'name', type: 'string' },
+        { name: 'version', type: 'string' },
+        { name: 'chainId', type: 'uint256' },
+        { name: 'verifyingContract', type: 'address' }
+      ],
+      Permit: [
+        { name: 'owner', type: 'address' },
+        { name: 'spender', type: 'address' },
+        { name: 'value', type: 'uint256' },
+        { name: 'nonce', type: 'uint256' },
+        { name: 'deadline', type: 'uint256' }
+      ]
+    },
+    message: {
+      owner,
+      spender: checksumAddress(LOCAL_MOCK_FLASH_SETTLEMENT_ADDRESS, 'settlement'),
+      value: amountRaw.toString(),
+      nonce: (permitInterface.decodeFunctionResult('nonces', nonce)[0] as bigint).toString(),
+      deadline: String(Math.floor(Date.parse(expiresAt) / 1000) + 3600)
+    }
+  })
+}
+
+function parseTypedDataJson(value: string) {
+  const typedData = objectRecord(JSON.parse(value))
+  const types = { ...objectRecord(typedData.types) } as Record<string, Array<{ name: string; type: string }>>
+  delete types.EIP712Domain
+  return { domain: objectRecord(typedData.domain), types, message: objectRecord(typedData.message) }
+}
+
 function buildSteps({
   approvalAction,
   orderType,
@@ -754,7 +843,7 @@ async function buildQuote(body: Record<string, unknown>) {
     !chains.isCrossChain && spentAsset.isNative
       ? buildWrapAction({ accountAddress, amount: qty, amountRaw: inputAmountRaw })
       : null
-  const approvalAction = chains.isCrossChain
+  const approvalNeeded = chains.isCrossChain
     ? null
     : await buildApprovalAction({
         accountAddress,
@@ -762,6 +851,15 @@ async function buildQuote(body: Record<string, unknown>) {
         amountRaw: inputAmountRaw,
         spentAsset
       })
+  const permitTypedData = approvalNeeded
+    ? await buildPermitTypedData({
+        accountAddress,
+        amountRaw: inputAmountRaw,
+        expiresAt: new Date(Date.now() + 30_000).toISOString(),
+        spentAsset
+      })
+    : null
+  const approvalAction = permitTypedData ? null : approvalNeeded
   const spentUsdRate = mockUsdRates[spentAsset.symbol] || 1
   const receiveUsdRate = mockUsdRates[receiveAsset.symbol] || 1
   const outputAmount = formatAmount((amount * spentUsdRate * 0.9992) / receiveUsdRate, receiveAsset)
@@ -850,7 +948,7 @@ async function buildQuote(body: Record<string, unknown>) {
     wrap,
     evm: {
       approveTx: approvalAction?.tx ?? null,
-      permitTypedData: null,
+      permitTypedData,
       orderTypedData: JSON.stringify(typedData)
     },
     svm: null,
@@ -1022,6 +1120,21 @@ function validateSubmitBody(quoteRecord: LocalQuoteRecord, body: Record<string, 
     if (body.evmPermitTypedData !== expectedPermitTypedData || !body.evmPermitSignature) {
       validationError('Local Flash submit requires the quoted permit typed data and signature')
     }
+    const permit = parseTypedDataJson(stringValue(expectedPermitTypedData))
+    let signer = ''
+    try {
+      signer = verifyTypedData(
+        permit.domain,
+        permit.types,
+        permit.message,
+        stringValue(body.evmPermitSignature)
+      )
+    } catch {
+      validationError('Local Flash permit signature is invalid')
+    }
+    if (signer.toLowerCase() !== stringValue(quoteBody.funderAddress).toLowerCase()) {
+      validationError('Local Flash permit signature does not match funderAddress')
+    }
   } else if (body.evmPermitTypedData !== undefined || body.evmPermitSignature !== undefined) {
     validationError('Local Flash submit must not include permit fields when the quote has no permit')
   }
@@ -1039,6 +1152,9 @@ function storeOrder(quoteRecord: LocalQuoteRecord, body: Record<string, unknown>
   const order: LocalOrderRecord = {
     accountAddress,
     recipientAddress: localRecipientAddress(quoteRecord.body, accountAddress),
+    ...(typeof body.evmPermitTypedData === 'string' && typeof body.evmPermitSignature === 'string'
+      ? { permit: { typedData: body.evmPermitTypedData, signature: body.evmPermitSignature } }
+      : {}),
     bridgeQuoteId: stringValue(quoteRecord.response.bridgeQuoteId) || undefined,
     cancellable: orderType !== FLASH_MARKET_ORDER_TYPE || chains.isCrossChain,
     chain: getFlashChainSlug(chains.spentChainId),
@@ -1090,7 +1206,27 @@ async function fillMarketOrder(orderId: string) {
       inputAmountRaw,
       outputAmountRaw
     ])
-    const tx = await wallet().sendTransaction({
+    const solver = wallet()
+    if (order.permit) {
+      const { message } = parseTypedDataJson(order.permit.typedData)
+      const { v, r, s: signatureS } = Signature.from(order.permit.signature)
+      const permitTx = await solver.sendTransaction({
+        to: inputToken,
+        data: permitInterface.encodeFunctionData('permit', [
+          message.owner,
+          message.spender,
+          message.value,
+          message.deadline,
+          v,
+          r,
+          signatureS
+        ])
+      })
+      if ((await permitTx.wait(1))?.status !== 1) {
+        throw new Error(`Local Flash permit failed: ${permitTx.hash}`)
+      }
+    }
+    const tx = await solver.sendTransaction({
       to: checksumAddress(LOCAL_MOCK_FLASH_SETTLEMENT_ADDRESS, 'settlement'),
       data
     })
@@ -1119,6 +1255,38 @@ async function fillMarketOrder(orderId: string) {
       updatedAt: nowIso()
     })
   }
+}
+
+/** Flash's balances call: every holding on the local network with its dollar value, the phone's only price source. */
+async function localBalances(address: string) {
+  const owner = checksumAddress(address, 'balance owner')
+  const rows = await Promise.all(
+    getFlashAssetsForChain(FLASH_ANVIL_CHAIN_ID).map(async (asset) => {
+      const raw = asset.isNative
+        ? await provider().getBalance(owner)
+        : (erc20Interface.decodeFunctionResult(
+            'balanceOf',
+            await provider().call({
+              to: checksumAddress(asset.address || '', `${asset.symbol} token`),
+              data: erc20Interface.encodeFunctionData('balanceOf', [owner])
+            })
+          )[0] as bigint)
+      const balance = formatUnits(raw, asset.decimals)
+      return {
+        chain: LOCAL_CHAIN_SLUG,
+        address: toFlashApiAssetAddress(asset),
+        symbol: asset.symbol,
+        tokenDecimals: asset.decimals,
+        balance,
+        notional: formatNotional(Number(balance) * (mockUsdRates[asset.symbol] ?? 1)),
+        priceChange24h: null,
+        imageUrl: '',
+        isNative: asset.isNative,
+        raw
+      }
+    })
+  )
+  return { balances: rows.filter((row) => row.raw > 0n).map(({ raw: _raw, ...row }) => row) }
 }
 
 function parseOrderRoute(pathname: string) {
@@ -1233,6 +1401,11 @@ export async function handleLocalTradeRequest(req: Request) {
       }
 
       return jsonResponse({ orderId: order.orderId, order: orderResponse(order) })
+    }
+
+    const balancesRoute = url.pathname.match(/^\/v1\/balances\/([^/]+)$/)
+    if (req.method === 'GET' && balancesRoute) {
+      return jsonResponse(await localBalances(decodeURIComponent(balancesRoute[1])))
     }
 
     if (req.method === 'GET' && url.pathname === '/v1/orders') {
