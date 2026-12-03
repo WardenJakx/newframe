@@ -59,7 +59,7 @@ export const phoneSizingTokens = {
   'nf-phone-size-icon': 21,
   'nf-phone-size-check': 26,
   'nf-phone-size-avatar-small': 30,
-  'nf-phone-size-pill': 42,
+  'nf-phone-size-pill': 44,
   'nf-phone-size-icon-button': 44,
   'nf-phone-size-avatar': 44,
   'nf-phone-size-input': 50,

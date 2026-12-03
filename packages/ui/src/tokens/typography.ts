@@ -29,16 +29,14 @@ export const typographyTokens = {
 /** The phone's type scale. Desktop text runs too small for a phone; the web preset does not read these. */
 export const phoneTypographyTokens = {
   'nf-phone-font-size-caption': 12,
-  'nf-phone-font-size-detail': 13,
   'nf-phone-font-size-supporting': 14,
-  'nf-phone-font-size-label': 15,
-  'nf-phone-font-size-body': 16,
-  'nf-phone-font-size-text': 17,
+  'nf-phone-font-size-label': 16,
+  'nf-phone-font-size-body': 17,
   'nf-phone-font-size-control': 18,
   'nf-phone-font-size-heading': 21,
   'nf-phone-font-size-keypad': 29,
   'nf-phone-font-size-title': 30,
-  'nf-phone-font-size-amount-fraction': 35,
+  'nf-phone-font-size-display-fraction': 35,
   'nf-phone-font-size-amount': 60,
   'nf-phone-letter-spacing-amount': -2.5
 } as const

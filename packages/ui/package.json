@@ -178,13 +178,14 @@
       "default": "./dist/icons.js"
     },
     "./variants": {
+      "react-native": "./src/variants.ts",
       "types": "./dist/variants.d.ts",
       "import": "./dist/variants.js",
       "default": "./dist/variants.js"
     },
     "./tokens/*": {
-      "types": "./dist/tokens/*.d.ts",
       "react-native": "./src/tokens/*.ts",
+      "types": "./dist/tokens/*.d.ts",
       "import": "./dist/tokens/*.js",
       "default": "./dist/tokens/*.js"
     }

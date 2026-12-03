@@ -18,7 +18,9 @@ const allowedFiles = new Set([
   'packages/ui/src/tokens/colors.ts',
   // Shadow colors are typed as semantic color names.
   'packages/ui/src/tokens/elevation.ts',
-  'apps/newframe/src/features/chains/domain/chain/colors.ts'
+  'apps/newframe/src/features/chains/domain/chain/colors.ts',
+  // The phone's five currency icons are artwork, like chain icons, not palette choices.
+  'apps/newframe-mobile/src/ui/currencyIcons.ts'
 ])
 const semanticNames = [...Object.keys(darkColorSemantics), ...Object.keys(systemColors)]
 const semanticTokens = new Set(semanticNames.map(semanticColorPath))
