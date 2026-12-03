@@ -12,10 +12,10 @@ const repositoryRoot = path.resolve(import.meta.dirname, '../../..')
 const sourceRoots = ['apps', 'packages']
 const sourceExtensions = new Set(['.css', '.html', '.js', '.jsx', '.mjs', '.styl', '.ts', '.tsx'])
 const ignoredDirectories = new Set(
-  'node_modules dist dist-preview bundle compiled coverage generated styled-system test scripts ios build'.split(
-    ' '
-  )
+  'node_modules dist dist-preview bundle compiled coverage generated styled-system test scripts'.split(' ')
 )
+// The phone app's native project and its build output are generated, never written by hand.
+const ignoredPaths = new Set(['apps/newframe-mobile/ios', 'apps/newframe-mobile/build'])
 const allowedFiles = new Set([
   'packages/ui/src/tokens/colors.ts',
   // Shadow colors are typed as semantic color names.
@@ -125,7 +125,11 @@ async function walk(dir: string): Promise<string[]> {
   const entries = await readdir(dir, { withFileTypes: true })
   const files = await Promise.all(
     entries
-      .filter((entry) => !ignoredDirectories.has(entry.name))
+      .filter(
+        (entry) =>
+          !ignoredDirectories.has(entry.name) &&
+          !ignoredPaths.has(path.relative(repositoryRoot, path.join(dir, entry.name)))
+      )
       .map(async (entry) => {
         const fullPath = path.join(dir, entry.name)
         return entry.isDirectory() ? walk(fullPath) : [fullPath]

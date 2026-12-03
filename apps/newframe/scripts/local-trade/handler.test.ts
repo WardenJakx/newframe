@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, jest as timers, spyOn, typ
 import { SignTypedDataVersion, signTypedData } from '@metamask/eth-sig-util'
 import {
   FLASH_ANVIL_CHAIN_ID,
+  FLASH_ANVIL_SETTLEMENT_ADDRESS,
   FLASH_BASE_CHAIN_ID,
   FLASH_BASE_USDC_ADDRESS,
   FLASH_BASE_WETH_ADDRESS,
@@ -18,7 +19,7 @@ import { handleLocalTradeRequest, resetLocalTradeState, subscribeLocalTradeOrder
 const funderWallet = new Wallet('0x59c6995e998f97a5a0044976f094538a2f7d1c9f4e35b7b4a39e621ce6b38a13')
 const FUNDER_ADDRESS = funderWallet.address
 const ZERO_ALLOWANCE = `0x${'0'.repeat(64)}`
-const SETTLEMENT = getAddress('0x0000000000000000000000000000000000005e77')
+const SETTLEMENT = getAddress(FLASH_ANVIL_SETTLEMENT_ADDRESS)
 const settlement = new Interface([
   'function swapExactInput(address payer, address recipient, address inputToken, address outputToken, uint256 inputAmount, uint256 outputAmount)'
 ])

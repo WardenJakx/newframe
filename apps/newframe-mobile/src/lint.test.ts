@@ -1,23 +1,36 @@
 import { afterAll, expect, it } from 'bun:test'
-import { cp, mkdir, readdir, rm } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
 
 // The phone's lint rules, proven on code that breaks them. The fixtures are kept as .txt so the normal lint and
-// typecheck skip them; the test copies them into src/ (where the phone's rules apply) and runs oxlint there.
+// typecheck skip them. The test lints them in a temporary copy of the repository's layout outside the source tree,
+// with the repository's own config and plugin, so a crashed run leaves nothing for `bun run lint` to find.
 const root = path.resolve(import.meta.dirname, '../../..')
 const fixtures = path.join(import.meta.dirname, 'lint-fixtures')
-const run = path.join(import.meta.dirname, 'lint-run')
+const scratch = await mkdtemp(path.join(tmpdir(), 'newframe-mobile-lint-'))
 
-afterAll(() => rm(run, { recursive: true, force: true }))
+afterAll(() => rm(scratch, { recursive: true, force: true }))
+
+type Override = { files: string[] }
+type Config = { jsPlugins: string[]; options: Record<string, unknown>; overrides: Override[] }
 
 it('refuses literal design values, imports outside the app, the Keychain outside src/keys, and barrel files', async () => {
-  await rm(run, { recursive: true, force: true })
+  const config = JSON.parse(await readFile(path.join(root, '.oxlintrc.json'), 'utf8')) as Config
+  // The phone's rules only; type-aware rules need the whole project and are not what this proves.
+  config.options.typeAware = false
+  config.jsPlugins = config.jsPlugins.map((plugin) => path.join(root, plugin))
+  config.overrides = config.overrides.filter((override) =>
+    override.files.some((files) => files.startsWith('apps/newframe-mobile/'))
+  )
+  await writeFile(path.join(scratch, '.oxlintrc.json'), JSON.stringify(config))
+  const run = path.join(scratch, 'apps/newframe-mobile/src/lint-run')
   await mkdir(run, { recursive: true })
   for (const file of await readdir(fixtures)) {
     await cp(path.join(fixtures, file), path.join(run, file.replace(/\.txt$/, '')))
   }
-  const lint = Bun.spawn(['bunx', 'oxlint', path.relative(root, run)], {
-    cwd: root,
+  const lint = Bun.spawn([path.join(root, 'node_modules/.bin/oxlint'), 'apps/newframe-mobile/src/lint-run'], {
+    cwd: scratch,
     stdout: 'pipe',
     stderr: 'pipe'
   })

@@ -42,6 +42,17 @@ export const importStage: MobileStage = {
     await driver.waitForText(/Check your Newframe password/)
     await driver.step('import-wrong-password')
 
+    // A wrong password imported nothing: opened again, the app is still empty.
+    if (isSimulator) {
+      await driver.launch({ ...launchArguments, scan: frames.join(' ') })
+    } else {
+      await driver.launch(launchArguments)
+    }
+    await driver.waitForText(/Send money/)
+    await driver.step('still-empty')
+    await driver.tap('Import from Newframe')
+    await driver.waitForText(/Enter your/, isSimulator ? 30_000 : 180_000)
+
     await driver.fill('Newframe password', password)
     await driver.tap('Unlock')
     await driver.waitForText(/Ready to import/)

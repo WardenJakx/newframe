@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'bun:test'
 
-import { FLASH_ANVIL_CHAIN_ID, FLASH_WETH_ADDRESS } from '@newframe/flash/constants'
+import {
+  FLASH_ANVIL_CHAIN_ID,
+  FLASH_ANVIL_SETTLEMENT_ADDRESS,
+  FLASH_WETH_ADDRESS
+} from '@newframe/flash/constants'
 import type { FlashQuote } from '@newframe/flash/schemas'
 import { Interface, formatUnits, getAddress, parseUnits } from 'ethers'
 
@@ -16,7 +20,7 @@ const NOW = 1_800_000_000_000
 const payer = '0x1111111111111111111111111111111111111111'
 const maya = '0x4c1e000000000000000000000000000000009a07'
 const stranger = '0x2222222222222222222222222222222222222222'
-const flashContract = '0x0000000000000000000000000000000000005e77'
+const flashContract = FLASH_ANVIL_SETTLEMENT_ADDRESS
 const usdc = tokenFor('USD', FLASH_ANVIL_CHAIN_ID)
 const eurc = tokenFor('EUR', FLASH_ANVIL_CHAIN_ID)
 const ether = tokenFor('ETH', FLASH_ANVIL_CHAIN_ID)

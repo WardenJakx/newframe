@@ -1,5 +1,5 @@
 import { formatRequestCode } from '@newframe/schema/requestCode'
-import { formatUnits, parseUnits } from 'ethers'
+import { formatUnits, getAddress, parseUnits } from 'ethers'
 
 import {
   EURC,
@@ -16,10 +16,31 @@ import {
   unknownShop
 } from '../fixtures.ts'
 import type { MobileContext, MobileStage } from '../types.ts'
-import { balances, expect, field, home, line, mainOrders, orderHashOf, sendTo, standIn } from './helpers.ts'
+import {
+  balances,
+  control,
+  expect,
+  field,
+  home,
+  latestOrder,
+  line,
+  mainOrders,
+  orderHashOf,
+  orderTypedData,
+  rows,
+  sendIn,
+  sendTo
+} from './helpers.ts'
 
-const lastOrder = async (context: MobileContext) =>
-  (await standIn(context.flashUrl).listOrders(main.address, {})).orders.at(-1)
+type ListedOrder = {
+  orderId: string
+  rawError?: string
+  status: string
+  qty: string
+  contraAsset: { ticker: string; chain: { name: string } }
+  quote: { inputAmount: string; raw: { local: { maxSlippage?: string } } }
+}
+const newest = async (context: MobileContext) => (await latestOrder(context)) as ListedOrder | undefined
 
 /** AS2: $20 to Maya from held dollars: exactly 20.000000 USDC arrives, the payer pays exactly that in one transfer. */
 export const payHeldStage: MobileStage = {
@@ -91,6 +112,12 @@ export const payConversionStage: MobileStage = {
     for (const hidden of ['Order hash', 'EURC', 'Converted by']) {
       expect(!reviewSheet.includes(hidden), `Review shows ${hidden}`)
     }
+    // Review holds exactly who, how much, what is paid with and the fee; nothing more.
+    expect(
+      JSON.stringify(Object.keys(rows(reviewSheet)).sort()) ===
+        JSON.stringify(['Fee', 'Paid with', 'You pay']),
+      `Review rows: ${JSON.stringify(rows(reviewSheet))}`
+    )
     const youPay = field(review, 'You pay')
     await driver.tap('Details')
     await driver.waitForText(/Order hash/)
@@ -110,9 +137,10 @@ export const payConversionStage: MobileStage = {
     const after = await balances(context, owners)
     const paid = parseUnits(before.payerUsdc, 6) - parseUnits(after.payerUsdc, 6)
     const delivered = parseUnits(after.theoEurc, 6) - parseUnits(before.theoEurc, 6)
-    const order = await lastOrder(context)
+    const order = await newest(context)
     expect(order !== undefined, 'No Flash order')
-    const qty = String((order as { quote: { inputAmount: string } }).quote.inputAmount)
+    const qty = order.quote.inputAmount
+    const signed = orderTypedData(order).message
     expect(
       `$${formatUnits(paid, 6)}`.replace(/0+$/, '').replace(/\.$/, '') ===
         youPay.replace(/0+$/, '').replace(/\.$/, ''),
@@ -120,24 +148,48 @@ export const payConversionStage: MobileStage = {
     )
     expect(paid === parseUnits(qty, 6), `Payer paid ${paid}; the order spends ${qty}`)
     expect(delivered >= 20_000_000n, `Theo received ${delivered} EURC units, under the typed 20`)
+    // The recipient the payer signed, read from the order's typed data.
     expect(
-      String(order.recipientAddress).toLowerCase() === people.Theo.address.toLowerCase(),
-      'The Flash order did not name Theo'
+      signed.recipient.toLowerCase() === people.Theo.address.toLowerCase(),
+      `The signed order pays ${signed.recipient}, not Theo`
     )
     // Every Details row is the order Flash holds.
     expect(
       field(details, 'Pays') === `USDC ${qty}`,
       `Details Pays ${field(details, 'Pays')}; order spends ${qty}`
     )
-    expect(field(details, 'Receives') === 'EURC 20 or more', `Details Receives ${field(details, 'Receives')}`)
-    expect(field(details, 'Network') === 'Anvil', 'Details Network')
+    expect(
+      JSON.stringify(Object.keys(rows(details)).sort()) ===
+        JSON.stringify(
+          [
+            'Converted by',
+            'From',
+            'Network',
+            'Order hash',
+            'Pays',
+            'Price tolerance',
+            'Rate',
+            'Receives',
+            'To'
+          ].sort()
+        ),
+      `Details rows: ${JSON.stringify(Object.keys(rows(details)))}`
+    )
+    expect(
+      field(details, 'Receives') === `${order.contraAsset.ticker} 20.00 or more`,
+      `Details Receives ${field(details, 'Receives')}; the order delivers ${order.contraAsset.ticker}`
+    )
+    expect(
+      field(details, 'Network') === order.contraAsset.chain.name,
+      `Details Network ${field(details, 'Network')}; the order is on ${order.contraAsset.chain.name}`
+    )
     expect(
       field(details, 'Order hash') === orderHashOf(order),
       'Details Order hash is not the order Flash holds'
     )
     expect(
-      details.toLowerCase().includes(people.Theo.address.toLowerCase()),
-      'Details To is not the order recipient'
+      details.replace(/\s/g, '').includes(getAddress(signed.recipient)),
+      'Details To is not the signed recipient, checksummed'
     )
     return {
       before,
@@ -150,17 +202,54 @@ export const payConversionStage: MobileStage = {
   }
 }
 
+/**
+ * A submit whose answer is lost: the stand-in places the order and answers 504, as a gateway can. The app finds the
+ * order in the payer's list and follows it to the end; it is placed once and Theo is paid.
+ */
+export const submitAnswerLostStage: MobileStage = {
+  name: 'submit-answer-lost',
+  async run(context) {
+    const { driver } = context
+    const owners = { theoEurc: [EURC, people.Theo.address, 6] } as const
+    const before = await balances(context, owners)
+    const ordersBefore = (await mainOrders(context)).length
+    await home(context)
+    await sendTo(context, 'Theo', '2', 'EUR')
+    await driver.tap('Next: pay with')
+    await driver.waitForText(/\$2\./, 30_000)
+    await driver.tap('id=pay-with-USDC')
+    await driver.waitForText(/receives at least/)
+    await control(context, 'lose-submit-answer')
+    await driver.tap('id=pay')
+    await driver.waitForText(/Theo received/, 90_000)
+    await driver.step('sent-after-lost-answer')
+    const after = await balances(context, owners)
+    expect((await mainOrders(context)).length === ordersBefore + 1, 'The order was not placed exactly once')
+    expect(
+      parseUnits(after.theoEurc, 6) - parseUnits(before.theoEurc, 6) >= 2_000_000n,
+      `Theo received ${after.theoEurc} - ${before.theoEurc} EURC`
+    )
+    return { before, after }
+  }
+}
+
 /** AS6: pay a pasted address, name it from Sent; it is in People and gets the green mark next time. */
 export const payNewAddressStage: MobileStage = {
   name: 'pay-new-address',
   async run(context) {
     const { driver } = context
+    const owners = { stranger: [USDC, stranger.address, 6] } as const
+    const before = await balances(context, owners)
     await home(context)
+    // The address is copied elsewhere; Send offers it without reading it, and reads it on the tap.
+    await driver.command('clipboard', 'write', stranger.address)
     await driver.tap('Send')
-    await driver.waitForText(/Name or address/)
+    await driver.waitForText(/Use copied address/)
     await driver.step('who')
-    await driver.fill('id=who-input', stranger.address)
-    await driver.tap('id=pay-address')
+    await driver.tap('id=use-copied')
+    await driver.acceptAlert()
+    await driver.waitForText(/Add a note/)
+    await sendIn(context, 'USD')
     await driver.keypad('5')
     await driver.tap('Review')
     await driver.waitForText(/New address/)
@@ -168,6 +257,11 @@ export const payNewAddressStage: MobileStage = {
     await driver.tap('id=pay')
     await driver.waitForText(/received/, 60_000)
     await driver.step('sent-new-address')
+    const after = await balances(context, owners)
+    expect(
+      parseUnits(after.stranger, 6) - parseUnits(before.stranger, 6) === 5_000_000n,
+      `The stranger received ${after.stranger} - ${before.stranger} USDC, not 5.000000`
+    )
     await driver.tap('Name this address')
     await driver.waitForText(/New person/)
     await driver.fill('id=person-name', 'Noor')
@@ -190,7 +284,7 @@ export const payNewAddressStage: MobileStage = {
     await driver.tap('Review')
     await driver.waitForText(/In your address book/)
     await driver.step('review-named')
-    return { address: stranger.address }
+    return { address: stranger.address, before, after }
   }
 }
 
@@ -320,11 +414,7 @@ export const belowFloorStage: MobileStage = {
   name: 'below-floor',
   async run(context: MobileContext) {
     const { driver } = context
-    const shortfall = (fraction: number) =>
-      fetch(`${context.flashUrl.replace(/\/v1$/, '')}/local/fill-shortfall`, {
-        method: 'POST',
-        body: JSON.stringify({ fraction })
-      })
+    const shortfall = (fraction: number) => control(context, 'fill-shortfall', { fraction })
     const owners = {
       payerUsdc: [USDC, main.address, 6],
       payerWeth: [WETH, main.address, 18],
@@ -345,6 +435,14 @@ export const belowFloorStage: MobileStage = {
       await driver.tap('id=pay')
       await driver.waitForText(/did not go through/, 90_000)
       await driver.step('could-not-send')
+      // Try again lands on the amount for the same person.
+      await driver.tap('Try again')
+      const again = await driver.waitForText(/To Sam/)
+      expect(
+        /Add a note/.test(again) && !/did not go through/.test(again),
+        'Try again did not land on the amount'
+      )
+      await driver.step('try-again')
       const after = await balances(context, owners)
       const stateAfter = await payerState(context.anvilRpcUrl)
       expect(
@@ -356,9 +454,7 @@ export const belowFloorStage: MobileStage = {
         'Ether moved or a transaction was sent'
       )
       expect((await allowance(context.anvilRpcUrl, USDC)) === allowanceBefore, 'The allowance moved')
-      const order = (await lastOrder(context)) as
-        | { status: string; rawError?: string; quote: { raw: { local: { maxSlippage?: string } } } }
-        | undefined
+      const order = await newest(context)
       expect(
         order?.status === 'ORDER_STATUS_REJECTED',
         `The order was not rejected: ${JSON.stringify(order?.status)}`
@@ -388,7 +484,26 @@ export const belowFloorStage: MobileStage = {
       const firstAfter = await balances(context, owners)
       const firstStateAfter = await payerState(context.anvilRpcUrl)
       expect(firstAfter.samEurc === firstBefore.samEurc, 'Sam received euros from a reverted order')
+      expect(firstAfter.payerUsdc === firstBefore.payerUsdc, 'The payer’s dollars moved on a first use')
+      const firstOrder = await newest(context)
+      expect(
+        firstOrder !== undefined && firstOrder.orderId !== order.orderId,
+        'The first use placed no order'
+      )
+      expect(
+        firstOrder.status === 'ORDER_STATUS_REJECTED',
+        `The first-use order was not rejected: ${firstOrder.status}`
+      )
+      expect(
+        firstOrder.quote.raw.local.maxSlippage === '0',
+        `The first-use order carried tolerance ${firstOrder.quote.raw.local.maxSlippage}, not zero`
+      )
       const wrapped = parseUnits(firstAfter.payerWeth, 18) - parseUnits(firstBefore.payerWeth, 18)
+      // The wrapped ether stays with the payer: exactly what the order would have spent.
+      expect(
+        wrapped === parseUnits(firstOrder.quote.inputAmount, 18),
+        `The payer kept ${wrapped} wei of wrapped ether; the order spends ${firstOrder.quote.inputAmount}`
+      )
       const etherOut = firstState.ether - firstStateAfter.ether
       expect(etherOut - wrapped < parseUnits('0.01', 18), 'More than network fees left the payer')
       expect(line(ended, 'Sam', 'Not sent') !== undefined, 'Recent does not show the payment as not sent')
@@ -406,7 +521,8 @@ export const belowFloorStage: MobileStage = {
           before: firstBefore,
           after: firstAfter,
           wrappedWei: wrapped.toString(),
-          etherOutWei: etherOut.toString()
+          etherOutWei: etherOut.toString(),
+          order: { status: firstOrder.status, maxSlippage: firstOrder.quote.raw.local.maxSlippage }
         }
       }
     } finally {
@@ -432,11 +548,7 @@ export const screensStage: MobileStage = {
     await driver.step('request')
 
     // A conversion held unfilled for a while: Recent shows it as Sending.
-    const delay = (ms: number) =>
-      fetch(`${context.flashUrl.replace(/\/v1$/, '')}/local/fill-delay`, {
-        method: 'POST',
-        body: JSON.stringify({ ms })
-      })
+    const delay = (ms: number) => control(context, 'fill-delay', { ms })
     await delay(20_000)
     try {
       await home(context)

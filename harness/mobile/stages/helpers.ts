@@ -1,7 +1,7 @@
 import { createFlashApi } from '@newframe/flash/api'
 import { TypedDataEncoder, formatUnits } from 'ethers'
 
-import { main, tokenBalance } from '../fixtures.ts'
+import { exportFrames, exportPayload, main, password, tokenBalance } from '../fixtures.ts'
 import type { MobileContext } from '../types.ts'
 
 /** The stand-in read through the client the app uses, so its answers are checked against the real wire schema. */
@@ -21,14 +21,49 @@ export async function balances(
   ) as Record<string, string>
 }
 
+/** The payer's orders on the stand-in, most recent first, as Flash lists them. */
 export async function mainOrders(context: MobileContext) {
   return (await standIn(context.flashUrl).listOrders(main.address, {})).orders
 }
 
-/** Starts the app again on Home, with no screen left open from the stage before. */
-export async function home({ driver, launchArguments }: MobileContext, extra: Record<string, string> = {}) {
+/** The payer's newest order. */
+export const latestOrder = async (context: MobileContext) => (await mainOrders(context)).at(0)
+
+/** A harness-only control on the stand-in, such as a short fill or a delay. */
+export const control = (context: MobileContext, name: string, body: Record<string, unknown> = {}) =>
+  fetch(`${context.flashUrl.replace(/\/v1$/, '')}/local/${name}`, {
+    method: 'POST',
+    body: JSON.stringify(body)
+  })
+
+/** The accounts imported without the import stage's checks, so any stage can run on a fresh install. */
+async function importAccounts({ driver, isSimulator, launchArguments }: MobileContext) {
+  if (!isSimulator) {
+    throw new Error('On an iPhone, run the import stage first: the camera reads the code')
+  }
+  await driver.launch({ ...launchArguments, scan: (await exportFrames()).join(' ') })
+  await driver.waitForText(/Send money/)
+  await driver.tap('Import from Newframe')
+  await driver.waitForText(/Enter your/, 30_000)
+  await driver.fill('Newframe password', password)
+  await driver.tap('Unlock')
+  await driver.waitForText(/Ready to import/)
+  await driver.tap(`Import ${exportPayload.accounts.length} accounts`)
+  await driver.waitForText(/Pay with Face ID/)
+  await driver.tap('Turn on Face ID')
+  await driver.waitForText(/Balance/, 20_000)
+}
+
+/** Starts the app again on Home, with no screen left open from the stage before; imports first on a fresh install. */
+export async function home(context: MobileContext, extra: Record<string, string> = {}) {
+  const { driver, launchArguments } = context
   await driver.launch({ ...launchArguments, ...extra })
-  await driver.waitForText(/Balance/)
+  const screen = await driver.waitForText(/Balance|Send money/)
+  if (/Send money/.test(screen) && !/Balance/.test(screen)) {
+    await importAccounts(context)
+    await driver.launch({ ...launchArguments, ...extra })
+    await driver.waitForText(/Balance/)
+  }
 }
 
 /** Opens Send, picks a person and types an amount. */
@@ -80,15 +115,27 @@ export function line(snapshot: string, ...texts: string[]) {
   return snapshot.split('\n').find((row) => texts.every((text) => row.includes(text)))
 }
 
-/** The order hash a person sees on Details, computed from the order Flash holds. */
-export function orderHashOf(order: unknown) {
-  const raw = JSON.parse(
+/** The typed data the payer signed for an order, as Flash holds it. */
+export function orderTypedData(order: unknown) {
+  return JSON.parse(
     String((order as { quote: { raw: { evm: { orderTypedData: string } } } }).quote.raw.evm.orderTypedData)
   ) as {
     domain: Record<string, unknown>
     types: Record<string, Array<{ name: string; type: string }>>
-    message: Record<string, unknown>
+    message: Record<string, string>
   }
+}
+
+/** The order hash a person sees on Details, computed from the order Flash holds. */
+export function orderHashOf(order: unknown) {
+  const raw = orderTypedData(order)
   const { EIP712Domain: _domain, ...types } = raw.types
   return TypedDataEncoder.hash(raw.domain, types, raw.message)
+}
+
+/** Every `label: value` line in a part of a snapshot, by label. */
+export function rows(snapshot: string) {
+  return Object.fromEntries(
+    [...snapshot.matchAll(/"([A-Z][A-Za-z ]+): ([^"]*)"/g)].map((match) => [match[1], match[2]])
+  )
 }

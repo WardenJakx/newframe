@@ -1,4 +1,9 @@
-import { FLASH_ANVIL_CHAIN_ID, FLASH_WETH_ADDRESS } from '@newframe/flash/constants'
+import {
+  FLASH_ANVIL_CHAIN_ID,
+  FLASH_ANVIL_SETTLEMENT_ADDRESS,
+  FLASH_BASE_WETH_ADDRESS,
+  FLASH_WETH_ADDRESS
+} from '@newframe/flash/constants'
 
 export type Network = {
   chainId: number
@@ -19,7 +24,7 @@ export const networks: Network[] =
           chainId: FLASH_ANVIL_CHAIN_ID,
           name: 'Anvil',
           // The harness's mock settlement.
-          flashContract: '0x0000000000000000000000000000000000005e77',
+          flashContract: FLASH_ANVIL_SETTLEMENT_ADDRESS,
           wrappedEther: FLASH_WETH_ADDRESS
         }
       ]
@@ -29,7 +34,7 @@ export const networks: Network[] =
           name: 'Base',
           // The verifyingContract a live Flash quote on Base named.
           flashContract: '0x5d00000873b6BF41539e6f5365B0Ff7d3c368f78',
-          wrappedEther: '0x4200000000000000000000000000000000000006'
+          wrappedEther: FLASH_BASE_WETH_ADDRESS
         },
         {
           chainId: 1,

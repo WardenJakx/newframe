@@ -164,7 +164,8 @@ async function followTransaction(ports: PaymentPorts, sent: Sent, until: number)
 /** The signed order as it can be recognised in the payer's order list, and when it can no longer settle. */
 type PlacedOrder = {
   deadline: number
-  fromToken: string
+  /** The token Flash takes (wrapped ether when paying with ether) and the one the payer chose; either may be listed. */
+  fromTokens: string[]
   toToken: string
   qty: string
   submittedAt: number
@@ -180,7 +181,7 @@ export function matchOrder(orders: unknown[], placed: PlacedOrder) {
     const order = flashObject(candidate)
     const placedAt = Date.parse(text(order.placedAt) || text(order.createdAt))
     return (
-      sameAddress(order.targetAsset, placed.fromToken) &&
+      placed.fromTokens.some((token) => sameAddress(order.targetAsset, token)) &&
       sameAddress(order.contraAsset, placed.toToken) &&
       Number(order.qty) === Number(placed.qty) &&
       placedAt >= placed.submittedAt - ORDER_GRACE_MS
@@ -435,7 +436,7 @@ async function run(
   const message = flashObject(flashObject(conversion.orderTypedData).message)
   const placed: PlacedOrder = {
     deadline: Number(message.deadline) * 1000,
-    fromToken: String(message.fromToken),
+    fromTokens: [String(message.fromToken), review.spend.address],
     toToken: review.receive.address,
     qty: review.spendAmount,
     submittedAt: ports.now()

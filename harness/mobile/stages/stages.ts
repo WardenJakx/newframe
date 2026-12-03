@@ -9,6 +9,7 @@ import {
   receiveStage,
   scanRequestStage,
   screensStage,
+  submitAnswerLostStage,
   yourCurrencyStage
 } from './payments.ts'
 
@@ -16,6 +17,7 @@ export const mobileStages: MobileStage[] = [
   importStage,
   payHeldStage,
   payConversionStage,
+  submitAnswerLostStage,
   payNewAddressStage,
   scanRequestStage,
   yourCurrencyStage,

@@ -6,7 +6,9 @@ import {
   FLASH_ANVIL_CBBTC_ADDRESS,
   FLASH_ANVIL_EURC_ADDRESS,
   FLASH_ANVIL_PAXG_ADDRESS,
-  FLASH_USDC_ADDRESS
+  FLASH_ANVIL_SETTLEMENT_ADDRESS,
+  FLASH_USDC_ADDRESS,
+  FLASH_WETH_ADDRESS
 } from '@newframe/flash/constants'
 import { phoneExportFrames, sealPhoneExport, type PhoneExport } from '@newframe/schema/phoneExport'
 import {
@@ -90,7 +92,6 @@ export async function tokenBalance(rpcUrl: string, token: string, owner: string)
   return (await new Contract(token, erc20, anvil(rpcUrl)).getFunction('balanceOf')(owner)) as bigint
 }
 
-const SETTLEMENT = '0x0000000000000000000000000000000000005e77'
 const paymentTokens = [
   { contract: 'MockEURC', address: FLASH_ANVIL_EURC_ADDRESS, liquidity: parseUnits('1000000', 6) },
   { contract: 'MockCbBTC', address: FLASH_ANVIL_CBBTC_ADDRESS, liquidity: parseUnits('100', 8) },
@@ -112,7 +113,12 @@ export async function fundPayer(rpcUrl: string, contractsDir: string) {
       )
     ) as { deployedBytecode: { object: string } }
     await provider.send('anvil_setCode', [token.address, artifact.deployedBytecode.object])
-    await mined(new Contract(token.address, erc20, deployer).getFunction('mint')(SETTLEMENT, token.liquidity))
+    await mined(
+      new Contract(token.address, erc20, deployer).getFunction('mint')(
+        FLASH_ANVIL_SETTLEMENT_ADDRESS,
+        token.liquidity
+      )
+    )
   }
   const usdc = new Contract(FLASH_USDC_ADDRESS, erc20, deployer)
   for (const address of [main.address, people.Maya.address]) {
@@ -131,19 +137,18 @@ export async function payMain(rpcUrl: string, from: HDNodeWallet, amount: string
 export const EURC = FLASH_ANVIL_EURC_ADDRESS
 export const USDC = FLASH_USDC_ADDRESS
 
-export const SETTLEMENT_ADDRESS = SETTLEMENT
-export const WETH = '0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2'
+export const WETH = FLASH_WETH_ADDRESS
 
 /** The payer's own approval of the settlement, so a stage can start from "first use already done". */
 export async function approveSettlement(rpcUrl: string, token: string) {
   const contract = new Contract(token, erc20, main.connect(anvil(rpcUrl)))
-  await mined(contract.getFunction('approve')(SETTLEMENT, 2n ** 256n - 1n))
+  await mined(contract.getFunction('approve')(FLASH_ANVIL_SETTLEMENT_ADDRESS, 2n ** 256n - 1n))
 }
 
 export async function allowance(rpcUrl: string, token: string) {
   return (await new Contract(token, erc20, anvil(rpcUrl)).getFunction('allowance')(
     main.address,
-    SETTLEMENT
+    FLASH_ANVIL_SETTLEMENT_ADDRESS
   )) as bigint
 }
 
