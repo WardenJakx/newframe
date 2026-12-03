@@ -12,7 +12,9 @@ const repositoryRoot = path.resolve(import.meta.dirname, '../../..')
 const sourceRoots = ['apps', 'packages']
 const sourceExtensions = new Set(['.css', '.html', '.js', '.jsx', '.mjs', '.styl', '.ts', '.tsx'])
 const ignoredDirectories = new Set(
-  'node_modules dist dist-preview bundle compiled coverage generated styled-system test scripts'.split(' ')
+  'node_modules dist dist-preview bundle compiled coverage generated styled-system test scripts ios build'.split(
+    ' '
+  )
 )
 const allowedFiles = new Set([
   'packages/ui/src/tokens/colors.ts',

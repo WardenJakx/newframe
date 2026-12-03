@@ -167,8 +167,12 @@ function localAssetsForChain(chainId: number) {
   return [...getFlashAssetsForChain(chainId), ...(chainId === FLASH_ANVIL_CHAIN_ID ? localPaymentAssets : [])]
 }
 
+const LOCAL_DEFAULT_MAX_SLIPPAGE = 0.005
+
 // Harness control: fill market orders this fraction below their quote, to test a payment's floor.
 let fillShortfall = 0
+// Harness control: how long a market order waits before it fills, to see a payment while it is Sending.
+let fillDelayMs = LOCAL_MARKET_FILL_DELAY_MS
 
 function provider() {
   // Anvil mines every second; ethers' default 4s polling would make each fill wait for several blocks.
@@ -659,14 +663,26 @@ function buildSteps({
   return steps
 }
 
+// Flash's own order shape, so the phone checks against the stand-in exactly what it checks against Flash.
+const FLASH_ORDER_FIELDS = [
+  { name: 'swapper', type: 'address' },
+  { name: 'vault', type: 'address' },
+  { name: 'recipient', type: 'address' },
+  { name: 'fromToken', type: 'address' },
+  { name: 'toToken', type: 'address' },
+  { name: 'fromAmount', type: 'uint256' },
+  { name: 'salt', type: 'uint256' },
+  { name: 'deadline', type: 'uint256' }
+]
+// Like Flash's cross-network orders: an intermediate recipient and a placeholder output token.
+const LOCAL_CROSS_CHAIN_OUTPUT = '0x000000000000000000000000000000000000dEaD'
+
 function orderTypedData({
   accountAddress,
   recipientAddress,
   chainId,
   isCrossChain,
-  orderType,
   quoteId,
-  side,
   spentAsset,
   receiveAsset,
   qty
@@ -675,55 +691,34 @@ function orderTypedData({
   recipientAddress: string
   chainId: number
   isCrossChain: boolean
-  orderType: FlashOrderType
   quoteId: string
-  side: FlashTradeSide
   spentAsset: FlashAsset
   receiveAsset: FlashAsset
   qty: string
 }) {
   const fromAsset = settlementSpentAsset(spentAsset)
+  const settlement = checksumAddress(LOCAL_MOCK_FLASH_SETTLEMENT_ADDRESS, 'settlement')
   return {
-    domain: {
-      name: 'Definitive Flash Local',
-      version: '1',
-      chainId
-    },
-    primaryType: 'Order',
+    domain: { name: 'DefinitiveFlashAllowance', version: '1', chainId, verifyingContract: settlement },
+    primaryType: 'FlashOrder',
     types: {
       EIP712Domain: [
         { name: 'name', type: 'string' },
         { name: 'version', type: 'string' },
-        { name: 'chainId', type: 'uint256' }
+        { name: 'chainId', type: 'uint256' },
+        { name: 'verifyingContract', type: 'address' }
       ],
-      Order: [
-        { name: 'quoteId', type: 'string' },
-        { name: 'funder', type: 'address' },
-        // Like Flash, a cross-network order signs no recipient; the service holds it.
-        ...(isCrossChain ? [] : [{ name: 'recipient', type: 'address' }]),
-        { name: 'side', type: 'string' },
-        { name: 'orderType', type: 'string' },
-        { name: 'qty', type: 'string' },
-        { name: 'settlementAsset', type: 'string' },
-        // Like Flash's FlashOrder: the tokens and the raw amount the funder authorizes.
-        { name: 'fromToken', type: 'address' },
-        ...(isCrossChain ? [] : [{ name: 'toToken', type: 'address' }]),
-        { name: 'fromAmount', type: 'uint256' }
-      ]
+      FlashOrder: FLASH_ORDER_FIELDS
     },
     message: {
-      quoteId,
-      funder: accountAddress,
-      ...(isCrossChain ? {} : { recipient: recipientAddress }),
-      side,
-      orderType,
-      qty,
-      settlementAsset: isCrossChain
-        ? LOCAL_MOCK_FLASH_SETTLEMENT_ADDRESS
-        : settlementSpentAsset(spentAsset).symbol,
+      swapper: accountAddress,
+      vault: settlement,
+      recipient: isCrossChain ? settlement : recipientAddress,
       fromToken: checksumAddress(fromAsset.address, 'from token'),
-      ...(isCrossChain ? {} : { toToken: toFlashApiAssetAddress(receiveAsset) }),
-      fromAmount: parseUnits(qty, fromAsset.decimals).toString()
+      toToken: isCrossChain ? LOCAL_CROSS_CHAIN_OUTPUT : getAddress(toFlashApiAssetAddress(receiveAsset)),
+      fromAmount: parseUnits(qty, fromAsset.decimals).toString(),
+      salt: BigInt(`0x${createHash('sha256').update(quoteId).digest('hex')}`).toString(),
+      deadline: String(Math.floor(Date.now() / 1000) + 300)
     }
   }
 }
@@ -819,10 +814,8 @@ async function buildQuote(body: Record<string, unknown>) {
     recipientAddress,
     chainId: chains.spentChainId,
     isCrossChain: chains.isCrossChain,
-    orderType,
     quoteId: quoteId || bridgeQuoteId,
     qty,
-    side,
     spentAsset,
     receiveAsset
   })
@@ -1105,7 +1098,7 @@ function storeOrder(quoteRecord: LocalQuoteRecord, body: Record<string, unknown>
   if (orderType === FLASH_MARKET_ORDER_TYPE && !chains.isCrossChain) {
     setTimeout(() => {
       void fillMarketOrder(orderId)
-    }, LOCAL_MARKET_FILL_DELAY_MS)
+    }, fillDelayMs)
   }
 
   return order
@@ -1128,7 +1121,10 @@ async function fillMarketOrder(orderId: string) {
     const quotedOutputRaw = parseUnits(quote.outputAmount, quote.receiveAsset.decimals)
     // Like Flash, a fill that lands below the quote less the order's slippage tolerance reverts and moves nothing.
     const outputAmountRaw = (quotedOutputRaw * BigInt(Math.round((1 - fillShortfall) * 1e9))) / 1_000_000_000n
-    const maxSlippage = Number(objectRecord(objectRecord(quote.raw).local).maxSlippage ?? 0)
+    // Like Flash, an order that names no tolerance gets the service's own non-zero default.
+    const maxSlippage = Number(
+      objectRecord(objectRecord(quote.raw).local).maxSlippage ?? LOCAL_DEFAULT_MAX_SLIPPAGE
+    )
     if (outputAmountRaw * 1_000_000_000n < quotedOutputRaw * BigInt(Math.round((1 - maxSlippage) * 1e9))) {
       throw new Error('Filled below the order slippage limit; reverted, nothing moved')
     }
@@ -1178,6 +1174,10 @@ async function localBalances(address: string) {
   const owner = checksumAddress(address, 'balance owner')
   const rows = await Promise.all(
     localAssetsForChain(FLASH_ANVIL_CHAIN_ID).map(async (asset) => {
+      // The phone's tokens exist only once the mobile harness deploys them.
+      if (!asset.isNative && (await provider().getCode(asset.address)) === '0x') {
+        return { raw: 0n, row: null }
+      }
       const raw = asset.isNative
         ? await provider().getBalance(owner)
         : (balanceOfInterface.decodeFunctionResult(
@@ -1204,7 +1204,7 @@ async function localBalances(address: string) {
       }
     })
   )
-  return { balances: rows.filter(({ raw }) => raw > 0n).map(({ row }) => row) }
+  return { balances: rows.flatMap(({ raw, row }) => (row && raw > 0n ? [row] : [])) }
 }
 
 function parseOrderRoute(pathname: string) {
@@ -1257,6 +1257,7 @@ function filterOrders(url: URL) {
 
 export function resetLocalTradeState() {
   fillShortfall = 0
+  fillDelayMs = LOCAL_MARKET_FILL_DELAY_MS
   quotes.clear()
   orders.clear()
   idempotentOrders.clear()
@@ -1334,6 +1335,15 @@ export async function handleLocalTradeRequest(req: Request) {
       }
       fillShortfall = fraction
       return jsonResponse({ fillShortfall })
+    }
+
+    if (req.method === 'POST' && url.pathname === '/local/fill-delay') {
+      const ms = Number(objectRecord(await readJson(req)).ms)
+      if (!Number.isInteger(ms) || ms < 0 || ms > 120_000) {
+        validationError('fill-delay ms must be a whole number of milliseconds up to 120000')
+      }
+      fillDelayMs = ms
+      return jsonResponse({ fillDelayMs })
     }
 
     if (req.method === 'GET' && url.pathname === '/v1/orders') {

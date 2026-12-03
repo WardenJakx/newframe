@@ -18,6 +18,7 @@ import { handleLocalTradeRequest, resetLocalTradeState, subscribeLocalTradeOrder
 const funderWallet = new Wallet('0x59c6995e998f97a5a0044976f094538a2f7d1c9f4e35b7b4a39e621ce6b38a13')
 const FUNDER_ADDRESS = funderWallet.address
 const ZERO_ALLOWANCE = `0x${'0'.repeat(64)}`
+const SETTLEMENT = getAddress('0x0000000000000000000000000000000000005e77')
 const settlement = new Interface([
   'function swapExactInput(address payer, address recipient, address inputToken, address outputToken, uint256 inputAmount, uint256 outputAmount)'
 ])
@@ -57,30 +58,17 @@ interface JsonBody {
 }
 
 interface OrderTypedDataJson {
-  domain: { chainId: number }
-  message: { quoteId?: string; settlementAsset: string }
+  primaryType: string
+  domain: { chainId: number; name: string; verifyingContract: string }
+  message: { vault: string; recipient: string }
 }
 
-function parseOrderTypedData(value: string): OrderTypedDataJson {
-  const parsed: unknown = JSON.parse(value)
-  if (!parsed || typeof parsed !== 'object' || !('domain' in parsed) || !('message' in parsed)) {
-    throw new Error('Expected order typed data')
+function parseOrderTypedData(value: string) {
+  const parsed = JSON.parse(value) as OrderTypedDataJson
+  if (typeof parsed.domain.chainId !== 'number' || typeof parsed.message.vault !== 'string') {
+    throw new Error('Expected Flash order typed data')
   }
-  const { domain, message } = parsed
-  if (!domain || typeof domain !== 'object' || !message || typeof message !== 'object') {
-    throw new Error('Expected order typed data domain and message')
-  }
-  const chainId = 'chainId' in domain ? domain.chainId : undefined
-  const quoteId = 'quoteId' in message ? message.quoteId : undefined
-  const settlementAsset = 'settlementAsset' in message ? message.settlementAsset : undefined
-  if (
-    typeof chainId !== 'number' ||
-    (quoteId !== undefined && typeof quoteId !== 'string') ||
-    typeof settlementAsset !== 'string'
-  ) {
-    throw new Error('Expected typed order fields')
-  }
-  return { domain: { chainId }, message: { quoteId, settlementAsset } }
+  return parsed
 }
 
 async function signOrder(typedDataJson: string) {
@@ -203,7 +191,9 @@ describe('local trade service handler', () => {
     })
     expect(String(body.quoteId).startsWith('local-quote-')).toBe(true)
     expect(typeof body.evm.orderTypedData).toBe('string')
-    expect(parseOrderTypedData(body.evm.orderTypedData).message.quoteId).toBe(body.quoteId)
+    const order = parseOrderTypedData(body.evm.orderTypedData)
+    expect(order.primaryType).toBe('FlashOrder')
+    expect(order.domain).toMatchObject({ name: 'DefinitiveFlashAllowance', verifyingContract: SETTLEMENT })
     expect(body.evm.approveTx).toBeTruthy()
     expect(body.actions.approval?.kind).toBe('approve')
     expect(body.steps.find((step: Record<string, unknown>) => step.kind === 'sign')?.label).toBe('Sign order')
@@ -472,7 +462,8 @@ describe('local trade service handler', () => {
     expect(typedData.types.EIP712Domain).toEqual([
       { name: 'name', type: 'string' },
       { name: 'version', type: 'string' },
-      { name: 'chainId', type: 'uint256' }
+      { name: 'chainId', type: 'uint256' },
+      { name: 'verifyingContract', type: 'address' }
     ])
     const accepted = await post('/v1/order', {
       ...quoteRequest({ limitNotionalPrice: '2500', orderType: 'limit' }),
@@ -566,7 +557,7 @@ describe('local trade service handler', () => {
       expect(quote.evm.approveTx).toBeNull()
       expect(quote.steps.map((step: Record<string, unknown>) => step.kind)).toEqual(['sign', 'submit'])
       expect(typedData.domain.chainId).toBe(direction.spentChainId)
-      expect(typedData.message.settlementAsset).toBe('0x0000000000000000000000000000000000005e77')
+      expect(typedData.message.vault).toBe(SETTLEMENT)
       expect(quote.spentAsset.chainId).toBe(direction.spentChainId)
       expect(quote.receiveAsset.chainId).toBe(direction.receiveChainId)
 
@@ -718,12 +709,8 @@ describe('local trade service handler', () => {
       recipientAddress: recipient
     })
     const cross = await json(await post('/v1/quote', crossRequest))
-    const crossTypedData = JSON.parse(cross.evm.orderTypedData) as {
-      types: { Order: Array<{ name: string }> }
-      message: Record<string, unknown>
-    }
-    expect(crossTypedData.types.Order.map((field) => field.name)).not.toContain('recipient')
-    expect(crossTypedData.message).not.toHaveProperty('recipient')
+    // Like Flash, a cross-network order signs an intermediate recipient; the service holds the real one.
+    expect(parseOrderTypedData(cross.evm.orderTypedData).message.recipient).toBe(SETTLEMENT)
     const crossSubmitted = await json(
       await post('/v1/order', {
         ...crossRequest,
@@ -739,13 +726,16 @@ describe('local trade service handler', () => {
 
   it('reverts a fill that lands below the quote less its slippage, and fills one within it', async () => {
     for (const [maxSlippage, shortfall, expected] of [
-      ['0', '0.01', 'rejected'],
-      ['0.02', '0.01', 'filled']
+      ['0', '0.003', 'rejected'],
+      ['0.02', '0.01', 'filled'],
+      // No tolerance named: the service's own default absorbs a small shortfall.
+      [undefined, '0.003', 'filled']
     ] as const) {
       sendTransaction.mockClear()
       await post('/local/fill-shortfall', { fraction: shortfall })
-      const request = quoteRequest({ maxSlippage })
-      const quoted = await requestQuote({ maxSlippage })
+      const overrides = maxSlippage === undefined ? { maxSlippage: undefined } : { maxSlippage }
+      const request = quoteRequest(overrides)
+      const quoted = await requestQuote(overrides)
       const submitted = await json(
         await post('/v1/order', {
           ...request,

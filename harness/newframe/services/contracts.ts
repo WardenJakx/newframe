@@ -2,11 +2,6 @@ import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 
 import {
-  FLASH_ANVIL_CBBTC_ADDRESS,
-  FLASH_ANVIL_EURC_ADDRESS,
-  FLASH_ANVIL_PAXG_ADDRESS
-} from '@newframe/flash/constants'
-import {
   Contract,
   Interface,
   JsonRpcProvider,
@@ -30,9 +25,6 @@ type ContractArtifact = {
 }
 
 const artifacts = {
-  eurc: 'MockPaymentTokens.sol/MockEURC.json',
-  cbBtc: 'MockPaymentTokens.sol/MockCbBTC.json',
-  paxg: 'MockPaymentTokens.sol/MockPAXG.json',
   mockFlashSettlement: 'MockFlashSettlement.sol/MockFlashSettlement.json',
   testContract: 'TestContract.sol/TestContract.json',
   usdc: 'MockUSDC.sol/MockUSDC.json',
@@ -45,12 +37,6 @@ const mockFlashSettlementAddress =
   process.env.MOCK_FLASH_SETTLEMENT_ADDRESS ?? '0x0000000000000000000000000000000000005e77'
 const testContractAddress = process.env.TEST_CONTRACT_ADDRESS ?? '0x0000000000000000000000000000000000001337'
 const multicall3Address = '0xcA11bde05977b3631167028862bE2a173976CA11'
-// The phone's euro, bitcoin and gold. Only the settlement holds them here; the mobile harness funds its own payer.
-const paymentTokens = [
-  { artifact: artifacts.eurc, address: FLASH_ANVIL_EURC_ADDRESS, liquidity: 1_000_000n * 10n ** 6n },
-  { artifact: artifacts.cbBtc, address: FLASH_ANVIL_CBBTC_ADDRESS, liquidity: 100n * 10n ** 8n },
-  { artifact: artifacts.paxg, address: FLASH_ANVIL_PAXG_ADDRESS, liquidity: 1_000n * WeiPerEther }
-] as const
 const multicall3DeployerAddress = '0x05f32b3cc3888453ff71b01135b34ff8e41263f2'
 const multicall3SignedTransactionPath = path.join(
   import.meta.dirname,
@@ -272,16 +258,6 @@ async function seedAnvil(signal: AbortSignal, harnessAccountAddress: string) {
       weth.getFunction('transfer').send(mockFlashSettlementAddress, settlementWethLiquidity),
       'settlement WETH transfer'
     )
-    for (const token of paymentTokens) {
-      const artifact = await contractArtifact(token.artifact)
-      await provider.send('anvil_setCode', [token.address, artifact.bytecode])
-      await waitForTransaction(
-        new Contract(token.address, artifact.interface, signer)
-          .getFunction('mint')
-          .send(mockFlashSettlementAddress, token.liquidity),
-        `settlement ${token.artifact} mint`
-      )
-    }
     await assertSeeded(provider, usdc, weth, harnessAccountAddress)
     return await seedSafe(provider, signer, anvilChainId, harnessAccountAddress)
   } finally {
