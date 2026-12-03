@@ -30,3 +30,8 @@ export const FLASH_ORDER_TYPES = [
 ] as const
 
 export const FLASH_TRADE_SIDES = ['buy', 'sell'] as const
+
+// Local test tokens the harness places on Anvil for the phone's euro, bitcoin and gold. Never on a real network.
+export const FLASH_ANVIL_EURC_ADDRESS = '0x1aBaEA1f7C830bD89Acc67eC4af516284b1bC33c'
+export const FLASH_ANVIL_CBBTC_ADDRESS = '0xcbB7C0000aB88B473b1f5aFd9ef808440eed33Bf'
+export const FLASH_ANVIL_PAXG_ADDRESS = '0x45804880De22913dAFE09f4980848ECE6EcbAf78'

@@ -737,80 +737,33 @@ describe('local trade service handler', () => {
     expect(crossSubmitted.order).toMatchObject({ recipientAddress: recipient })
   })
 
-  it('quotes a signed permit instead of an approval for an EIP-2612 token and uses it before the fill', async () => {
-    const token = new Interface([
-      'function DOMAIN_SEPARATOR() view returns (bytes32)',
-      'function nonces(address) view returns (uint256)',
-      'function name() view returns (string)',
-      'function permit(address owner,address spender,uint256 value,uint256 deadline,uint8 v,bytes32 r,bytes32 s)'
-    ])
-    allowanceCall.mockImplementation(async ({ data }) => {
-      const selector = String(data).slice(0, 10)
-      if (selector === token.getFunction('DOMAIN_SEPARATOR')?.selector) {
-        return `0x${'11'.repeat(32)}`
+  it('reverts a fill that lands below the quote less its slippage, and fills one within it', async () => {
+    for (const [maxSlippage, shortfall, expected] of [
+      ['0', '0.01', 'rejected'],
+      ['0.02', '0.01', 'filled']
+    ] as const) {
+      sendTransaction.mockClear()
+      await post('/local/fill-shortfall', { fraction: shortfall })
+      const request = quoteRequest({ maxSlippage })
+      const quoted = await requestQuote({ maxSlippage })
+      const submitted = await json(
+        await post('/v1/order', {
+          ...request,
+          targetAsset: quoted.body.targetAsset,
+          contraAsset: quoted.body.contraAsset,
+          quoteId: quoted.body.quoteId,
+          userSignature: await signOrder(quoted.body.evm.orderTypedData),
+          evmOrderTypedData: quoted.body.evm.orderTypedData
+        })
+      )
+      timers.advanceTimersByTime(LOCAL_MARKET_FILL_DELAY_MS)
+      for (let tick = 0; tick < 4; tick += 1) {
+        await Promise.resolve()
       }
-      if (selector === token.getFunction('name')?.selector) {
-        return token.encodeFunctionResult('name', ['Wrapped Ether'])
-      }
-      if (selector === token.getFunction('nonces')?.selector) {
-        return token.encodeFunctionResult('nonces', [7n])
-      }
-      if (selector === '0x54fd4d50') {
-        throw new Error('execution reverted')
-      }
-      return ZERO_ALLOWANCE
-    })
-    const quoted = await requestQuote()
-    const permitJson = String((quoted.body.evm as unknown as { permitTypedData: string }).permitTypedData)
-    const permit = JSON.parse(permitJson) as {
-      domain: Record<string, unknown>
-      types: Record<string, Array<{ name: string; type: string }>>
-      message: Record<string, unknown>
+      const lookup = await json(await get(`/v1/orders/${submitted.orderId}?funderAddress=${FUNDER_ADDRESS}`))
+      expect(lookup).toMatchObject({ normalizedStatus: expected })
+      expect(sendTransaction.mock.calls).toHaveLength(expected === 'filled' ? 1 : 0)
     }
-    expect(quoted.body.actions.approval).toBeNull()
-    expect(quoted.body.evm.approveTx).toBeNull()
-    expect(permit.domain).toMatchObject({
-      name: 'Wrapped Ether',
-      version: '1',
-      verifyingContract: getAddress(FLASH_WETH_ADDRESS)
-    })
-    expect(permit.message).toMatchObject({ owner: FUNDER_ADDRESS, value: '1000000000000000000', nonce: '7' })
-
-    const { EIP712Domain: _domain, ...permitTypes } = permit.types
-    const permitSignature = await funderWallet.signTypedData(permit.domain, permitTypes, permit.message)
-    const stranger = await Wallet.createRandom().signTypedData(permit.domain, permitTypes, permit.message)
-    const orderSignature = await signOrder(quoted.body.evm.orderTypedData)
-    const rejected = await post('/v1/order', {
-      ...quoteRequest(),
-      targetAsset: quoted.body.targetAsset,
-      contraAsset: quoted.body.contraAsset,
-      quoteId: quoted.body.quoteId,
-      userSignature: orderSignature,
-      evmOrderTypedData: quoted.body.evm.orderTypedData,
-      evmPermitTypedData: permitJson,
-      evmPermitSignature: stranger
-    })
-    expect(rejected.status).toBe(400)
-    const accepted = await post('/v1/order', {
-      ...quoteRequest(),
-      targetAsset: quoted.body.targetAsset,
-      contraAsset: quoted.body.contraAsset,
-      quoteId: quoted.body.quoteId,
-      userSignature: orderSignature,
-      evmOrderTypedData: quoted.body.evm.orderTypedData,
-      evmPermitTypedData: permitJson,
-      evmPermitSignature: permitSignature
-    })
-    expect(accepted.status).toBe(200)
-
-    timers.advanceTimersByTime(LOCAL_MARKET_FILL_DELAY_MS)
-    for (let tick = 0; tick < 6; tick += 1) {
-      await Promise.resolve()
-    }
-    const [permitTx, fillTx] = sendTransaction.mock.calls.map(([tx]) => tx)
-    expect(permitTx.to).toBe(getAddress(FLASH_WETH_ADDRESS))
-    expect(token.parseTransaction({ data: String(permitTx.data) })?.args.owner).toBe(FUNDER_ADDRESS)
-    expect(settlement.parseTransaction({ data: String(fillTx.data) })?.name).toBe('swapExactInput')
   })
 
   it('uses the settlement contract native token address for ETH output', async () => {

@@ -3,12 +3,16 @@ import { createHash } from 'node:crypto'
 import {
   FLASH_NATIVE_ETH_ASSET,
   FLASH_WETH_ASSET,
+  flashAssetId,
   getFlashAssetsForChain,
   toFlashApiAssetAddress
 } from '@newframe/flash/assets'
 import { getFlashChainIdFromSlug, getFlashChainSlug } from '@newframe/flash/chains'
 import {
+  FLASH_ANVIL_CBBTC_ADDRESS,
   FLASH_ANVIL_CHAIN_ID,
+  FLASH_ANVIL_EURC_ADDRESS,
+  FLASH_ANVIL_PAXG_ADDRESS,
   FLASH_BRACKET_ORDER_TYPE,
   FLASH_LIMIT_ORDER_TYPE,
   FLASH_MARKET_ORDER_TYPE,
@@ -30,7 +34,6 @@ import {
   Interface,
   JsonRpcProvider,
   MaxUint256,
-  Signature,
   Wallet,
   formatUnits,
   getAddress,
@@ -60,7 +63,6 @@ interface LocalQuoteRecord {
 
 interface LocalOrderRecord {
   accountAddress: string
-  permit?: { typedData: string; signature: string }
   recipientAddress: string
   bridgeQuoteId?: string
   cancellable: boolean
@@ -131,15 +133,7 @@ function persistOrder(order: LocalOrderRecord) {
 
 const erc20Interface = new Interface([
   'function allowance(address owner,address spender) view returns (uint256)',
-  'function approve(address spender,uint256 amount) returns (bool)',
-  'function balanceOf(address owner) view returns (uint256)'
-])
-const permitInterface = new Interface([
-  'function DOMAIN_SEPARATOR() view returns (bytes32)',
-  'function nonces(address owner) view returns (uint256)',
-  'function name() view returns (string)',
-  'function version() view returns (string)',
-  'function permit(address owner,address spender,uint256 value,uint256 deadline,uint8 v,bytes32 r,bytes32 s)'
+  'function approve(address spender,uint256 amount) returns (bool)'
 ])
 const wethInterface = new Interface(['function deposit() payable'])
 const settlementInterface = new Interface([
@@ -149,8 +143,32 @@ const settlementInterface = new Interface([
 const mockUsdRates: Record<string, number> = {
   ETH: 2400,
   WETH: 2400,
-  USDC: 1
+  USDC: 1,
+  EURC: 1.1,
+  cbBTC: 59804,
+  PAXG: 3564
 }
+
+// The phone's euro, bitcoin and gold exist only on this local network, so they live in the stand-in's list,
+// not in the shared Flash asset registry the desktop reads.
+const localPaymentAssets: FlashAsset[] = [
+  { symbol: 'EURC', name: 'Euro Coin', decimals: 6, address: FLASH_ANVIL_EURC_ADDRESS },
+  { symbol: 'cbBTC', name: 'Coinbase Wrapped BTC', decimals: 8, address: FLASH_ANVIL_CBBTC_ADDRESS },
+  { symbol: 'PAXG', name: 'Paxos Gold', decimals: 18, address: FLASH_ANVIL_PAXG_ADDRESS }
+].map((asset) => ({
+  ...asset,
+  id: flashAssetId(FLASH_ANVIL_CHAIN_ID, asset.address),
+  address: asset.address.toLowerCase(),
+  chainId: FLASH_ANVIL_CHAIN_ID,
+  isNative: false
+}))
+
+function localAssetsForChain(chainId: number) {
+  return [...getFlashAssetsForChain(chainId), ...(chainId === FLASH_ANVIL_CHAIN_ID ? localPaymentAssets : [])]
+}
+
+// Harness control: fill market orders this fraction below their quote, to test a payment's floor.
+let fillShortfall = 0
 
 function provider() {
   // Anvil mines every second; ethers' default 4s polling would make each fill wait for several blocks.
@@ -406,8 +424,12 @@ function formatDecimal(value: number, decimals: number) {
     .replace(/^\./, '0.')
 }
 
-const formatAmount = (value: number, asset: FlashAsset) =>
-  formatDecimal(value, asset.symbol.toUpperCase() === 'USDC' ? 2 : 6)
+function formatAmount(value: number, asset: FlashAsset) {
+  if (asset.symbol.toUpperCase() === 'USDC') {
+    return formatDecimal(value, 2)
+  }
+  return formatDecimal(value, asset.decimals === 8 ? 8 : 6)
+}
 const formatNotional = (value: number) => formatDecimal(value, 6)
 
 function quantityHex(value: bigint) {
@@ -437,7 +459,7 @@ function localAssetFromAddress(chain: unknown, address: unknown, label: string) 
     throw new Error(`Unsupported local Flash ${label} asset`)
   }
   const normalized = address.trim().toLowerCase()
-  const asset = getFlashAssetsForChain(chainId).find((candidate) => {
+  const asset = localAssetsForChain(chainId).find((candidate) => {
     return toFlashApiAssetAddress(candidate).toLowerCase() === normalized
   })
 
@@ -592,84 +614,6 @@ async function buildApprovalAction({
   }
 }
 
-async function readToken(token: string, data: string) {
-  try {
-    return await provider().call({ to: token, data })
-  } catch {
-    return null
-  }
-}
-
-/**
- * Like Flash, a token that implements EIP-2612 is approved by a signed permit instead of a transaction.
- * Returns null for tokens without one (MockUSDC, WETH), so their quotes keep the approval transaction.
- */
-async function buildPermitTypedData({
-  accountAddress,
-  amountRaw,
-  expiresAt,
-  spentAsset
-}: {
-  accountAddress: string
-  amountRaw: bigint
-  expiresAt: string
-  spentAsset: FlashAsset
-}) {
-  const asset = settlementSpentAsset(spentAsset)
-  if (asset.isNative || !asset.address) {
-    return null
-  }
-  const token = checksumAddress(asset.address, `${asset.symbol} token`)
-  const owner = checksumAddress(accountAddress, 'funder')
-  const [separator, nonce, name, version] = await Promise.all([
-    readToken(token, permitInterface.encodeFunctionData('DOMAIN_SEPARATOR')),
-    readToken(token, permitInterface.encodeFunctionData('nonces', [owner])),
-    readToken(token, permitInterface.encodeFunctionData('name')),
-    readToken(token, permitInterface.encodeFunctionData('version'))
-  ])
-  if (!separator || BigInt(separator) === 0n || !nonce || !name) {
-    return null
-  }
-  return JSON.stringify({
-    domain: {
-      name: permitInterface.decodeFunctionResult('name', name)[0] as string,
-      version: version ? (permitInterface.decodeFunctionResult('version', version)[0] as string) : '1',
-      chainId: FLASH_ANVIL_CHAIN_ID,
-      verifyingContract: token
-    },
-    primaryType: 'Permit',
-    types: {
-      EIP712Domain: [
-        { name: 'name', type: 'string' },
-        { name: 'version', type: 'string' },
-        { name: 'chainId', type: 'uint256' },
-        { name: 'verifyingContract', type: 'address' }
-      ],
-      Permit: [
-        { name: 'owner', type: 'address' },
-        { name: 'spender', type: 'address' },
-        { name: 'value', type: 'uint256' },
-        { name: 'nonce', type: 'uint256' },
-        { name: 'deadline', type: 'uint256' }
-      ]
-    },
-    message: {
-      owner,
-      spender: checksumAddress(LOCAL_MOCK_FLASH_SETTLEMENT_ADDRESS, 'settlement'),
-      value: amountRaw.toString(),
-      nonce: (permitInterface.decodeFunctionResult('nonces', nonce)[0] as bigint).toString(),
-      deadline: String(Math.floor(Date.parse(expiresAt) / 1000) + 3600)
-    }
-  })
-}
-
-function parseTypedDataJson(value: string) {
-  const typedData = objectRecord(JSON.parse(value))
-  const types = { ...objectRecord(typedData.types) } as Record<string, Array<{ name: string; type: string }>>
-  delete types.EIP712Domain
-  return { domain: objectRecord(typedData.domain), types, message: objectRecord(typedData.message) }
-}
-
 function buildSteps({
   approvalAction,
   orderType,
@@ -724,6 +668,7 @@ function orderTypedData({
   quoteId,
   side,
   spentAsset,
+  receiveAsset,
   qty
 }: {
   accountAddress: string
@@ -734,8 +679,10 @@ function orderTypedData({
   quoteId: string
   side: FlashTradeSide
   spentAsset: FlashAsset
+  receiveAsset: FlashAsset
   qty: string
 }) {
+  const fromAsset = settlementSpentAsset(spentAsset)
   return {
     domain: {
       name: 'Definitive Flash Local',
@@ -757,7 +704,11 @@ function orderTypedData({
         { name: 'side', type: 'string' },
         { name: 'orderType', type: 'string' },
         { name: 'qty', type: 'string' },
-        { name: 'settlementAsset', type: 'string' }
+        { name: 'settlementAsset', type: 'string' },
+        // Like Flash's FlashOrder: the tokens and the raw amount the funder authorizes.
+        { name: 'fromToken', type: 'address' },
+        ...(isCrossChain ? [] : [{ name: 'toToken', type: 'address' }]),
+        { name: 'fromAmount', type: 'uint256' }
       ]
     },
     message: {
@@ -769,7 +720,10 @@ function orderTypedData({
       qty,
       settlementAsset: isCrossChain
         ? LOCAL_MOCK_FLASH_SETTLEMENT_ADDRESS
-        : settlementSpentAsset(spentAsset).symbol
+        : settlementSpentAsset(spentAsset).symbol,
+      fromToken: checksumAddress(fromAsset.address, 'from token'),
+      ...(isCrossChain ? {} : { toToken: toFlashApiAssetAddress(receiveAsset) }),
+      fromAmount: parseUnits(qty, fromAsset.decimals).toString()
     }
   }
 }
@@ -843,7 +797,7 @@ async function buildQuote(body: Record<string, unknown>) {
     !chains.isCrossChain && spentAsset.isNative
       ? buildWrapAction({ accountAddress, amount: qty, amountRaw: inputAmountRaw })
       : null
-  const approvalNeeded = chains.isCrossChain
+  const approvalAction = chains.isCrossChain
     ? null
     : await buildApprovalAction({
         accountAddress,
@@ -851,15 +805,6 @@ async function buildQuote(body: Record<string, unknown>) {
         amountRaw: inputAmountRaw,
         spentAsset
       })
-  const permitTypedData = approvalNeeded
-    ? await buildPermitTypedData({
-        accountAddress,
-        amountRaw: inputAmountRaw,
-        expiresAt: new Date(Date.now() + 30_000).toISOString(),
-        spentAsset
-      })
-    : null
-  const approvalAction = permitTypedData ? null : approvalNeeded
   const spentUsdRate = mockUsdRates[spentAsset.symbol] || 1
   const receiveUsdRate = mockUsdRates[receiveAsset.symbol] || 1
   const outputAmount = formatAmount((amount * spentUsdRate * 0.9992) / receiveUsdRate, receiveAsset)
@@ -878,7 +823,8 @@ async function buildQuote(body: Record<string, unknown>) {
     quoteId: quoteId || bridgeQuoteId,
     qty,
     side,
-    spentAsset
+    spentAsset,
+    receiveAsset
   })
   const expiresAt =
     orderParameters.expireTime ??
@@ -948,7 +894,7 @@ async function buildQuote(body: Record<string, unknown>) {
     wrap,
     evm: {
       approveTx: approvalAction?.tx ?? null,
-      permitTypedData,
+      permitTypedData: null,
       orderTypedData: JSON.stringify(typedData)
     },
     svm: null,
@@ -1120,21 +1066,6 @@ function validateSubmitBody(quoteRecord: LocalQuoteRecord, body: Record<string, 
     if (body.evmPermitTypedData !== expectedPermitTypedData || !body.evmPermitSignature) {
       validationError('Local Flash submit requires the quoted permit typed data and signature')
     }
-    const permit = parseTypedDataJson(stringValue(expectedPermitTypedData))
-    let signer = ''
-    try {
-      signer = verifyTypedData(
-        permit.domain,
-        permit.types,
-        permit.message,
-        stringValue(body.evmPermitSignature)
-      )
-    } catch {
-      validationError('Local Flash permit signature is invalid')
-    }
-    if (signer.toLowerCase() !== stringValue(quoteBody.funderAddress).toLowerCase()) {
-      validationError('Local Flash permit signature does not match funderAddress')
-    }
   } else if (body.evmPermitTypedData !== undefined || body.evmPermitSignature !== undefined) {
     validationError('Local Flash submit must not include permit fields when the quote has no permit')
   }
@@ -1152,9 +1083,6 @@ function storeOrder(quoteRecord: LocalQuoteRecord, body: Record<string, unknown>
   const order: LocalOrderRecord = {
     accountAddress,
     recipientAddress: localRecipientAddress(quoteRecord.body, accountAddress),
-    ...(typeof body.evmPermitTypedData === 'string' && typeof body.evmPermitSignature === 'string'
-      ? { permit: { typedData: body.evmPermitTypedData, signature: body.evmPermitSignature } }
-      : {}),
     bridgeQuoteId: stringValue(quoteRecord.response.bridgeQuoteId) || undefined,
     cancellable: orderType !== FLASH_MARKET_ORDER_TYPE || chains.isCrossChain,
     chain: getFlashChainSlug(chains.spentChainId),
@@ -1197,7 +1125,13 @@ async function fillMarketOrder(orderId: string) {
     const inputToken = settlementInputToken(inputAsset)
     const outputToken = settlementOutputToken(quote.receiveAsset)
     const inputAmountRaw = parseUnits(quote.inputAmount, inputAsset.decimals)
-    const outputAmountRaw = parseUnits(quote.outputAmount, quote.receiveAsset.decimals)
+    const quotedOutputRaw = parseUnits(quote.outputAmount, quote.receiveAsset.decimals)
+    // Like Flash, a fill that lands below the quote less the order's slippage tolerance reverts and moves nothing.
+    const outputAmountRaw = (quotedOutputRaw * BigInt(Math.round((1 - fillShortfall) * 1e9))) / 1_000_000_000n
+    const maxSlippage = Number(objectRecord(objectRecord(quote.raw).local).maxSlippage ?? 0)
+    if (outputAmountRaw * 1_000_000_000n < quotedOutputRaw * BigInt(Math.round((1 - maxSlippage) * 1e9))) {
+      throw new Error('Filled below the order slippage limit; reverted, nothing moved')
+    }
     const data = settlementInterface.encodeFunctionData('swapExactInput', [
       payer,
       recipient,
@@ -1206,27 +1140,7 @@ async function fillMarketOrder(orderId: string) {
       inputAmountRaw,
       outputAmountRaw
     ])
-    const solver = wallet()
-    if (order.permit) {
-      const { message } = parseTypedDataJson(order.permit.typedData)
-      const { v, r, s: signatureS } = Signature.from(order.permit.signature)
-      const permitTx = await solver.sendTransaction({
-        to: inputToken,
-        data: permitInterface.encodeFunctionData('permit', [
-          message.owner,
-          message.spender,
-          message.value,
-          message.deadline,
-          v,
-          r,
-          signatureS
-        ])
-      })
-      if ((await permitTx.wait(1))?.status !== 1) {
-        throw new Error(`Local Flash permit failed: ${permitTx.hash}`)
-      }
-    }
-    const tx = await solver.sendTransaction({
+    const tx = await wallet().sendTransaction({
       to: checksumAddress(LOCAL_MOCK_FLASH_SETTLEMENT_ADDRESS, 'settlement'),
       data
     })
@@ -1240,7 +1154,7 @@ async function fillMarketOrder(orderId: string) {
       ...order,
       cancellable: false,
       fillTransactionHash: tx.hash,
-      filledOutputAmount: quote.outputAmount,
+      filledOutputAmount: formatUnits(outputAmountRaw, quote.receiveAsset.decimals),
       open: false,
       status: 'filled',
       updatedAt: nowIso()
@@ -1257,36 +1171,40 @@ async function fillMarketOrder(orderId: string) {
   }
 }
 
+const balanceOfInterface = new Interface(['function balanceOf(address owner) view returns (uint256)'])
+
 /** Flash's balances call: every holding on the local network with its dollar value, the phone's only price source. */
 async function localBalances(address: string) {
   const owner = checksumAddress(address, 'balance owner')
   const rows = await Promise.all(
-    getFlashAssetsForChain(FLASH_ANVIL_CHAIN_ID).map(async (asset) => {
+    localAssetsForChain(FLASH_ANVIL_CHAIN_ID).map(async (asset) => {
       const raw = asset.isNative
         ? await provider().getBalance(owner)
-        : (erc20Interface.decodeFunctionResult(
+        : (balanceOfInterface.decodeFunctionResult(
             'balanceOf',
             await provider().call({
-              to: checksumAddress(asset.address || '', `${asset.symbol} token`),
-              data: erc20Interface.encodeFunctionData('balanceOf', [owner])
+              to: checksumAddress(asset.address, `${asset.symbol} token`),
+              data: balanceOfInterface.encodeFunctionData('balanceOf', [owner])
             })
           )[0] as bigint)
       const balance = formatUnits(raw, asset.decimals)
       return {
-        chain: LOCAL_CHAIN_SLUG,
-        address: toFlashApiAssetAddress(asset),
-        symbol: asset.symbol,
-        tokenDecimals: asset.decimals,
-        balance,
-        notional: formatNotional(Number(balance) * (mockUsdRates[asset.symbol] ?? 1)),
-        priceChange24h: null,
-        imageUrl: '',
-        isNative: asset.isNative,
-        raw
+        raw,
+        row: {
+          chain: LOCAL_CHAIN_SLUG,
+          address: toFlashApiAssetAddress(asset),
+          symbol: asset.symbol,
+          tokenDecimals: asset.decimals,
+          balance,
+          notional: formatNotional(Number(balance) * (mockUsdRates[asset.symbol] ?? 1)),
+          priceChange24h: null,
+          imageUrl: '',
+          isNative: asset.isNative
+        }
       }
     })
   )
-  return { balances: rows.filter((row) => row.raw > 0n).map(({ raw: _raw, ...row }) => row) }
+  return { balances: rows.filter(({ raw }) => raw > 0n).map(({ row }) => row) }
 }
 
 function parseOrderRoute(pathname: string) {
@@ -1338,6 +1256,7 @@ function filterOrders(url: URL) {
 }
 
 export function resetLocalTradeState() {
+  fillShortfall = 0
   quotes.clear()
   orders.clear()
   idempotentOrders.clear()
@@ -1403,9 +1322,18 @@ export async function handleLocalTradeRequest(req: Request) {
       return jsonResponse({ orderId: order.orderId, order: orderResponse(order) })
     }
 
-    const balancesRoute = url.pathname.match(/^\/v1\/balances\/([^/]+)$/)
+    const balancesRoute = /^\/v1\/balances\/([^/]+)$/.exec(url.pathname)
     if (req.method === 'GET' && balancesRoute) {
       return jsonResponse(await localBalances(decodeURIComponent(balancesRoute[1])))
+    }
+
+    if (req.method === 'POST' && url.pathname === '/local/fill-shortfall') {
+      const fraction = Number(objectRecord(await readJson(req)).fraction)
+      if (!Number.isFinite(fraction) || fraction < 0 || fraction >= 1) {
+        validationError('fill-shortfall fraction must be from 0 to below 1')
+      }
+      fillShortfall = fraction
+      return jsonResponse({ fillShortfall })
     }
 
     if (req.method === 'GET' && url.pathname === '/v1/orders') {
