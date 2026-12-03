@@ -39,7 +39,8 @@ export const people = {
 }
 export const stranger = wallet(30)
 export const unknownShop = wallet(31)
-export const password = randomBytes(18).toString('base64url')
+// Starts with a letter: a password beginning with "-" is read by agent-device's command line as a flag.
+export const password = `p${randomBytes(18).toString('base64url')}`
 
 const airgapRoot = HDNodeWallet.fromPhrase(mnemonic, undefined, 'm')
 const airgapAccount = airgapRoot.derivePath("44'/60'/1'")
