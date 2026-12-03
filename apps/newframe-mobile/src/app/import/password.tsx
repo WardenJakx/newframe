@@ -2,7 +2,7 @@ import { useRouter } from 'expo-router'
 import { useEffect, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 
-import { openImport } from '../../import/importer.ts'
+import { ImportRefused, openImport } from '../../import/importer.ts'
 import { useImport } from '../../import/store.ts'
 import { Button } from '../../ui/Button.tsx'
 import { Input, TopBar } from '../../ui/Controls.tsx'
@@ -29,9 +29,11 @@ export default function ImportPassword() {
     setError('')
     try {
       useImport.setState({ payload: await openImport(data, password) })
+      // The desktop password is not kept once the code is open.
+      setPassword('')
       router.push('/import/check')
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Could not open the code.')
+      setError(caught instanceof ImportRefused ? caught.message : 'Could not open the code.')
     } finally {
       setOpening(false)
     }

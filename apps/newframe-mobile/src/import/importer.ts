@@ -5,17 +5,29 @@ import { db, type AccountType } from '../db.ts'
 import { deleteKey, hasKey, storeKey } from '../keys/keychain.ts'
 import { verifyAccounts } from './verify.ts'
 
+/** An import refused for a reason this app words itself; anything else is shown as a plain failure. */
+export class ImportRefused extends Error {}
+
 export async function openImport(data: string, password: string) {
-  const payload = await openPhoneExport(data, password)
+  let payload: PhoneExport
+  try {
+    payload = await openPhoneExport(data, password)
+  } catch {
+    throw new ImportRefused('Could not open the code. Check your Newframe password.')
+  }
   // Every address that enters the app is one it would pay: a bad checksum or the zero address refuses the import.
   if (
     ![...payload.accounts.map((account) => account.address), ...Object.keys(payload.addressBook)].every(
       (address) => payableAddress(address) !== undefined
     )
   ) {
-    throw new Error(ADDRESS_REFUSED)
+    throw new ImportRefused(ADDRESS_REFUSED)
   }
-  verifyAccounts(payload)
+  try {
+    verifyAccounts(payload)
+  } catch (error) {
+    throw new ImportRefused(error instanceof Error ? error.message : 'Nothing was imported.')
+  }
   return payload
 }
 

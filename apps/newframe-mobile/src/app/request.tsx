@@ -3,8 +3,9 @@ import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useState } from 'react'
 import { Share, StyleSheet, View } from 'react-native'
 
-import { currencyInfo, type Currency } from '../currencies.ts'
+import { CURRENCIES, currencyInfo, type Currency } from '../currencies.ts'
 import { useSelectedAccount, useYourCurrency } from '../data/queries.ts'
+import { groupTyped } from '../format.ts'
 import { Amount } from '../ui/Amount.tsx'
 import { CurrencyIcon } from '../ui/Avatar.tsx'
 import { Button } from '../ui/Button.tsx'
@@ -23,7 +24,9 @@ export default function Request() {
   const account = useSelectedAccount()
   const yours = useYourCurrency()
   const params = useLocalSearchParams<{ currency?: Currency }>()
-  const [currency, setCurrency] = useState<Currency>(params.currency ?? yours)
+  const [currency, setCurrency] = useState<Currency>(
+    CURRENCIES.find((candidate) => candidate === params.currency) ?? yours
+  )
   const [choosing, setChoosing] = useState(false)
   const [amount, setAmount] = useState('')
   const [note, setNote] = useState('')
@@ -50,7 +53,7 @@ export default function Request() {
           <Text variant='supporting' tone='secondary'>
             You receive
           </Text>
-          <Text variant='amount'>{`${currencyInfo[currency].sign}${amount || '0'}${currencyInfo[currency].suffix}`}</Text>
+          <Text variant='amount'>{`${currencyInfo[currency].sign}${groupTyped(amount || '0')}${currencyInfo[currency].suffix}`}</Text>
           <Pill
             testID='request-currency'
             label={currencyInfo[currency].name}
@@ -74,7 +77,6 @@ export default function Request() {
               setAmount('')
               setChoosing(false)
             }}
-            onNetwork={() => undefined}
           />
         ) : null}
       </Screen>

@@ -1,8 +1,10 @@
 import type { FlashBoundQuoteRequest } from '@newframe/flash/contracts'
 import type { FlashQuote } from '@newframe/flash/schemas'
 
-import { tokenFor, type Currency, type Token } from '../currencies.ts'
+import { currencyInfo, currencyOfToken, tokenFor, type Currency, type Token } from '../currencies.ts'
+import { formatExact, formatMoney, groupedAddress, shortTokenAmount } from '../format.ts'
 import { networkOf } from '../networks.ts'
+import { statedTolerance } from './check.ts'
 
 export type Party = { address: string; name?: string }
 
@@ -46,21 +48,61 @@ export function transferReview(base: Base, held: { chainId: number }): Review {
   }
 }
 
-/** The Details rows, read only from the review the payload was checked against. */
-export function detailRows(review: Review) {
+const withPlaces = (amount: string, places: number) => {
+  const [whole = '0', fraction = ''] = amount.split('.')
+  return `${whole}.${fraction.padEnd(places, '0')}`
+}
+
+/** One unit of what arrives in what was spent: `€1 = $1.1005`, `€1 = 0.000412 WETH`. */
+function rateText(review: Review) {
+  const receive = currencyInfo[review.currency]
+  const unit = review.currency === 'GOLD' ? '1 oz' : `${receive.sign}1`
+  const rate = Number(review.spendAmount) / Number(review.amount)
+  const spent = currencyOfToken(review.spend.chainId, review.spend.address)
+  return spent
+    ? `${unit} = ${formatMoney(rate, spent, Math.max(currencyInfo[spent].places, 4))}`
+    : `${unit} = ${rate.toPrecision(4)} ${review.spend.symbol}`
+}
+
+/**
+ * The tolerance sent with the order, and what Flash's own answer states, if anything: the quote, and after paying the
+ * order Flash reports.
+ */
+function toleranceText(review: Review, order: unknown) {
+  const sent = `${review.floorMargin * 100}% sent`
+  for (const source of [order, review.conversion?.flash]) {
+    const stated = statedTolerance(source)
+    if (stated.maxSlippage !== undefined) {
+      return `${sent}\nFlash states ${Number(stated.maxSlippage) * 100}%`
+    }
+    if (stated.minToAmount !== undefined) {
+      return `${sent}\nFlash states at least ${stated.minToAmount}`
+    }
+  }
+  return `${sent}\nFlash states none`
+}
+
+/** The Details rows, read only from the review the payload was checked against, and the order once paid. */
+export function detailRows(review: Review, order?: unknown) {
   const conversion = review.conversion
   const rows: Array<[string, string]> = [
-    ['To', `${review.recipient.name ? `${review.recipient.name}\n` : ''}${review.recipient.address}`],
+    [
+      'To',
+      `${review.recipient.name ? `${review.recipient.name}\n` : ''}${groupedAddress(review.recipient.address)}`
+    ],
     ['From', review.payer.name ?? review.payer.address],
     ['Network', networkOf(review.receive.chainId).name],
     ['Pays', `${review.spend.symbol} ${review.spendAmount}`],
-    ['Receives', `${review.receive.symbol} ${review.amount}${conversion ? ' or more' : ''}`]
+    [
+      'Receives',
+      `${review.receive.symbol} ${withPlaces(review.amount, currencyInfo[review.currency].places)}${conversion ? ' or more' : ''}`
+    ]
   ]
   if (conversion) {
-    const rate = Number(review.spendAmount) / Number(review.amount)
     rows.push(
-      ['Rate', `1 ${review.receive.symbol} = ${rate.toPrecision(6)} ${review.spend.symbol}`],
+      ['Rate', rateText(review)],
       ['Converted by', 'Flash'],
+      ['Price tolerance', toleranceText(review, order)],
       ['Order hash', conversion.orderHash]
     )
   }
@@ -76,5 +118,17 @@ export function detailRows(review: Review) {
   }
   return rows
 }
+
+/** The amount spent, in its own currency, or as a token amount: exact, or shortened for a row. */
+export function spendText(review: Review, short = false) {
+  const currency = currencyOfToken(review.spend.chainId, review.spend.address)
+  if (currency) {
+    return formatExact(review.spendAmount, currency)
+  }
+  return `${short ? shortTokenAmount(review.spendAmount) : review.spendAmount} ${review.spend.symbol}`
+}
+
+/** `Maya receives`, `They receive`: the title over what a person gets. */
+export const receivesTitle = (name: string | undefined) => `${name ?? 'They'} receive${name ? 's' : ''}`
 
 export const receivesLabel = (review: Review) => `${review.conversion ? 'receives at least' : 'receives'}`

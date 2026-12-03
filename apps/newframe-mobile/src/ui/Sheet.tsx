@@ -1,9 +1,12 @@
 import { useRouter } from 'expo-router'
-import type { ReactNode } from 'react'
+import { createContext, type ReactNode } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 
 import { color, radius, size, space } from './theme.ts'
+
+/** True inside a sheet, whose background is the control colour: a subtle button there takes the hover colour. */
+export const InSheet = createContext(false)
 
 /** A sheet over the screen behind it. Tapping the dimmed part closes it. */
 /** `overlay`: drawn over the screen that holds it, rather than as its own route. */
@@ -24,7 +27,7 @@ export function Sheet({
       <Pressable accessibilityLabel='Close' style={styles.above} onPress={onClose ?? (() => router.back())} />
       <SafeAreaView edges={['bottom']} style={styles.sheet}>
         <View style={styles.handle} />
-        {children}
+        <InSheet.Provider value>{children}</InSheet.Provider>
       </SafeAreaView>
     </View>
   )

@@ -8,11 +8,11 @@ import { formatMoney } from '../format.ts'
 import { Amount } from '../ui/Amount.tsx'
 import { CurrencyIcon } from '../ui/Avatar.tsx'
 import { TopBar } from '../ui/Controls.tsx'
+import { HoldingIcon } from '../ui/Holding.tsx'
 import { Card, Row } from '../ui/List.tsx'
 import { Screen } from '../ui/Screen.tsx'
 import { Text } from '../ui/Text.tsx'
 import { space } from '../ui/theme.ts'
-import { HoldingIcon } from './send/pay-with.tsx'
 
 /** The five you can pay in on top; everything else still pays for you by converting. */
 export default function Balance() {

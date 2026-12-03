@@ -1,62 +1,34 @@
 import { useQuery } from '@tanstack/react-query'
 import { useIsFocused, useRouter } from 'expo-router'
-import { Image, ScrollView, StyleSheet, View } from 'react-native'
+import { ScrollView, StyleSheet, View } from 'react-native'
 
-import { currencyInfo, currencyOfToken } from '../../currencies.ts'
-import type { Holding } from '../../data/flash.ts'
 import { useSideValue } from '../../data/money.ts'
 import { useHoldings, useSelectedAccount } from '../../data/queries.ts'
-import { formatExact, formatMoney } from '../../format.ts'
+import { formatMoney } from '../../format.ts'
 import { networkOf } from '../../networks.ts'
 import { conversionReview, costIsHigh, type ConversionResult } from '../../pay/build.ts'
 import { useDraft } from '../../pay/draft.ts'
 import { deliveryChain, payWithOptions } from '../../pay/plan.ts'
 import { RENEW_MS } from '../../pay/renew.ts'
+import { receivesTitle, spendText } from '../../pay/review.ts'
 import { Amount } from '../../ui/Amount.tsx'
-import { CurrencyIcon } from '../../ui/Avatar.tsx'
 import { Button } from '../../ui/Button.tsx'
 import { TopBar } from '../../ui/Controls.tsx'
+import { HoldingIcon, holdingAmount, holdingName } from '../../ui/Holding.tsx'
 import { Card, Row } from '../../ui/List.tsx'
 import { Screen } from '../../ui/Screen.tsx'
 import { Text } from '../../ui/Text.tsx'
-import { radius, size, space } from '../../ui/theme.ts'
+import { space } from '../../ui/theme.ts'
 
 const SHOWN = 4
 
-export const holdingName = (holding: Pick<Holding, 'chainId' | 'address' | 'symbol'>) => {
-  const currency = currencyOfToken(holding.chainId, holding.address)
-  return currency ? currencyInfo[currency].name : holding.symbol
-}
-
-/** The holding's picture: one of the five currency icons, or the image Flash returns for any other token. */
-export function HoldingIcon({ holding }: { holding: Holding }) {
-  const currency = currencyOfToken(holding.chainId, holding.address)
-  if (currency) {
-    return <CurrencyIcon currency={currency} />
-  }
-  return holding.imageUrl ? (
-    <Image accessibilityIgnoresInvertColors source={{ uri: holding.imageUrl }} style={styles.image} />
-  ) : (
-    <View style={styles.image} />
-  )
-}
-
-export const holdingAmount = (holding: Holding) => {
-  const currency = currencyOfToken(holding.chainId, holding.address)
-  return currency ? formatMoney(holding.balance, currency) : `${holding.amount} ${holding.symbol}`
-}
-
-function resultText(result: ConversionResult | undefined, holding: Holding) {
+function resultText(result: ConversionResult | undefined) {
   if (!result) {
     return '…'
   }
   switch (result.kind) {
-    case 'ok': {
-      const currency = currencyOfToken(holding.chainId, holding.address)
-      return currency
-        ? formatExact(result.review.spendAmount, currency)
-        : `${result.review.spendAmount} ${holding.symbol}`
-    }
+    case 'ok':
+      return spendText(result.review, true)
     case 'not-enough':
       return 'Not enough'
     case 'no-converge':
@@ -126,10 +98,7 @@ export default function PayWith() {
     >
       <TopBar title='Pay with' leading='back' onLeading={() => router.back()} />
       <View style={styles.header}>
-        <Text
-          variant='supporting'
-          tone='secondary'
-        >{`${recipient.name ?? recipient.nameFromCode ?? 'They'} receive${recipient.name ? 's' : ''} at least`}</Text>
+        <Text variant='supporting' tone='secondary'>{`${receivesTitle(recipient.name)} at least`}</Text>
         <Amount value={Number(draft.amount)} currency={draft.currency} />
       </View>
       <ScrollView>
@@ -153,7 +122,7 @@ export default function PayWith() {
                 leading={<HoldingIcon holding={holding} />}
                 title={holdingName(holding)}
                 subtitle={`You have ${holdingAmount(holding)}`}
-                value={nothingCovers ? undefined : resultText(result, holding)}
+                value={nothingCovers ? undefined : resultText(result)}
                 detail={costDetail}
                 valueTone={review && costIsHigh(review) ? 'danger' : 'primary'}
                 onPress={
@@ -191,6 +160,5 @@ export default function PayWith() {
 
 const styles = StyleSheet.create({
   header: { alignItems: 'center', gap: space[2] },
-  note: { paddingTop: space[8] },
-  image: { width: size.avatar, height: size.avatar, borderRadius: radius.pill }
+  note: { paddingTop: space[8] }
 })

@@ -43,6 +43,7 @@ export default function Layout() {
         <Stack.Screen name='send/currency' options={sheet} />
         <Stack.Screen name='send/review' options={sheet} />
         <Stack.Screen name='send/details' options={sheet} />
+        <Stack.Screen name='send/failed' options={sheet} />
         <Stack.Screen name='person/currency' options={sheet} />
         <Stack.Screen name='scan' options={{ presentation: 'fullScreenModal' }} />
       </Stack>

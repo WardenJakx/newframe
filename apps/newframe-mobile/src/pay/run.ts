@@ -2,7 +2,7 @@ import type { FlashSubmitOrderRequest } from '@newframe/flash/contracts'
 import { buildFlashActionTransaction, buildFlashSubmitRequest, flashObject } from '@newframe/flash/execution'
 
 import type { ActivityRow } from '../db.ts'
-import { checkConversion, checkTransfer, transferTransaction } from './check.ts'
+import { PayloadMismatch, checkConversion, checkTransfer, transferTransaction } from './check.ts'
 import type { Review } from './review.ts'
 import { signableTypedData } from './typedData.ts'
 
@@ -292,7 +292,7 @@ async function run(
   } catch (error) {
     return {
       state: 'failed',
-      message: error instanceof Error ? error.message : NOT_SENT
+      message: error instanceof PayloadMismatch ? error.message : NOT_SENT
     }
   }
   let key: string

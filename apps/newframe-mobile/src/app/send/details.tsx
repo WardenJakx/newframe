@@ -12,7 +12,10 @@ import { Text } from '../../ui/Text.tsx'
 export default function Details() {
   const router = useRouter()
   const draftReview = useDraft((state) => state.review)
-  const paid = usePayment((state) => state.status?.review)
+  const status = usePayment((state) => state.status)
+  const paid = status?.review
+  // After paying, the order as Flash reported it: Details shows the tolerance it carries.
+  const order = status && 'order' in status ? status.order : undefined
   // From Sent, the receipt: exactly what was paid.
   const { receipt } = useLocalSearchParams<{ receipt?: string }>()
   const review = receipt ? paid : draftReview
@@ -23,7 +26,7 @@ export default function Details() {
     <Sheet>
       <Text variant='control'>Details</Text>
       <Card raised>
-        {detailRows(review).map(([label, value], index) => (
+        {detailRows(review, receipt ? order : undefined).map(([label, value], index) => (
           <KeyValue
             key={label}
             label={label}

@@ -40,9 +40,11 @@ export function Row({
     <>
       {leading}
       <View style={styles.middle}>
-        <Text variant='label'>{title}</Text>
+        <Text variant='label' numberOfLines={1}>
+          {title}
+        </Text>
         {subtitle ? (
-          <Text variant='supporting' tone={subtitleTone}>
+          <Text variant='supporting' tone={subtitleTone} numberOfLines={2}>
             {subtitle}
           </Text>
         ) : null}
@@ -50,12 +52,12 @@ export function Row({
       {value || detail ? (
         <View style={styles.end}>
           {value ? (
-            <Text variant='numeric' tone={valueTone} numberOfLines={1} adjustsFontSizeToFit>
+            <Text variant='numeric' tone={valueTone} numberOfLines={1}>
               {value}
             </Text>
           ) : null}
           {detail ? (
-            <Text variant='supporting' tone='muted'>
+            <Text variant='supporting' tone='muted' numberOfLines={1}>
               {detail}
             </Text>
           ) : null}
@@ -114,9 +116,9 @@ const styles = StyleSheet.create({
   raised: { backgroundColor: color['bg-secondary'] },
   row: { flexDirection: 'row', alignItems: 'center', gap: space[6], minHeight: size['list-row'] },
   divided: { borderTopWidth: border.thin, borderTopColor: color['border-subtle'] },
-  // The name keeps its width; a long exact amount on the right shrinks to fit instead.
-  middle: { flexGrow: 1, flexShrink: 0, gap: space[1] },
-  end: { alignItems: 'flex-end', gap: space[1], flexShrink: 1 },
+  // The right column keeps its width; the name and the line under it give way.
+  middle: { flex: 1, minWidth: 0, gap: space[1] },
+  end: { alignItems: 'flex-end', gap: space[1], flexShrink: 0 },
   keyValue: {
     flexDirection: 'row',
     justifyContent: 'space-between',

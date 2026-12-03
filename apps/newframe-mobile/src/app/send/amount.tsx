@@ -73,7 +73,8 @@ export default function HowMuch() {
         <Button
           label={holding || amount === 0 ? 'Review' : 'Next: pay with'}
           onPress={next}
-          disabled={amount === 0}
+          // Not for an account that only receives, and not before the balances are in.
+          disabled={amount === 0 || !canSend(account) || loading}
           testID='amount-next'
         />
       }

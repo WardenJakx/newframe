@@ -2,32 +2,25 @@ import { useRouter } from 'expo-router'
 import { useEffect } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
 
-import { currencyOfToken } from '../../currencies.ts'
 import { useSideValue } from '../../data/money.ts'
-import { formatExact, formatMoney } from '../../format.ts'
+import { formatMoney } from '../../format.ts'
 import { conversionReview, costIsHigh } from '../../pay/build.ts'
 import { useDraft } from '../../pay/draft.ts'
 import { pay, usePayment } from '../../pay/execute.ts'
 import { useTransferFee } from '../../pay/fee.ts'
 import { deliveryChain } from '../../pay/plan.ts'
 import { renewEvery } from '../../pay/renew.ts'
-import { receivesLabel, type Review } from '../../pay/review.ts'
+import { receivesLabel, spendText, type Review } from '../../pay/review.ts'
 import { AddressMark } from '../../ui/AddressMark.tsx'
 import { Amount } from '../../ui/Amount.tsx'
 import { Blockie } from '../../ui/Avatar.tsx'
 import { Button } from '../../ui/Button.tsx'
+import { holdingName } from '../../ui/Holding.tsx'
 import { Icon } from '../../ui/Icon.tsx'
 import { Card, KeyValue } from '../../ui/List.tsx'
 import { Sheet } from '../../ui/Sheet.tsx'
 import { Text } from '../../ui/Text.tsx'
 import { space } from '../../ui/theme.ts'
-import { holdingName } from './pay-with.tsx'
-
-/** The amount spent, exactly, in its own currency or token. */
-export const spentText = (review: Review) => {
-  const currency = currencyOfToken(review.spend.chainId, review.spend.address)
-  return currency ? formatExact(review.spendAmount, currency) : `${review.spendAmount} ${review.spend.symbol}`
-}
 
 function useFeeText(review: Review | undefined) {
   const side = useSideValue()
@@ -112,7 +105,7 @@ export default function ReviewSheet() {
       </View>
       {recipient.known ? null : (
         <Button
-          appearance='ghost'
+          appearance='outlinedSelection'
           icon={<Icon name='plus' tone='action-primary' />}
           label={recipient.nameFromCode ? 'Save to your address book' : 'Name this address for next time'}
           onPress={() => {
@@ -124,7 +117,7 @@ export default function ReviewSheet() {
         />
       )}
       <Card raised>
-        <KeyValue label='You pay' value={spentText(review)} />
+        <KeyValue label='You pay' value={spendText(review)} />
         {review.conversion ? (
           <Pressable accessibilityRole='button' onPress={() => router.back()}>
             <KeyValue label='Paid with' value={`${holdingName(review.spend)} ›`} divided />
@@ -147,7 +140,7 @@ export default function ReviewSheet() {
           router.push('/send/status')
         }}
       />
-      <Button label='Details' appearance='ghost' onPress={() => router.push('/send/details')} />
+      <Button label='Details' appearance='row' onPress={() => router.push('/send/details')} />
     </Sheet>
   )
 }

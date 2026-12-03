@@ -1,4 +1,5 @@
 import { useRouter } from 'expo-router'
+import { useState } from 'react'
 import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 
@@ -19,6 +20,8 @@ export default function Home() {
   const router = useRouter()
   const account = useSelectedAccount()
   const holdings = useHoldings(account?.address)
+  // Only a pull shows the spinner; a refresh in the background never moves Home down.
+  const [pulling, setPulling] = useState(false)
   const people = usePeople().data ?? []
   const activity = useActivity().data ?? []
   const side = useSideValue()
@@ -30,7 +33,13 @@ export default function Home() {
       <ScrollView
         contentContainerStyle={styles.body}
         refreshControl={
-          <RefreshControl refreshing={holdings.isFetching} onRefresh={() => void holdings.refetch()} />
+          <RefreshControl
+            refreshing={pulling}
+            onRefresh={() => {
+              setPulling(true)
+              void holdings.refetch().finally(() => setPulling(false))
+            }}
+          />
         }
       >
         <View style={styles.top}>

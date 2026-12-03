@@ -106,13 +106,16 @@ export function ReceiveCurrencySheet({
   chainId: number | null
   selected?: Currency | null
   onPick: (currency: Currency) => void
-  onNetwork: (chainId: number) => void
+  /** Without it there is no network row: a request is paid on whichever network the payer uses. */
+  onNetwork?: (chainId: number) => void
   onFollowYours?: () => void
   overlay?: boolean
   onClose?: () => void
 }) {
   const rate = useRate()
   const yours = useSideValue().currency
+  // Only when someone is paying does what is held, or converting, matter.
+  const paying = onNetwork !== undefined
   const [choosingNetwork, setChoosingNetwork] = useState(false)
   const network = chainId ?? networks[0].chainId
   const mark = (on: boolean) => (on ? <Icon name='check' tone='action-primary' /> : undefined)
@@ -141,23 +144,29 @@ export function ReceiveCurrencySheet({
               title={currencyInfo[currency].name}
               subtitle={amount > 0 && !rate(currency) ? 'No conversion' : rate(currency)}
               value={amount > 0 ? formatMoney(amount, currency) : undefined}
-              detail={amount > 0 ? 'you have' : 'Converts as you pay'}
+              detail={paying ? payingCaption(amount) : undefined}
               trailing={mark(currency === selected)}
               onPress={() => onPick(currency)}
             />
           )
         })}
       </Card>
-      <View style={styles.advanced}>
-        <Text variant='supporting' tone='muted'>
-          Advanced
-        </Text>
-        <Pressable accessibilityRole='button' style={styles.network} onPress={() => setChoosingNetwork(true)}>
-          <Text variant='label'>Network</Text>
-          <Text variant='label'>{`${networkOf(network).name} ›`}</Text>
-        </Pressable>
-      </View>
-      {choosingNetwork ? (
+      {onNetwork ? (
+        <View style={styles.advanced}>
+          <Text variant='supporting' tone='muted'>
+            Advanced
+          </Text>
+          <Pressable
+            accessibilityRole='button'
+            style={styles.network}
+            onPress={() => setChoosingNetwork(true)}
+          >
+            <Text variant='label'>Network</Text>
+            <Text variant='label'>{`${networkOf(network).name} ›`}</Text>
+          </Pressable>
+        </View>
+      ) : null}
+      {choosingNetwork && onNetwork ? (
         <NetworkSheet
           chainId={chainId}
           onClose={() => setChoosingNetwork(false)}
@@ -170,6 +179,8 @@ export function ReceiveCurrencySheet({
     </Sheet>
   )
 }
+
+const payingCaption = (held: number) => (held > 0 ? 'you have' : 'Converts as you pay')
 
 const styles = StyleSheet.create({
   advanced: { gap: space[4] },

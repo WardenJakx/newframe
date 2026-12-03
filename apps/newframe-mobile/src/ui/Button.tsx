@@ -1,11 +1,23 @@
 import type { ButtonAppearance } from '@newframe/ui/variants'
-import type { ReactNode } from 'react'
+import { useContext, type ReactNode } from 'react'
 import { Pressable, StyleSheet } from 'react-native'
 
+import { InSheet } from './Sheet.tsx'
 import { Text } from './Text.tsx'
-import { color, opacity, radius, size, space } from './theme.ts'
+import { border, color, opacity, radius, size, space } from './theme.ts'
 
-type PhoneButtonAppearance = Extract<ButtonAppearance, 'primary' | 'subtle' | 'ghost'>
+/** primary: the action; outlinedSelection: the loudest after it; subtle and ghost: filled quiet; row: text only. */
+type PhoneButtonAppearance = Extract<
+  ButtonAppearance,
+  'primary' | 'outlinedSelection' | 'subtle' | 'ghost' | 'row'
+>
+const labelTone = {
+  primary: 'inverse',
+  outlinedSelection: 'accent',
+  subtle: 'primary',
+  ghost: 'primary',
+  row: 'secondary'
+} as const
 
 type ButtonProps = {
   label: string
@@ -24,6 +36,9 @@ export function Button({
   icon,
   testID
 }: ButtonProps) {
+  // On a sheet the subtle colour is the sheet's own, so the button would lose its shape.
+  const inSheet = useContext(InSheet)
+  const shape = appearance === 'subtle' && inSheet ? 'ghost' : appearance
   return (
     <Pressable
       accessibilityRole='button'
@@ -31,10 +46,10 @@ export function Button({
       disabled={disabled}
       onPress={onPress}
       testID={testID}
-      style={({ pressed }) => [styles.base, styles[appearance], (disabled || pressed) && styles.dimmed]}
+      style={({ pressed }) => [styles.base, styles[shape], (disabled || pressed) && styles.dimmed]}
     >
       {icon}
-      <Text variant='control' tone={appearance === 'primary' ? 'inverse' : 'primary'}>
+      <Text variant='control' tone={labelTone[shape]}>
         {label}
       </Text>
     </Pressable>
@@ -53,7 +68,8 @@ const styles = StyleSheet.create({
   },
   primary: { backgroundColor: color['action-primary'] },
   subtle: { backgroundColor: color['bg-control'] },
-  // In sheets, whose background is the control colour, the second button still shows its shape.
   ghost: { backgroundColor: color['bg-hover'] },
+  outlinedSelection: { borderWidth: border.thin, borderColor: color['action-primary'] },
+  row: {},
   dimmed: { opacity: opacity.disabled }
 })

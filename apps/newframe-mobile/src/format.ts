@@ -1,3 +1,4 @@
+import { payableAddress } from './address.ts'
 import { currencyInfo, type Currency } from './currencies.ts'
 
 /** `$4,325.12`, `€20.00`, `₿0.00084`, `0.0056 oz`. */
@@ -37,9 +38,12 @@ export function groupTyped(amount: string) {
 
 export const shortAddress = (address: string) => `${address.slice(0, 6)}…${address.slice(-4)}`
 
-/** The full address in groups of four, as the review shows it. */
-export const groupedAddress = (address: string) =>
-  [address.slice(0, 6), ...(address.slice(6).match(/.{1,4}/g) ?? [])].join(' ')
+/** The full address, checksummed, in groups of four on two lines of five groups, as the review and Details show it. */
+export function groupedAddress(address: string) {
+  const checksummed = payableAddress(address) ?? address
+  const groups = [checksummed.slice(0, 6), ...(checksummed.slice(6).match(/.{1,4}/g) ?? [])]
+  return `${groups.slice(0, 5).join(' ')}\n${groups.slice(5).join(' ')}`
+}
 
 export function relativeDay(time: number, now = Date.now()) {
   const date = new Date(time)
@@ -64,4 +68,10 @@ export function relativeTime(time: number, now = Date.now()) {
     return `${hours} hour${hours === 1 ? '' : 's'} ago`
   }
   return minutes < 48 * 60 ? 'Yesterday' : relativeDay(time, now)
+}
+
+/** A token amount to six significant figures, for rows: `1234.57`, `0.00123457`. The exact one is on Details. */
+export function shortTokenAmount(amount: string) {
+  const value = Number(amount)
+  return Number.isFinite(value) ? String(Number(value.toPrecision(6))) : amount
 }

@@ -2,10 +2,11 @@ import { describe, expect, it } from 'bun:test'
 
 import { FLASH_ANVIL_CHAIN_ID, FLASH_WETH_ADDRESS } from '@newframe/flash/constants'
 import type { FlashQuote } from '@newframe/flash/schemas'
-import { Interface, formatUnits, parseUnits } from 'ethers'
+import { Interface, formatUnits, getAddress, parseUnits } from 'ethers'
 
 import { tokenFor, type Token } from '../currencies.ts'
 import type { ActivityRow } from '../db.ts'
+import { groupedAddress } from '../format.ts'
 import { PayloadMismatch, checkConversion, checkTransfer, transferTransaction } from './check.ts'
 import { detailRows, transferReview, type Review } from './review.ts'
 import { REASONS, reconcile, runPayment, type PaymentPorts } from './run.ts'
@@ -149,7 +150,10 @@ describe('the order signed is the one reviewed', () => {
     expect(() => checkConversion(review, NOW)).not.toThrow()
     const rows = Object.fromEntries(detailRows(review))
     const { message } = order()
-    expect(rows.To).toBe(`Maya\n${message.recipient}`)
+    expect(rows.To).toBe(`Maya\n${groupedAddress(message.recipient)}`)
+    expect(rows.To).toContain(getAddress(message.recipient).slice(0, 6))
+    expect(rows.Rate).toBe('€1 = $1.1009')
+    expect(rows['Price tolerance']).toBe('0% sent\nFlash states none')
     expect(rows.Pays).toBe(`USDC ${formatUnits(message.fromAmount, 6)}`)
     expect(rows.Receives).toBe('EURC 20.00 or more')
     expect(rows.Network).toBe('Anvil')

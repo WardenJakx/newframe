@@ -2,6 +2,7 @@ import { useRouter } from 'expo-router'
 
 import { useHoldings, useSelectedAccount } from '../../data/queries.ts'
 import { useDraft } from '../../pay/draft.ts'
+import { receivesTitle } from '../../pay/review.ts'
 import { ReceiveCurrencySheet } from '../../ui/CurrencySheet.tsx'
 
 export default function SendCurrency() {
@@ -10,7 +11,7 @@ export default function SendCurrency() {
   const holdings = useHoldings(useSelectedAccount()?.address).data ?? []
   return (
     <ReceiveCurrencySheet
-      title={`${draft.recipient?.name ?? 'They'} receive${draft.recipient?.name ? 's' : ''}`}
+      title={receivesTitle(draft.recipient?.name)}
       holdings={holdings}
       chainId={draft.chainId}
       selected={draft.currency}

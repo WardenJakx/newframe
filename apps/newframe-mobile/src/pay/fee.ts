@@ -31,8 +31,9 @@ export function useTransferFee(review: Review | undefined) {
           provider.getFeeData()
         ])
         const wei = gas * (fees.maxFeePerGas ?? fees.gasPrice ?? 0n)
-        const ether = tokenFor('ETH', chainId)
-        return (Number(wei) / 1e18) * (prices[tokenKey(chainId, ether.address)] ?? 0)
+        const etherPrice = prices[tokenKey(chainId, tokenFor('ETH', chainId).address)]
+        // Without an ether price the fee cannot be put in money: say so rather than call it tiny.
+        return etherPrice ? (Number(wei) / 1e18) * etherPrice : null
       } finally {
         provider.destroy()
       }
