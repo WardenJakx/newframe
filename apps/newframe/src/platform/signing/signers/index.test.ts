@@ -1,6 +1,9 @@
 import { beforeAll, beforeEach, expect, it, mock } from 'bun:test'
 import { EventEmitter } from 'events'
+import { rmSync, writeFileSync } from 'node:fs'
+import path from 'node:path'
 
+import { electronMock } from '../../../../test/support/electron.mock.ts'
 import createCanonicalStore from '../../../core/state/store/createCanonicalStore.ts'
 import store from '../../../core/state/store/index.ts'
 import type { Callback } from '../../../shared/domain/async.ts'
@@ -100,7 +103,9 @@ function dependencies(canonicalStore = store) {
       lock: mock(),
       summary: mock(() => ({ exists: false, unlocked: false })),
       unlock: mock(() => ''),
-      unlockWithKey: mock(() => '')
+      unlockWithKey: mock(() => ''),
+      confirm: mock(),
+      confirmKey: mock()
     }
   }
 }
@@ -260,4 +265,79 @@ it('unlocks only the vault and publishes post-create vault state on success or f
   expect(deps.vault.acquireKey.mock.calls as unknown).toEqual([['password']])
   expect(store.getState().main.appLock).toEqual({ locked: false, vaultExists: true })
   signers.close()
+})
+
+it('confirms a password or Touch ID only against the unlocked vault', async () => {
+  const vaultKey = 'ab'.repeat(32)
+  let unlocked = true
+  const vault = {
+    ...dependencies().vault,
+    isUnlocked: () => unlocked,
+    confirm: (password: string) => {
+      if (!unlocked || password !== 'right password') {
+        throw new Error('Incorrect password')
+      }
+    },
+    confirmKey: (key: string) => {
+      if (!unlocked || key !== vaultKey) {
+        throw new Error('Biometric credential does not match this vault')
+      }
+    }
+  }
+  let biometricKey: Promise<string> = Promise.resolve(vaultKey)
+  const unlock = mock(async (_payload: { method: string }, _reason?: string) => biometricKey)
+  const signers = new Signers({ ...dependencies(), vault, biometrics: { unlock } }, [], () => mock())
+  const confirm = (confirmation: Parameters<typeof signers.confirmPassword>[0]) =>
+    new Promise<string>((resolve) => {
+      signers.confirmPassword(confirmation, (error) => resolve(error ? 'refused' : 'accepted'))
+    })
+
+  expect(await confirm({ method: 'password', password: 'right password' })).toBe('accepted')
+  expect(await confirm({ method: 'password', password: 'wrong password' })).toBe('refused')
+  expect(await confirm({ method: 'native' })).toBe('accepted')
+  expect(unlock.mock.calls.at(-1)).toEqual([{ method: 'native' }, 'reveal a private key'])
+  biometricKey = Promise.resolve('cd'.repeat(32))
+  expect(await confirm({ method: 'native' })).toBe('refused')
+  biometricKey = Promise.reject(new Error('Biometric authentication failed'))
+  expect(await confirm({ method: 'native' })).toBe('refused')
+  biometricKey = Promise.resolve(vaultKey)
+  unlocked = false
+  expect(await confirm({ method: 'native' })).toBe('refused')
+  expect(await confirm({ method: 'password', password: 'right password' })).toBe('refused')
+  signers.close()
+})
+
+it('refuses Touch ID confirmation when biometrics are off or set up as a passkey', async () => {
+  const { default: biometrics } = await import('../../secrets/biometrics.ts')
+  const file = path.join(electronMock.app.getPath(), 'biometrics.json')
+  const confirmKey = mock()
+  const signers = new Signers(
+    { ...dependencies(), vault: { ...dependencies().vault, isUnlocked: () => true, confirmKey }, biometrics },
+    [],
+    () => mock()
+  )
+  const confirm = () =>
+    new Promise<string>((resolve) => {
+      signers.confirmPassword({ method: 'native' }, (error) => resolve(error ? 'refused' : 'accepted'))
+    })
+  try {
+    rmSync(file, { force: true })
+    expect(await confirm()).toBe('refused')
+    writeFileSync(
+      file,
+      JSON.stringify({
+        version: 1,
+        method: 'webauthn',
+        credential: { version: 1, credentialId: 'aa'.repeat(16), salt: 'bb'.repeat(32) },
+        iv: '00'.repeat(12),
+        encryptedKey: '00'.repeat(32),
+        authTag: '00'.repeat(16)
+      })
+    )
+    expect(await confirm()).toBe('refused')
+    expect(confirmKey).not.toHaveBeenCalled()
+  } finally {
+    rmSync(file, { force: true })
+    signers.close()
+  }
 })

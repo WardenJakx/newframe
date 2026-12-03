@@ -99,6 +99,26 @@ class Vault {
   }
 
   unlock(password: string) {
+    this.key = this.decryptKey(password).toString('hex')
+    log.info('Vault unlocked')
+    return this.key
+  }
+
+  confirm(password: string) {
+    if (!this.isUnlocked()) {
+      throw new Error('Vault is locked')
+    }
+    this.decryptKey(password)
+  }
+
+  confirmKey(vaultKeyHex: string) {
+    if (!this.isUnlocked()) {
+      throw new Error('Vault is locked')
+    }
+    this.checkKey(vaultKeyHex)
+  }
+
+  private decryptKey(password: string) {
     if (!password) {
       throw new Error('Password required')
     }
@@ -119,12 +139,16 @@ class Vault {
       throw new Error('Incorrect password')
     }
 
-    this.key = vaultKey.toString('hex')
+    return vaultKey
+  }
+
+  unlockWithKey(vaultKeyHex: string) {
+    this.key = this.checkKey(vaultKeyHex).toString('hex')
     log.info('Vault unlocked')
     return this.key
   }
 
-  unlockWithKey(vaultKeyHex: string) {
+  private checkKey(vaultKeyHex: string) {
     if (!vaultKeyHex) {
       throw new Error('Vault key required')
     }
@@ -139,9 +163,7 @@ class Vault {
       throw new Error('Biometric credential does not match this vault')
     }
 
-    this.key = vaultKey.toString('hex')
-    log.info('Vault unlocked')
-    return this.key
+    return vaultKey
   }
 
   lock() {

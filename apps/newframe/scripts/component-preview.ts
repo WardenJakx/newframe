@@ -81,7 +81,7 @@ async function main() {
   process.once('SIGINT', stop)
   process.once('SIGTERM', stop)
   try {
-    for (const script of ['ui:build', 'styles:generate']) {
+    for (const script of ['schema:build', 'ui:build', 'styles:generate']) {
       stopped.signal.throwIfAborted()
       child = Bun.spawn([process.execPath, 'run', script], {
         cwd: appDir,

@@ -4,6 +4,7 @@ import {
   FlashQuoteSchema as DomainFlashQuoteSchema,
   FlashTradeSideSchema
 } from '@newframe/flash/schemas'
+import { AddressBookNameSchema } from '@newframe/schema/addressBook'
 import { z } from 'zod'
 
 import { SafeProposalSimulationSchema } from '../../features/accounts/domain/safe.ts'
@@ -15,7 +16,7 @@ import {
   FLASH_MIN_TWAP_DURATION_SECONDS
 } from '../../features/transactions/trade/domain/policy.ts'
 import { AirGapRequestReferenceSchema } from '../../platform/signing/domain/airgap.ts'
-import { AddressBookNameSchema, PortfolioProviderIdSchema } from './state/main.ts'
+import { PortfolioProviderIdSchema } from './state/main.ts'
 
 const AddressSchema = z.string().regex(/^0x[0-9a-fA-F]{40}$/)
 const ChainIdSchema = z.number().int().positive()
@@ -622,9 +623,16 @@ const AccountAiSessionsRevokeCommandSchema = z.strictObject({
   accountId: AddressSchema
 })
 
+const PasswordConfirmationSchema = z.discriminatedUnion('method', [
+  z.strictObject({ method: z.literal('password'), password: BoundedPasswordSchema.min(1) }),
+  z.strictObject({ method: z.literal('native') })
+])
+export type PasswordConfirmation = z.infer<typeof PasswordConfirmationSchema>
+
 const AccountPrivateKeyExportQuerySchema = z.strictObject({
   type: z.literal('account.private-key-export'),
-  accountId: AddressSchema
+  accountId: AddressSchema,
+  confirmation: PasswordConfirmationSchema
 })
 export type AccountPrivateKeyExportQuery = z.infer<typeof AccountPrivateKeyExportQuerySchema>
 
@@ -635,7 +643,40 @@ const AccountPrivateKeyExportResultSchema = z.discriminatedUnion('ok', [
   }),
   z.strictObject({
     ok: z.literal(false),
-    error: z.enum(['invalid_query', 'unauthorized', 'account_not_found', 'export_failed']),
+    error: z.enum([
+      'invalid_query',
+      'unauthorized',
+      'account_not_found',
+      'confirmation_failed',
+      'no_password',
+      'export_failed'
+    ]),
+    message: ErrorMessageSchema
+  })
+])
+
+const AccountPhoneExportQuerySchema = z.strictObject({
+  type: z.literal('account.phone-export'),
+  accountIds: z.array(AddressSchema).min(1).max(1000),
+  password: BoundedPasswordSchema.min(1)
+})
+export type AccountPhoneExportQuery = z.infer<typeof AccountPhoneExportQuerySchema>
+
+const AccountPhoneExportResultSchema = z.discriminatedUnion('ok', [
+  z.strictObject({
+    ok: z.literal(true),
+    frames: z.array(z.string().max(4096)).min(1).max(10_000)
+  }),
+  z.strictObject({
+    ok: z.literal(false),
+    error: z.enum([
+      'invalid_query',
+      'unauthorized',
+      'account_not_found',
+      'confirmation_failed',
+      'no_password',
+      'export_failed'
+    ]),
     message: ErrorMessageSchema
   })
 ])
@@ -1298,6 +1339,10 @@ export const queryContracts = defineOperationContracts({
   'account.private-key-export': {
     input: AccountPrivateKeyExportQuerySchema,
     result: AccountPrivateKeyExportResultSchema
+  },
+  'account.phone-export': {
+    input: AccountPhoneExportQuerySchema,
+    result: AccountPhoneExportResultSchema
   },
   'address.chain-usage': {
     input: AddressChainUsageQuerySchema,

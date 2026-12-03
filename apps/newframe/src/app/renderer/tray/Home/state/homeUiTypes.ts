@@ -36,6 +36,7 @@ export type HomeOverlay =
   | { type: 'accounts' }
   | { type: 'chains' }
   | { type: 'settings' }
+  | { type: 'moveToPhone' }
   | { type: 'about' }
   | { type: 'requests' }
   | { type: 'dapps' }

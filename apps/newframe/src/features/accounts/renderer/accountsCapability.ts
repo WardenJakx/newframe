@@ -19,6 +19,9 @@ export interface AccountsCapability extends ClipboardCapability {
   exportAccountPrivateKey(
     input: Omit<QueryMap['account.private-key-export'], 'type'>
   ): Promise<QueryResultMap['account.private-key-export']>
+  exportForPhone(
+    input: Omit<QueryMap['account.phone-export'], 'type'>
+  ): Promise<QueryResultMap['account.phone-export']>
 
   selectProfile(input: CommandInput<'profile.select'>): Promise<CommandResult>
   createProfile(input: CommandInput<'profile.create'>): Promise<CommandResult>
@@ -63,6 +66,7 @@ export function createAccountsCapability(host: AccountsHost): AccountsCapability
     removeAccount: (input) => host.executeCommand({ type: 'account.remove', ...input }),
     revokeAccountAiSessions: (input) => host.executeCommand({ type: 'account.ai-sessions-revoke', ...input }),
     exportAccountPrivateKey: (input) => host.executeQuery({ type: 'account.private-key-export', ...input }),
+    exportForPhone: (input) => host.executeQuery({ type: 'account.phone-export', ...input }),
 
     selectProfile: (input) => host.executeCommand({ type: 'profile.select', ...input }),
     createProfile: (input) => host.executeCommand({ type: 'profile.create', ...input }),

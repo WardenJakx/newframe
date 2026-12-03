@@ -36,7 +36,7 @@ type Keystore = string | { version: number }
 type HotSignerListeners = { lockApp: () => void; update: () => void }
 
 export interface SignersDependencies {
-  biometrics: { unlock(payload: BiometricUnlockPayload): Promise<string> }
+  biometrics: { unlock(payload: BiometricUnlockPayload, reason?: string): Promise<string> }
   store: typeof canonicalStore
   vault: {
     acquireKey(password?: string): string
@@ -47,6 +47,8 @@ export interface SignersDependencies {
     summary(): { exists: boolean; unlocked: boolean }
     unlock(password: string): string
     unlockWithKey(vaultKey: string): string
+    confirm(password: string): void
+    confirmKey(vaultKey: string): void
     discardCreated?(vaultKey: string): void
   }
 }
@@ -314,6 +316,25 @@ export class Signers {
       }
       cb(null, { type: 'privateKey', value: value as string })
     })
+  }
+
+  hasPassword() {
+    return this.dependencies.vault.exists()
+  }
+
+  confirmPassword(
+    confirmation: { method: 'password'; password: string } | { method: 'native' },
+    cb: Callback<boolean>
+  ) {
+    const { biometrics, vault } = this.dependencies
+    const confirmed =
+      confirmation.method === 'password'
+        ? Promise.resolve().then(() => vault.confirm(confirmation.password))
+        : biometrics.unlock(confirmation, 'reveal a private key').then((key) => vault.confirmKey(key))
+    confirmed.then(
+      () => cb(null, true),
+      (error: unknown) => cb(error as Error, undefined)
+    )
   }
 
   unlockApp(password: string, cb: Callback<boolean>) {

@@ -270,6 +270,19 @@
       "plugins": ["typescript"]
     },
     {
+      "files": ["packages/schema/src/**/*.ts"],
+      "excludeFiles": ["packages/schema/src/**/*.test.ts"],
+      "rules": {
+        "import/no-nodejs-modules": "error",
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [{ "name": "electron", "message": "packages/schema must also run in React Native." }]
+          }
+        ]
+      }
+    },
+    {
       "files": ["packages/ui/src/**/*.{ts,tsx}"],
       "globals": {
         "AsyncDisposableStack": "readonly",

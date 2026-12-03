@@ -11,6 +11,8 @@ import type Signer from '../../../../platform/signing/signers/Signer/index.ts'
 import { randomLetters } from '../../../../shared/domain/text.ts'
 import type { AccountOnboardingPorts, OnboardingSigner } from './service.ts'
 
+type PasswordConfirmation = { method: 'password'; password: string } | { method: 'native' }
+
 interface PairingSigner {
   pair(pairCode: string): Promise<void>
 }
@@ -33,6 +35,8 @@ export interface ProductionAccountOnboardingExternal {
       address: string,
       callback: OneResultCallback<{ type: string; value: string }>
     ): void
+    confirmPassword(confirmation: PasswordConfirmation, callback: OneResultCallback<boolean>): void
+    hasPassword(): boolean
     get(id: string): Signer | undefined
     newPhrase(callback: OneResultCallback<string>): void
     reload(id: string): void
@@ -59,7 +63,11 @@ export function createProductionAccountOnboardingAdapters(
   external: ProductionAccountOnboardingExternal
 ): Pick<AccountOnboardingPorts, 'hardware' | 'keystore' | 'secrets' | 'signers'> & {
   dispose(): void
-  protectedOperations: { exportSecret(address: string): Promise<{ type: string; value: string }> }
+  protectedOperations: {
+    exportSecret(address: string): Promise<{ type: string; value: string }>
+    confirmPassword(confirmation: PasswordConfirmation): Promise<void>
+    hasPassword(): boolean
+  }
   rabby: {
     importSigners<T>(
       inputs: HotSignerImport[],
@@ -176,7 +184,11 @@ export function createProductionAccountOnboardingAdapters(
     },
     protectedOperations: {
       exportSecret: (address) =>
-        callbacks.run((done) => external.signers.exportAccountPrivateKey(address, done))
+        callbacks.run((done) => external.signers.exportAccountPrivateKey(address, done)),
+      confirmPassword: async (confirmation) => {
+        await callbacks.run<boolean>((done) => external.signers.confirmPassword(confirmation, done))
+      },
+      hasPassword: () => external.signers.hasPassword()
     },
     secrets: {
       generateSeedPhrase: () => callbacks.run((done) => external.signers.newPhrase(done))

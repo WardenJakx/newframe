@@ -1,8 +1,10 @@
 import { Button } from '@newframe/ui/button'
+import { Field } from '@newframe/ui/field'
 import { Heading } from '@newframe/ui/heading'
 import { Icon } from '@newframe/ui/icon'
 import { IconButton } from '@newframe/ui/icon-button'
 import { Inline } from '@newframe/ui/inline'
+import { Input } from '@newframe/ui/input'
 import { ScrollArea } from '@newframe/ui/scroll-area'
 import { SearchField } from '@newframe/ui/search-field'
 import { Selection, type SelectionItem } from '@newframe/ui/selection'
@@ -10,10 +12,12 @@ import { Spinner } from '@newframe/ui/spinner'
 import { Stack } from '@newframe/ui/stack'
 import { Surface, surfaceRecipe } from '@newframe/ui/surface'
 import { Text } from '@newframe/ui/text'
-import type { DragEvent, ReactNode, RefObject } from 'react'
+import { useState, type DragEvent, type ReactNode, type RefObject } from 'react'
 
 import { cva } from '../../../../generated/styled-system/css/cva.js'
 import { cx } from '../../../../generated/styled-system/css/cx.js'
+import type { PasswordConfirmation } from '../../../app/contracts/operations.ts'
+import { AppIcon } from '../../../shared/renderer/ui/appIcon.tsx'
 import { HeaderBar } from '../../../shared/renderer/ui/HeaderBar.tsx'
 import { SidePanelHeader } from '../../../shared/renderer/ui/SidePanel/SidePanelHeader.tsx'
 import { TrayOverlayFrame } from '../../../shared/renderer/ui/TrayOverlayFrame.tsx'
@@ -86,7 +90,7 @@ interface AccountsViewEvents {
   onClose: () => void
   onExportClose: () => void
   onExportCopy: () => void
-  onExport: () => void
+  onExport: (confirmation: PasswordConfirmation) => void
   onExportRevealToggle: () => void
   onMoveOpenChange: (accountId: string, open: boolean) => void
   onMoveSelect: (accountId: string, profileId: string) => void
@@ -100,20 +104,30 @@ export interface AccountsViewProps extends AccountsViewEvents {
   model: AccountListModel
   profileSelector: ReactNode
   state: AccountsState
+  touchId: boolean
 }
 
 function PrivateKeyExportView({
   account,
   state,
+  touchId,
   ...events
 }: {
   account: AccountListItem
   state: AccountsState['export']
+  touchId: boolean
   onClose: () => void
   onCopy: () => void
-  onExport: () => void
+  onExport: (confirmation: PasswordConfirmation) => void
   onRevealToggle: () => void
 }) {
+  const [password, setPassword] = useState('')
+  const exportWithPassword = () => {
+    if (password && !state.loading) {
+      events.onExport({ method: 'password', password })
+      setPassword('')
+    }
+  }
   const hasSecret = Boolean(state.secret)
   const keyText = hasSecret
     ? state.secret
@@ -127,6 +141,20 @@ function PrivateKeyExportView({
             <Text variant='code'>{keyText}</Text>
           </div>
           {state.error ? <Text tone='danger'>{state.error}</Text> : null}
+          {hasSecret ? null : (
+            <Field label='Newframe password' vertical>
+              <Input
+                disabled={state.loading}
+                label='Newframe password'
+                onSubmit={exportWithPassword}
+                onValueChange={setPassword}
+                placeholder='Enter your password to reveal the key'
+                spellCheck={false}
+                type='password'
+                value={password}
+              />
+            </Field>
+          )}
           <Inline align='center' gap='small'>
             {hasSecret ? (
               <Button appearance='primary' onPress={events.onCopy} size='medium'>
@@ -134,13 +162,29 @@ function PrivateKeyExportView({
                 <Text variant='compactAction'>{state.copied ? 'Copied' : 'Copy key'}</Text>
               </Button>
             ) : (
-              <Button appearance='primary' disabled={state.loading} onPress={events.onExport} size='medium'>
+              <Button
+                appearance='primary'
+                disabled={state.loading || !password}
+                onPress={exportWithPassword}
+                size='medium'
+              >
                 {state.loading ? <Spinner label='Exporting' size='small' /> : null}
                 <Text variant='compactAction'>
                   {state.loading ? 'Exporting' : `Export ${account.displayName}`}
                 </Text>
               </Button>
             )}
+            {!hasSecret && touchId ? (
+              <Button
+                appearance='control'
+                disabled={state.loading}
+                onPress={() => events.onExport({ method: 'native' })}
+                size='medium'
+              >
+                <AppIcon name='fingerprint' size={13} />
+                <Text variant='compactAction'>Use Touch ID</Text>
+              </Button>
+            ) : null}
             {hasSecret ? (
               <Button appearance='control' onPress={events.onRevealToggle} size='medium'>
                 <Icon name='eye' size='small' />
@@ -315,6 +359,7 @@ export function AccountsView(props: AccountsViewProps) {
           <PrivateKeyExportView
             account={exportedAccount}
             state={state.export}
+            touchId={props.touchId}
             onClose={props.onExportClose}
             onCopy={props.onExportCopy}
             onExport={props.onExport}

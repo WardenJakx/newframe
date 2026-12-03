@@ -42,6 +42,7 @@ export interface SettingsViewProps {
   onBack: () => void
   onBiometricUnlockChange: (enabled: boolean) => void
   onLock: () => void
+  onMoveToPhone: () => void
   onReset: (scope: 'saved-data' | 'all-settings-data') => void
   onRestart: () => void
   onShowTestnetsChange: (enabled: boolean) => void
@@ -95,6 +96,7 @@ export function SettingsView({
   onBack,
   onBiometricUnlockChange,
   onLock,
+  onMoveToPhone,
   onReset,
   onRestart,
   onShowTestnetsChange,
@@ -297,6 +299,7 @@ export function SettingsView({
               on={settings.biometricUnlock}
               onToggle={() => onBiometricUnlockChange(!settings.biometricUnlock)}
             />
+            <SettingsActionRow action='Open' label='Move to phone' onAction={onMoveToPhone} />
             <SettingsActionRow action='Lock' label='Lock Newframe' onAction={onLock} />
             <SettingsActionRow
               action='Reset'

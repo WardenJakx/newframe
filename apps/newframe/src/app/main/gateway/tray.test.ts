@@ -5,6 +5,7 @@ import { createOperationDispatcher } from '../../../core/entry/tray/operations.t
 import type { SigningUiContext } from '../../../platform/signing/signers/Signer/index.ts'
 import { commandContracts, queryContracts } from '../../contracts/operations.ts'
 import { createOperationRegistry, type OperationServices } from '../ipc-handlers/tray.ts'
+import { NoPasswordError, PasswordConfirmationError } from '../protected-operations/secrets.ts'
 
 const fakes = (...names: string[]) =>
   Object.fromEntries(names.map((name) => [name, mock()])) as Record<string, ReturnType<typeof mock>>
@@ -24,6 +25,7 @@ const addressBook = fakes('import', 'remove', 'save')
 const accountOnboarding = fakes(
   'createAccount',
   'disconnect',
+  'exportForPhone',
   'exportPrivateKey',
   'finishSession',
   'generateSeedPhrase',
@@ -126,7 +128,10 @@ function createTestServices() {
     accountMutations,
     addressBook,
     accountOnboarding,
-    protectedOperations: { exportPrivateKey: accountOnboarding.exportPrivateKey },
+    protectedOperations: {
+      exportForPhone: accountOnboarding.exportForPhone,
+      exportPrivateKey: accountOnboarding.exportPrivateKey
+    },
     safes,
     aiSession,
     chains,
@@ -386,12 +391,21 @@ describe('typed operation dispatcher', () => {
       ok: true,
       keystore: { version: 3 }
     })
+    const confirmation = { method: 'password', password: 'harness password' } as const
+    expect(
+      dispatcher.dispatchQuery(event, {
+        type: 'account.private-key-export',
+        accountId,
+        confirmation
+      })
+    ).resolves.toEqual({ ok: true, privateKey })
+    expect(accountOnboarding.exportPrivateKey).toHaveBeenCalledWith(accountId, confirmation)
     expect(
       dispatcher.dispatchQuery(event, {
         type: 'account.private-key-export',
         accountId
       })
-    ).resolves.toEqual({ ok: true, privateKey })
+    ).resolves.toEqual({ ok: false, error: 'invalid_query' })
     expect(
       dispatcher.dispatchQuery(event, {
         type: 'account.private-key-export',
@@ -399,6 +413,46 @@ describe('typed operation dispatcher', () => {
         password: 'obsolete'
       })
     ).resolves.toEqual({ ok: false, error: 'invalid_query' })
+    accountOnboarding.exportPrivateKey.mockRejectedValueOnce(
+      new PasswordConfirmationError('Password or Touch ID did not match.')
+    )
+    expect(
+      dispatcher.dispatchQuery(event, {
+        type: 'account.private-key-export',
+        accountId,
+        confirmation: { method: 'native' }
+      })
+    ).resolves.toEqual({
+      ok: false,
+      error: 'confirmation_failed',
+      message: 'Password or Touch ID did not match.'
+    })
+    authorizeTray.mockReturnValue(sideTrayContext)
+    for (const query of [
+      { type: 'account.private-key-export', accountId, confirmation },
+      { type: 'account.phone-export', accountIds: [accountId], password: 'harness password' }
+    ] as const) {
+      expect(dispatcher.dispatchQuery(event, query)).resolves.toEqual({ ok: false, error: 'unauthorized' })
+    }
+    authorizeTray.mockReturnValue(trayContext)
+    accountOnboarding.exportForPhone.mockRejectedValueOnce(
+      new NoPasswordError('Newframe has no password yet.')
+    )
+    expect(
+      dispatcher.dispatchQuery(event, {
+        type: 'account.phone-export',
+        accountIds: [accountId],
+        password: 'anything'
+      })
+    ).resolves.toEqual({ ok: false, error: 'no_password', message: 'Newframe has no password yet.' })
+    accountOnboarding.exportForPhone.mockResolvedValueOnce(['ur:bytes/abc'])
+    expect(
+      dispatcher.dispatchQuery(event, {
+        type: 'account.phone-export',
+        accountIds: [accountId],
+        password: 'harness password'
+      })
+    ).resolves.toEqual({ ok: true, frames: ['ur:bytes/abc'] })
     expect(dispatcher.dispatchQuery(event, { type: 'seed.generate' })).resolves.toEqual({
       ok: true,
       phrase: 'one two three'
@@ -408,7 +462,8 @@ describe('typed operation dispatcher', () => {
     expect(
       dispatcher.dispatchQuery(event, {
         type: 'account.private-key-export',
-        accountId
+        accountId,
+        confirmation
       })
     ).resolves.toEqual({ ok: false, error: 'account_not_found', message: 'Account was not found.' })
   })

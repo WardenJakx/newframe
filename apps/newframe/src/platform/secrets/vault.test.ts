@@ -88,6 +88,20 @@ describe('Vault', () => {
     expect(vault.unlockWithKey(key)).toBe(key)
   })
 
+  test('Confirm checks the password or key without changing the lock', () => {
+    const key = currentKey()
+    expect(() => vault.confirm('wrong password')).toThrow('Incorrect password')
+    expect(() => vault.confirm('')).toThrow('Password required')
+    expect(() => vault.confirmKey('00'.repeat(32))).toThrow('does not match')
+    vault.confirm(PASSWORD)
+    vault.confirmKey(key)
+    expect(vault.getKey()).toBe(key)
+    vault.lock()
+    expect(() => vault.confirm(PASSWORD)).toThrow('Vault is locked')
+    expect(vault.isUnlocked()).toBe(false)
+    vault.unlock(PASSWORD)
+  })
+
   test('Acquire key uses the session when unlocked', () => {
     expect(vault.acquireKey('any password, ignored')).toBe(currentKey())
   })

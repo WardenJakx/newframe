@@ -1,6 +1,7 @@
 import type { DragEvent } from 'react'
-import { useEffect, useReducer, useRef } from 'react'
+import { useEffect, useReducer, useRef, useState } from 'react'
 
+import type { PasswordConfirmation } from '../../../app/contracts/operations.ts'
 import type { OperationRecord } from '../../../platform/operations/operation.ts'
 import { type AccountsCapability, selectAccountAndClose } from './accountsCapability.ts'
 import type { AccountListItem, AccountProjection } from './accountsModel.ts'
@@ -46,6 +47,31 @@ export function useAccountsController(input: {
   const invalidateExportRequest = () => {
     exportRequestRef.current = ''
   }
+  const [touchId, setTouchId] = useState(false)
+  const exportPanelOpen = state.panel.kind === 'export'
+
+  useEffect(() => {
+    if (!exportPanelOpen) {
+      return
+    }
+    let active = true
+    input.capability.getSecurityStatus().then(
+      (status) => {
+        if (active) {
+          setTouchId(
+            status.ok &&
+              status.biometrics.enabled &&
+              status.biometrics.method === 'native' &&
+              status.biometrics.nativeAvailable
+          )
+        }
+      },
+      () => {}
+    )
+    return () => {
+      active = false
+    }
+  }, [exportPanelOpen, input.capability])
 
   useEffect(
     () => () => {
@@ -174,7 +200,7 @@ export function useAccountsController(input: {
       dispatch({ type: 'export.copied' })
     },
     onExportRevealToggle: () => dispatch({ type: 'export.reveal-toggled' } as const),
-    onExport: async () => {
+    onExport: async (confirmation: PasswordConfirmation) => {
       if (state.panel.kind !== 'export' || state.export.loading) {
         return
       }
@@ -186,7 +212,10 @@ export function useAccountsController(input: {
       exportRequestRef.current = requestToken
       dispatch({ type: 'export.started' })
       try {
-        const result = await input.capability.exportAccountPrivateKey({ accountId: account.address })
+        const result = await input.capability.exportAccountPrivateKey({
+          accountId: account.address,
+          confirmation
+        })
         if (exportRequestRef.current !== requestToken) {
           return
         }
@@ -256,6 +285,7 @@ export function useAccountsController(input: {
     accountSearchInputRef,
     closeAddAccount: () => dispatch({ type: 'panel.list-opened' }),
     events,
-    state
+    state,
+    touchId
   }
 }

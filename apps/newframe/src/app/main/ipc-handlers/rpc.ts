@@ -143,7 +143,7 @@ function typedDataValue(value: unknown): LegacyTypedData | TypedData | undefined
 }
 
 export interface RpcIpcHandlerDependencies {
-  exportSecret?: (address: string) => Promise<{ type: string; value: string }>
+  secrets?: import('../protected-operations/secrets.ts').SecretPorts
   origins?: Pick<OriginsService, 'hasAccountAccessGrant'>
   accounts: AccountRequestPort
   chains: Chains
@@ -192,7 +192,7 @@ export class RpcIpcHandlers extends EventEmitter {
   private readonly watchAssetMetadata: NonNullable<RpcIpcHandlerDependencies['watchAssetMetadata']>
 
   constructor({
-    exportSecret,
+    secrets,
     origins,
     accounts,
     chains,
@@ -211,7 +211,7 @@ export class RpcIpcHandlers extends EventEmitter {
       chains,
       store,
       (data, respond) => this.getNonce(data, respond),
-      exportSecret
+      secrets
     )
     this.rpcOrigins = origins
     this.dispatchRpc = createRpcGateway({

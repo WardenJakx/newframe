@@ -17,7 +17,21 @@ const canvasRecipe = cva({
   }
 })
 
-export function QrCodeSequence({ active, frames }: { active: boolean; frames: string[] }) {
+export function QrCodeSequence({
+  active,
+  frames,
+  label = 'AirGap signing request QR',
+  caption = 'Animated QR, keep scanning until Vault finishes',
+  intervalMs = 200,
+  displayError = 'Could not display the signing QR. Cancel and try signing again.'
+}: {
+  active: boolean
+  frames: string[]
+  label?: string
+  caption?: string
+  intervalMs?: number
+  displayError?: string
+}) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const [error, setError] = useState('')
   useEffect(() => {
@@ -43,12 +57,12 @@ export function QrCodeSequence({ active, frames }: { active: boolean; frames: st
           }
           index = (index + 1) % frames.length
           if (frames.length > 1) {
-            timer = setTimeout(draw, 200)
+            timer = setTimeout(draw, intervalMs)
           }
         })
         .catch(() => {
           if (current) {
-            setError('Could not display the signing QR. Cancel and try signing again.')
+            setError(displayError)
           }
         })
     }
@@ -63,13 +77,11 @@ export function QrCodeSequence({ active, frames }: { active: boolean; frames: st
       clearTimeout(timer)
       document.removeEventListener('visibilitychange', visibility)
     }
-  }, [active, frames])
+  }, [active, displayError, frames, intervalMs])
   return (
     <Stack align='center' gap='small'>
-      <canvas ref={canvas} aria-label='AirGap signing request QR' className={canvasRecipe()} />
-      {frames.length > 1 ? (
-        <Text variant='caption'>Animated QR, keep scanning until Vault finishes</Text>
-      ) : null}
+      <canvas ref={canvas} aria-label={label} className={canvasRecipe()} />
+      {frames.length > 1 ? <Text variant='caption'>{caption}</Text> : null}
       {error ? (
         <div role='alert'>
           <Text tone='danger'>{error}</Text>

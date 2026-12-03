@@ -7,6 +7,8 @@ import { chainOnboardingStage } from './chain-onboarding.ts'
 import { harnessAccountStage } from './harness-account.ts'
 import { harnessSignerStage } from './harness-signer.ts'
 import { lockScreenStage } from './lock-screen.ts'
+import { moveToPhoneStage } from './move-to-phone.ts'
+import { privateKeyExportStage } from './private-key-export.ts'
 import { rabbyImportStage } from './rabby-import.ts'
 import { resetStateStage } from './reset-state.ts'
 import { safeLiveStage } from './safe-live.ts'
@@ -39,6 +41,8 @@ export const visualStages: VisualStage[] = [
   chainOnboardingStage,
   rabbyImportStage,
   addressBookStage,
+  privateKeyExportStage,
+  moveToPhoneStage,
   safeWatchStage,
   safeLiveStage,
   anvilPositionsStage,

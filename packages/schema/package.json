@@ -1,0 +1,30 @@
+{
+  "name": "@newframe/schema",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    "./*": {
+      "types": "./src/*.ts",
+      "default": "./dist/*.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc --project tsconfig.build.json",
+    "typecheck": "bun check -p tsconfig.build.json && bun check",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@metamask/browser-passworder": "catalog:",
+    "@ngraveio/bc-ur": "catalog:",
+    "fflate": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@types/bun": "catalog:",
+    "typescript": "catalog:"
+  }
+}

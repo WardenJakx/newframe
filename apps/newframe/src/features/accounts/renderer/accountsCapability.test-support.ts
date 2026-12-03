@@ -21,6 +21,14 @@ export function createAccountsCapabilityFake() {
         error: 'export_failed'
       })
     ),
+    exportForPhone: mock(
+      async (
+        _input: Parameters<AccountsCapability['exportForPhone']>[0]
+      ): Promise<CapabilityResult<AccountsCapability['exportForPhone']>> => ({
+        ok: false,
+        error: 'export_failed'
+      })
+    ),
     selectProfile: acknowledged<Parameters<AccountsCapability['selectProfile']>[0]>(),
     createProfile: acknowledged<Parameters<AccountsCapability['createProfile']>[0]>(),
     updateProfile: acknowledged<Parameters<AccountsCapability['updateProfile']>[0]>(),
