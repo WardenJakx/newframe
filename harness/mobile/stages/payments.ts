@@ -72,9 +72,10 @@ export const payConversionStage: MobileStage = {
       `Payer paid ${paid} units; review showed ${youPay}`
     )
     expect(delivered >= 20_000_000n, `Theo received ${delivered} EURC units, under the typed 20`)
-    const [order] = (await standIn(context.flashUrl).listOrders(main.address, {})).orders
+    const order = (await standIn(context.flashUrl).listOrders(main.address, {})).orders.at(-1)
     expect(
-      String(order.recipientAddress).toLowerCase() === people.Theo.address.toLowerCase(),
+      order !== undefined &&
+        String(order.recipientAddress).toLowerCase() === people.Theo.address.toLowerCase(),
       'The Flash order did not name Theo'
     )
     expect(
@@ -252,15 +253,15 @@ export const belowFloorStage: MobileStage = {
         JSON.stringify(before) === JSON.stringify(after),
         `Money moved: ${JSON.stringify({ before, after })}`
       )
-      const [order] = (await standIn(context.flashUrl).listOrders(main.address, {})).orders
+      const order = (await standIn(context.flashUrl).listOrders(main.address, {})).orders.at(-1)
+      expect(
+        String(order?.status) === 'ORDER_STATUS_REJECTED',
+        `The below-floor order was not rejected: ${JSON.stringify(order)}`
+      )
       return {
         before,
         after,
-        order: {
-          id: order.orderId,
-          status: order.status,
-          rawError: (order as { rawError?: unknown }).rawError
-        }
+        order: { id: order?.orderId, status: order?.status, rawError: order?.rawError }
       }
     } finally {
       await shortfall(0)
