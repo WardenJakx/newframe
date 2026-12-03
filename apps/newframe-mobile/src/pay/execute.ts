@@ -11,7 +11,7 @@ import { create } from 'zustand'
 import { rpcUrl } from '../config.ts'
 import { flash } from '../data/flash.ts'
 import { queryClient, refreshLocal } from '../data/queries.ts'
-import { saveActivity, type ActivityRow } from '../db.ts'
+import { listPeople, saveActivity, savePerson, type ActivityRow } from '../db.ts'
 import { readKey } from '../keys/keychain.ts'
 import { checkConversion, checkTransfer, transferTransaction } from './check.ts'
 import type { Review } from './review.ts'
@@ -155,6 +155,13 @@ export async function pay(review: Review) {
       amount: result.delivered,
       detail: JSON.stringify({ ...JSON.parse(activity.detail), ...result })
     })
+    // Paying a person in another currency makes it the one they receive next time.
+    const person = listPeople().find(
+      (candidate) => candidate.address === review.recipient.address.toLowerCase()
+    )
+    if (person && person.currency !== review.currency) {
+      savePerson({ ...person, currency: review.currency })
+    }
     usePayment.setState({
       status: { state: 'sent', review, delivered: result.delivered, activityId: activity.id }
     })
