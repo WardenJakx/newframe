@@ -30,6 +30,9 @@
     "apps/newframe-extension/dist/**/*",
     "apps/newframe-extension/.cache/**/*",
     "packages/ui/dist/**/*",
+    "apps/newframe-mobile/ios/**/*",
+    "apps/newframe-mobile/build/**/*",
+    "apps/newframe-mobile/.expo/**/*",
     "packages/ui/src/styled-system/**/*",
     "apps/newframe-extension/src/styled-system/**/*",
     "skills/newframe/scripts/newframe.js"
@@ -141,6 +144,7 @@
         "packages/ui/scripts/**/*.ts",
         "packages/ui/test/**/*.{ts,tsx}",
         "apps/newframe/*.{js,mjs,ts}",
+        "apps/newframe-mobile/*.js",
         "apps/newframe/scripts/**/*.ts",
         "apps/newframe/src/**/*.{js,ts}",
         "apps/newframe/build/**/*.{js,ts}",
@@ -281,6 +285,67 @@
           }
         ]
       }
+    },
+    {
+      "files": ["apps/newframe-mobile/**/*.{ts,tsx}"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "react-native-keychain",
+                "message": "Only src/keys/keychain.ts touches the Keychain."
+              }
+            ],
+            "patterns": [
+              {
+                "regex": "^newframe(/|$)|(^|/)apps/newframe/|^(\\.\\./)+newframe/",
+                "message": "The phone imports packages/*, never apps/newframe."
+              },
+              {
+                "regex": "^react-native-keychain/",
+                "message": "Only src/keys/keychain.ts touches the Keychain."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "apps/newframe-mobile/src/keys/keychain.ts",
+        "apps/newframe-mobile/src/keys/keychainOptions*.ts"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              { "name": "newframe", "message": "The phone imports packages/*, never apps/newframe." }
+            ],
+            "patterns": [
+              {
+                "regex": "^newframe(/|$)|(^|/)apps/newframe/|^(\\.\\./)+newframe/",
+                "message": "The phone imports packages/*, never apps/newframe."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["apps/newframe-mobile/src/**/*.tsx"],
+      "rules": {
+        "newframe/mobile-style-tokens": "error",
+        "react/jsx-key": "error",
+        "react/no-array-index-key": "error",
+        "react/rules-of-hooks": "error",
+        "react/exhaustive-deps": "error",
+        "react/no-unstable-nested-components": "error",
+        "react/jsx-no-constructed-context-values": "error"
+      },
+      "plugins": ["react"]
     },
     {
       "files": ["packages/ui/src/**/*.{ts,tsx}"],

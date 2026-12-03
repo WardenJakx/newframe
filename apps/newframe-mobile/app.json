@@ -1,0 +1,39 @@
+{
+  "expo": {
+    "name": "Newframe",
+    "slug": "newframe-mobile",
+    "scheme": "newframe",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "ios": {
+      "bundleIdentifier": "sh.newframe.mobile",
+      "appleTeamId": "ZTPJ98SJ2Z",
+      "supportsTablet": false,
+      "infoPlist": {
+        "NSFaceIDUsageDescription": "Face ID confirms every payment and unlocks your keys.",
+        "ITSAppUsesNonExemptEncryption": false
+      }
+    },
+    "plugins": [
+      "expo-router",
+      "expo-sqlite",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Newframe scans payment codes and the code your computer shows."
+        }
+      ],
+      [
+        "expo-font",
+        {
+          "fonts": [
+            "../../packages/ui/src/assets/fonts/Ubuntu/Ubuntu-Regular.ttf",
+            "../../packages/ui/src/assets/fonts/Ubuntu/Ubuntu-Medium.ttf",
+            "../../packages/ui/src/assets/fonts/FiraCode/FiraCode-Medium.ttf"
+          ]
+        }
+      ]
+    ]
+  }
+}

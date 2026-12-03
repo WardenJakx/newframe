@@ -53,3 +53,24 @@ export const sizingTokens = {
   'nf-size-qr-code': 156,
   'nf-size-page-max-block': 600
 } as const
+
+/** The phone's control sizes: touch targets of 44 points or more. The web preset does not read these. */
+export const phoneSizingTokens = {
+  'nf-phone-size-icon': 21,
+  'nf-phone-size-check': 26,
+  'nf-phone-size-avatar-small': 30,
+  'nf-phone-size-pill': 42,
+  'nf-phone-size-icon-button': 44,
+  'nf-phone-size-avatar': 44,
+  'nf-phone-size-input': 50,
+  'nf-phone-size-button': 54,
+  'nf-phone-size-scan-button': 58,
+  'nf-phone-size-list-row': 62,
+  'nf-phone-size-keypad-key': 62,
+  'nf-phone-size-avatar-large': 64,
+  'nf-phone-size-tab-bar': 88,
+  'nf-phone-size-avatar-hero': 96,
+  'nf-phone-size-success': 104,
+  'nf-phone-size-viewfinder': 262,
+  'nf-phone-size-qr': 268
+} as const

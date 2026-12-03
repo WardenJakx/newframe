@@ -332,10 +332,106 @@ const preferNativeElement = {
   }
 }
 
+// Numbers that are not design values: how a flex child grows or shrinks, and a box's proportions.
+const UNITLESS_STYLE_KEYS = new Set(['flex', 'flexGrow', 'flexShrink', 'aspectRatio'])
+const COLOR_STYLE_KEY = /color$/i
+const COLOR_OR_SIZE_STRING = /^(#|rgba?\(|hsla?\(|-?\d)/
+
+function literalStyleValue(property) {
+  const value = property.value
+  const name = propertyName(property)
+  if (value.type === 'UnaryExpression' && value.operator === '-' && value.argument.type === 'Literal') {
+    return typeof value.argument.value === 'number' ? `-${value.argument.value}` : null
+  }
+  if (value.type !== 'Literal') {
+    return null
+  }
+  if (typeof value.value === 'number') {
+    return value.value === 0 || UNITLESS_STYLE_KEYS.has(name) ? null : String(value.value)
+  }
+  if (typeof value.value === 'string') {
+    if (COLOR_STYLE_KEY.test(name ?? '')) {
+      return value.value === 'transparent' ? null : value.value
+    }
+    return COLOR_OR_SIZE_STRING.test(value.value) ? value.value : null
+  }
+  return null
+}
+
+function reportLiteralStyles(context, node) {
+  if (!node || typeof node !== 'object') {
+    return
+  }
+  if (node.type === 'Property') {
+    const literal = literalStyleValue(node)
+    if (literal !== null) {
+      context.report({
+        node: node.value,
+        messageId: 'literal',
+        data: { name: propertyName(node) ?? '?', literal }
+      })
+    }
+  }
+  for (const key of [
+    'properties',
+    'value',
+    'elements',
+    'body',
+    'consequent',
+    'alternate',
+    'expression',
+    'argument',
+    'left',
+    'right'
+  ]) {
+    const child = node[key]
+    if (Array.isArray(child)) {
+      child.forEach((entry) => reportLiteralStyles(context, entry))
+    } else if (child && typeof child === 'object' && child.type) {
+      reportLiteralStyles(context, child)
+    }
+  }
+}
+
+const mobileStyleTokens = {
+  meta: {
+    type: 'problem',
+    docs: { description: 'Phone styles take colours and sizes from the packages/ui tokens, never literals.' },
+    schema: [],
+    messages: {
+      literal:
+        '{{name}}: {{literal}} is a literal design value; use a token from ui/theme.ts (packages/ui tokens).'
+    }
+  },
+  create(context) {
+    return {
+      CallExpression(node) {
+        const callee = node.callee
+        if (
+          callee.type === 'MemberExpression' &&
+          callee.object.type === 'Identifier' &&
+          callee.object.name === 'StyleSheet' &&
+          !callee.computed &&
+          callee.property.name === 'create'
+        ) {
+          reportLiteralStyles(context, node.arguments[0])
+        }
+      },
+      JSXAttribute(node) {
+        const name = typeof node.name.name === 'string' ? node.name.name : ''
+        if (/(^s|S)tyle$/.test(name) && node.value?.type === 'JSXExpressionContainer') {
+          reportLiteralStyles(context, node.value.expression)
+        }
+      }
+    }
+  }
+}
+
 export default {
   meta: { name: 'newframe', version: '0.0.0' },
   rules: {
     'ime-safe-key-handler': imeSafeKeyHandler,
+    'mobile-style-tokens': mobileStyleTokens,
     'no-component-root-margin': noComponentRootMargin,
     'prefer-native-element': preferNativeElement
   }

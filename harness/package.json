@@ -21,6 +21,7 @@
   "devDependencies": {
     "@types/node": "catalog:",
     "@types/qrcode": "catalog:",
+    "agent-device": "0.21.41",
     "typescript": "catalog:"
   }
 }

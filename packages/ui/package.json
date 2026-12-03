@@ -184,6 +184,7 @@
     },
     "./tokens/*": {
       "types": "./dist/tokens/*.d.ts",
+      "react-native": "./src/tokens/*.ts",
       "import": "./dist/tokens/*.js",
       "default": "./dist/tokens/*.js"
     }
