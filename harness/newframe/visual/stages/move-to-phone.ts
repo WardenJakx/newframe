@@ -14,6 +14,9 @@ const allowedFields = {
   envelope: ['data', 'iv', 'keyMetadata', 'salt']
 }
 
+const isHot = (account: { lastSignerType?: string; safe?: object }) =>
+  !account.safe && ['ring', 'seed'].includes(account.lastSignerType?.toLowerCase() ?? '')
+
 const extraFields = (value: object, allowed: string[]) =>
   Object.keys(value).filter((key) => !allowed.includes(key))
 
@@ -33,7 +36,7 @@ export const moveToPhoneStage: VisualStage = {
         ([, account]) => !account.signer && /vitalik/i.test(`${account.name} ${account.ensName}`)
       ) ?? runtime.fail('The harness profile has no vitalik.eth watch account to leave out')
     const chosen = profileAccounts.filter(([id]) => id !== excluded[0])
-    if (!chosen.some(([, account]) => account.signer) || Object.keys(addressBook).length === 0) {
+    if (!chosen.some(([, account]) => isHot(account)) || Object.keys(addressBook).length === 0) {
       runtime.fail('Move to phone needs a hot account and an address book entry in the harness profile')
     }
 
@@ -63,6 +66,7 @@ export const moveToPhoneStage: VisualStage = {
     await screen
       .getByText(`${chosen.length} account${chosen.length === 1 ? '' : 's'}, `, { exact: false })
       .waitFor()
+    await waitForAnimations(tray)
     await runtime.screenshot(tray, '10b-move-to-phone-accounts-chosen.png')
 
     await passwordField.fill('wrong harness password')
@@ -179,10 +183,10 @@ export const moveToPhoneStage: VisualStage = {
       const desktop = chosen.find(
         ([, candidate]) => candidate.address.toLowerCase() === account.address.toLowerCase()
       )
-      const signs = Boolean(desktop?.[1].signer)
+      const signs = Boolean(desktop && isHot(desktop[1]))
       if (signs !== (account.type === 'hot')) {
         runtime.fail(
-          `${account.name} crossed as ${account.type}, the desktop ${signs ? 'signs' : 'does not sign'} for it`
+          `${account.name} crossed as ${account.type}, the desktop ${signs ? 'holds' : 'does not hold'} its key`
         )
       }
       if (account.type === 'hot') {
@@ -203,6 +207,10 @@ export const moveToPhoneStage: VisualStage = {
 
     await screen.getByRole('button', { name: 'Done', exact: true }).click()
     await screen.waitFor({ state: 'hidden' })
+    await settings.getByRole('button', { name: 'Back' }).click()
+    const menu = tray.getByRole('dialog', { name: 'Main menu' })
+    await menu.getByRole('button', { name: 'Close menu' }).click()
+    await menu.waitFor({ state: 'hidden' })
     await driver.clearPanelAndOverlays()
 
     runtime.evidence('moveToPhoneAccountsChosen', chosen.length)
