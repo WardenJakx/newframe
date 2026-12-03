@@ -37,21 +37,25 @@ export const control = (context: MobileContext, name: string, body: Record<strin
   })
 
 /** The accounts imported without the import stage's checks, so any stage can run on a fresh install. */
-async function importAccounts({ driver, isSimulator, launchArguments }: MobileContext) {
-  if (!isSimulator) {
-    throw new Error('On an iPhone, run the import stage first: the camera reads the code')
+async function importAccounts({ driver, injectScan, launchArguments }: MobileContext) {
+  if (!injectScan) {
+    throw new Error(
+      'On an iPhone, run the import stage first or pass --inject-scan: the camera reads the code'
+    )
   }
   await driver.launch({ ...launchArguments, scan: (await exportFrames()).join(' ') })
   await driver.waitForText(/Send money/)
   await driver.tap('Import from Newframe')
-  await driver.waitForText(/Enter your/, 30_000)
+  await driver.acceptAlert()
+  await driver.waitForText(/Enter your/, 60_000)
   await driver.fill('id=import-password', password)
   await driver.tap('Unlock')
   await driver.waitForText(/Ready to import/)
   await driver.tap(`Import ${exportPayload.accounts.length} accounts`)
   await driver.waitForText(/Pay with Face ID/)
+  driver.tell('Look at the phone to turn on Face ID')
   await driver.tap('Turn on Face ID')
-  await driver.waitForText(/Balance/, 20_000)
+  await driver.waitForText(/Balance/, driver.isPhone ? 120_000 : 20_000)
 }
 
 /** Starts the app again on Home, with no screen left open from the stage before; imports first on a fresh install. */
@@ -138,4 +142,10 @@ export function rows(snapshot: string) {
   return Object.fromEntries(
     [...snapshot.matchAll(/"([A-Z][A-Za-z ]+): ([^"]*)"/g)].map((match) => [match[1], match[2]])
   )
+}
+
+/** Presses Pay. On an iPhone, Face ID asks for the owner's face first: the terminal says so. */
+export async function pay({ driver }: MobileContext) {
+  driver.tell('Look at the phone to pay')
+  await driver.tap('id=pay')
 }

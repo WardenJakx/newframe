@@ -1,8 +1,8 @@
 // The mobile harness: the real iPhone app on a Simulator or an iPhone, against the desktop harness's Anvil,
 // contracts and local Flash stand-in.
-//   bun run visual:harness:mobile -- --device <udid> [--no-build] [--host <address the iPhone reaches>]
+//   bun run visual:harness:mobile -- --device <udid> [--no-build] [--host <address the iPhone reaches>] [--inject-scan]
 import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, readdirSync } from 'node:fs'
 import fsp from 'node:fs/promises'
 import { networkInterfaces, tmpdir } from 'node:os'
 import path from 'node:path'
@@ -15,7 +15,9 @@ const { values } = parseArgs({
     device: { type: 'string' },
     'no-build': { type: 'boolean', default: false },
     host: { type: 'string' },
-    stage: { type: 'string', multiple: true }
+    stage: { type: 'string', multiple: true },
+    // On an iPhone: import from the code handed in at launch rather than the camera, so no one holds the phone up.
+    'inject-scan': { type: 'boolean', default: false }
   }
 })
 const device = values.device ?? process.env.NEWFRAME_MOBILE_DEVICE
@@ -49,18 +51,26 @@ function cableAddress() {
   return candidates[0].address
 }
 
+/**
+ * Where the phone reaches the services. A Simulator shares the Mac's loopback. An iPhone reaches the cable address,
+ * but the Mac cannot reach its own end of the cable: there the services listen on every address and the Mac's own
+ * calls go to [::1].
+ */
 const host = isSimulator ? '127.0.0.1' : (values.host ?? cableAddress())
 const urlHost = host.includes(':') ? `[${host}]` : host
+const macHost = isSimulator ? '127.0.0.1' : '[::1]'
 // Free ports before the shared config loads, as the desktop harness does, so runs never collide.
 const anvilPort = await freePort()
-process.env.NEWFRAME_HARNESS_ANVIL_HOST = host
+const tradePort = await freePort()
+process.env.NEWFRAME_HARNESS_ANVIL_HOST = isSimulator ? host : '::'
 process.env.NEWFRAME_HARNESS_ANVIL_PORT = String(anvilPort)
-process.env.NEWFRAME_HARNESS_ANVIL_RPC_URL = `http://${urlHost}:${anvilPort}`
-process.env.FLASH_LOCAL_TRADE_HOST = host
-process.env.FLASH_LOCAL_TRADE_PORT = String(await freePort())
+process.env.NEWFRAME_HARNESS_ANVIL_RPC_URL = `http://${macHost}:${anvilPort}`
+process.env.FLASH_LOCAL_TRADE_HOST = isSimulator ? host : '::'
+process.env.FLASH_LOCAL_TRADE_PORT = String(tradePort)
+const phoneUrls = { rpcUrl: `http://${urlHost}:${anvilPort}`, flashUrl: `http://${urlHost}:${tradePort}/v1` }
+const macFlashUrl = `http://${macHost}:${tradePort}/v1`
 
-const { anvilRpcUrl, contractsDir, localTradeServiceUrl, rootDir } =
-  await import('../newframe/core/config.ts')
+const { anvilRpcUrl, contractsDir, rootDir } = await import('../newframe/core/config.ts')
 const { HarnessRuntime, installSignalHandlers } = await import('../newframe/core/service.ts')
 const { createAnvilService } = await import('../newframe/services/anvil.ts')
 const { createSeedAnvilService } = await import('../newframe/services/contracts.ts')
@@ -68,6 +78,53 @@ const { createLocalTradeService } = await import('../newframe/services/local-tra
 const { MobileDriver } = await import('./driver.ts')
 const { fundPayer } = await import('./fixtures.ts')
 const { mobileStages } = await import('./stages/stages.ts')
+const { default: appConfig } = await import('../../apps/newframe-mobile/app.config.ts')
+
+/**
+ * Builds agent-device's runner for an iPhone, signed with the team in the app's own config (Xcode has no signed-in
+ * account to do it unasked), and returns what each agent-device command needs to use it. About 25 s.
+ */
+function buildPhoneRunner() {
+  const team = (appConfig as { ios?: { appleTeamId?: string } }).ios?.appleTeamId
+  if (!team) {
+    throw new Error('apps/newframe-mobile/app.config.ts names no Apple team to sign the UI-test runner with')
+  }
+  const derivedData = path.join(tmpdir(), 'newframe-mobile-agent-device-runner')
+  const project = path.join(
+    rootDir,
+    'harness/node_modules/agent-device/dist/apple/runner/AgentDeviceRunner/AgentDeviceRunner.xcodeproj'
+  )
+  log(`build the UI-test runner for an iPhone (team ${team})`)
+  const built = spawnSync(
+    'xcodebuild',
+    [
+      'build-for-testing',
+      '-project',
+      project,
+      '-scheme',
+      'AgentDeviceRunner',
+      '-destination',
+      'generic/platform=iOS',
+      '-derivedDataPath',
+      derivedData,
+      '-allowProvisioningUpdates',
+      'CODE_SIGN_STYLE=Automatic',
+      `DEVELOPMENT_TEAM=${team}`
+    ],
+    { stdio: ['ignore', 'ignore', 'inherit'] }
+  )
+  if (built.status !== 0) {
+    throw new Error('The UI-test runner for the iPhone did not build')
+  }
+  const products = path.join(derivedData, 'Build/Products')
+  const xctestrun = readdirSync(products).find(
+    (file) => file.endsWith('.xctestrun') && file.includes('iphoneos')
+  )
+  if (!xctestrun) {
+    throw new Error(`No iPhone .xctestrun in ${products}`)
+  }
+  return { xctestrun: path.join(products, xctestrun), derivedData }
+}
 
 const outputDir =
   process.env.NEWFRAME_HARNESS_OUTPUT_DIR ?? mkdtempSync(path.join(tmpdir(), 'newframe-mobile-harness-'))
@@ -97,7 +154,8 @@ const summary: Record<string, unknown> & { stages: Array<Record<string, unknown>
 }
 const services = new HarnessRuntime(log)
 const removeSignalHandlers = installSignalHandlers(services)
-const driver = new MobileDriver(device, outputDir, log)
+// An iPhone needs agent-device's UI-test runner signed with the app's own team; a Simulator does not.
+const driver = new MobileDriver(device, outputDir, log, isSimulator ? undefined : buildPhoneRunner())
 try {
   // An old .app would test an old bundle: rebuild unless told not to (about 40 s when warm).
   if (!values['no-build']) {
@@ -121,9 +179,10 @@ try {
   const context = {
     driver,
     anvilRpcUrl,
-    flashUrl: `${localTradeServiceUrl}/v1`,
+    flashUrl: macFlashUrl,
     isSimulator,
-    launchArguments: { rpcUrl: anvilRpcUrl, flashUrl: `${localTradeServiceUrl}/v1` },
+    injectScan: isSimulator || values['inject-scan'],
+    launchArguments: phoneUrls,
     outputDir
   }
   for (const stage of stages) {

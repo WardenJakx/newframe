@@ -33,10 +33,21 @@ xcrun devicectl device install app --device <iPhone UDID> build/device/Build/Pro
   snapshots and `summary.json` go to `NEWFRAME_HARNESS_OUTPUT_DIR` or a temporary folder. `--no-build` reuses the
   last build; `--stage <name>` (repeatable) runs some stages, always starting with `import` on a fresh install.
 
-### The phone run (a person present)
+### The phone run
 
-`bun run visual:harness:mobile -- --device <iPhone UDID>` with the iPhone unlocked on its cable. The services bind to
-the Mac's end of the cable's own network (an `fd…::2` address on a `utun` interface), which the phone reaches with no
-local-network prompt; pass `--host <address>` if more than one is found. Import shows the moving code on this Mac's
-screen for the phone's camera. Each Pay waits for the owner's face; in `face-id-refused` the owner refuses the sheet.
+`bun run visual:harness:mobile -- --device <iPhone UDID>` with the iPhone unlocked on its cable, Settings → Developer
+→ Enable UI Automation on, and Auto-Lock at Never.
+
+- The harness first builds agent-device's UI-test runner for the phone, signed with the team in `app.config.ts`
+  (about 25 s), and passes it to every agent-device command.
+- The phone reaches the services at the Mac's end of the cable's own network (an `fd…::2` address on a `utun`
+  interface), with no local-network prompt; pass `--host <address>` if more than one is found. The Mac cannot reach
+  that address itself, so the services listen on every address and the Mac's own calls go to `[::1]`.
+- Import shows the moving code on this Mac's screen for the phone's camera, and answers the camera prompt.
+  `--inject-scan` hands the code in at launch instead, so the stages run with no one holding the phone up.
+- Face ID needs the owner: the terminal says when (`>>> Look at the phone to turn on Face ID`, `>>> Look at the phone
+  to pay`, and in `face-id-refused` `>>> Refuse Face ID now`).
+
+Measured on an iPhone 12: device-harness build 346 s cold; install 2 s; open with launch arguments 2 to 10 s; reading
+the screen 0.4 to 0.7 s; a tap 2.6 to 7.2 s; typing 4.8 s; an injected import to the Face ID screen about 36 s.
 Once per computer: `sudo DevToolsSecurity -enable`; iOS asks for the passcode before the first UI test.

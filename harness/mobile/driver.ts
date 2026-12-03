@@ -15,16 +15,46 @@ export class MobileDriver {
   constructor(
     readonly device: string,
     readonly outputDir: string,
-    private readonly log: (message: string) => void
+    private readonly log: (message: string) => void,
+    /** On an iPhone: the UI-test runner built and signed for it. A Simulator uses agent-device's own. */
+    private readonly phoneRunner?: { xctestrun: string; derivedData: string }
   ) {}
 
+  get isPhone() {
+    return this.phoneRunner !== undefined
+  }
+
   async command(...args: string[]) {
+    const runner = this.phoneRunner
+      ? [
+          '--ios-xctestrun-file',
+          this.phoneRunner.xctestrun,
+          '--ios-xctest-derived-data-path',
+          this.phoneRunner.derivedData
+        ]
+      : []
     const { stdout } = await run(
       agentDevice,
-      [...args, '--platform', 'ios', '--udid', this.device, '--session', `newframe-mobile-${process.pid}`],
+      [
+        ...args,
+        '--platform',
+        'ios',
+        '--udid',
+        this.device,
+        '--session',
+        `newframe-mobile-${process.pid}`,
+        ...runner
+      ],
       { maxBuffer: 16 * 1024 * 1024, timeout: 180_000 }
     )
     return stdout
+  }
+
+  /** On an iPhone, tells the person watching this terminal what to do on the phone now (Face ID). */
+  tell(message: string) {
+    if (this.isPhone) {
+      this.log(`>>> ${message}`)
+    }
   }
 
   /** Uninstalls and installs, so every run starts from an empty app. */
@@ -130,7 +160,8 @@ export class MobileDriver {
   async step(name: string) {
     this.steps += 1
     const base = path.join(this.outputDir, `${String(this.steps).padStart(2, '0')}-${name}`)
-    await this.command('screenshot', `${base}.png`, '--pixel-density', '3')
+    // Only a Simulator takes a pixel density; an iPhone captures at its own.
+    await this.command('screenshot', `${base}.png`, ...(this.isPhone ? [] : ['--pixel-density', '3']))
     await fsp.writeFile(`${base}.txt`, await this.snapshot())
     this.log(`step ${path.basename(base)}`)
     return base

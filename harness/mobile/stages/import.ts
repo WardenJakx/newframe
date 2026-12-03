@@ -23,18 +23,28 @@ async function showMovingCode(frames: string[], outputDir: string) {
 /** AS1: the desktop's export, scanned and opened with the password; a wrong password imports nothing. */
 export const importStage: MobileStage = {
   name: 'import',
-  async run({ driver, isSimulator, launchArguments, outputDir }: MobileContext) {
+  async run({ driver, injectScan, launchArguments, outputDir }: MobileContext) {
     const frames = await exportFrames()
-    if (isSimulator) {
-      await driver.launch({ ...launchArguments, scan: frames.join(' ') })
-    } else {
-      await driver.launch(launchArguments)
-      await showMovingCode(frames, outputDir)
+    // The code handed in at launch, or, on an attended iPhone run, the moving code on this Mac's screen for the camera.
+    const open = async () => {
+      await driver.launch(injectScan ? { ...launchArguments, scan: frames.join(' ') } : launchArguments)
+      if (!injectScan) {
+        await showMovingCode(frames, outputDir)
+      }
     }
+    const scanned = async () => {
+      await driver.tap('Import from Newframe')
+      // The camera permission, asked the first time on an iPhone; nothing to answer on a Simulator.
+      await driver.acceptAlert()
+      if (!injectScan) {
+        driver.tell('Hold the phone up to this Mac’s screen so its camera reads the moving code')
+      }
+      await driver.waitForText(/Enter your/, injectScan ? 60_000 : 180_000)
+    }
+    await open()
     await driver.waitForText(/Send money/)
     await driver.step('welcome')
-    await driver.tap('Import from Newframe')
-    await driver.waitForText(/Enter your/, isSimulator ? 30_000 : 180_000)
+    await scanned()
     await driver.step('import-password')
 
     await driver.fill('id=import-password', `${password}-wrong`)
@@ -43,15 +53,10 @@ export const importStage: MobileStage = {
     await driver.step('import-wrong-password')
 
     // A wrong password imported nothing: opened again, the app is still empty.
-    if (isSimulator) {
-      await driver.launch({ ...launchArguments, scan: frames.join(' ') })
-    } else {
-      await driver.launch(launchArguments)
-    }
+    await open()
     await driver.waitForText(/Send money/)
     await driver.step('still-empty')
-    await driver.tap('Import from Newframe')
-    await driver.waitForText(/Enter your/, isSimulator ? 30_000 : 180_000)
+    await scanned()
 
     await driver.fill('id=import-password', password)
     await driver.tap('Unlock')
@@ -66,8 +71,9 @@ export const importStage: MobileStage = {
     await driver.tap(`Import ${exportPayload.accounts.length} accounts`)
     await driver.waitForText(/Pay with Face ID/)
     await driver.step('import-face-id')
+    driver.tell('Look at the phone to turn on Face ID')
     await driver.tap('Turn on Face ID')
-    await driver.waitForText(/Balance/, isSimulator ? 20_000 : 120_000)
+    await driver.waitForText(/Balance/, driver.isPhone ? 120_000 : 20_000)
     await driver.waitForText(/\$25,962\.10/)
     await driver.step('home')
 

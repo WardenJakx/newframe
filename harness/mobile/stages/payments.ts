@@ -28,6 +28,7 @@ import {
   mainOrders,
   orderHashOf,
   orderTypedData,
+  pay,
   rows,
   sendIn,
   sendTo
@@ -61,7 +62,7 @@ export const payHeldStage: MobileStage = {
     await driver.tap('Review')
     await driver.waitForText(/receives/)
     await driver.step('review-held')
-    await driver.tap('id=pay')
+    await pay(context)
     await driver.waitForText(/Maya received/, 60_000)
     await driver.step('sent')
     const after = await balances(context, owners)
@@ -126,7 +127,7 @@ export const payConversionStage: MobileStage = {
     await driver.open('Details', /Order hash/)
     await driver.step('details')
     await driver.tap('id=details-done')
-    await driver.tap('id=pay')
+    await pay(context)
     await driver.waitForText(/Sending to Theo/, 10_000)
     await driver.step('sending')
     await driver.waitForText(/Theo received/, 60_000)
@@ -225,7 +226,7 @@ export const submitAnswerLostStage: MobileStage = {
     await driver.tap('id=pay-with-USDC')
     await driver.waitForText(/receives at least/)
     await control(context, 'lose-submit-answer')
-    await driver.tap('id=pay')
+    await pay(context)
     await driver.waitForText(/Theo received/, 90_000)
     await driver.step('sent-after-lost-answer')
     const after = await balances(context, owners)
@@ -262,7 +263,7 @@ export const payNewAddressStage: MobileStage = {
     await driver.tap('Review')
     await driver.waitForText(/New address/)
     await driver.step('review-new-address')
-    await driver.tap('id=pay')
+    await pay(context)
     await driver.waitForText(/received/, 60_000)
     await driver.step('sent-new-address')
     const after = await balances(context, owners)
@@ -441,7 +442,7 @@ export const belowFloorStage: MobileStage = {
       await driver.waitForText(/\$11\./, 30_000)
       await driver.tap('id=pay-with-USDC')
       await driver.waitForText(/receives at least/)
-      await driver.tap('id=pay')
+      await pay(context)
       await driver.waitForText(/did not go through/, 90_000)
       await driver.step('could-not-send')
       // Try again lands on the amount for the same person.
@@ -482,7 +483,7 @@ export const belowFloorStage: MobileStage = {
       await driver.waitForText(/Ξ0\./, 30_000)
       await driver.tap('id=pay-with-ETH')
       await driver.waitForText(/receives at least/)
-      await driver.tap('id=pay')
+      await pay(context)
       // Wrap and approval run first: leave the Sending screen, and Recent shows the payment as Sending.
       await driver.waitForText(/Sending to Sam/, 10_000)
       await driver.tap('Close')
@@ -566,7 +567,7 @@ export const screensStage: MobileStage = {
       await driver.waitForText(/\$1\./, 30_000)
       await driver.tap('id=pay-with-USDC')
       await driver.waitForText(/receives at least/)
-      await driver.tap('id=pay')
+      await pay(context)
       await driver.waitForText(/Sending to Theo/, 10_000)
       await driver.tap('Close')
       const sending = await driver.waitForText(/"Theo, Sending/, 10_000)
@@ -625,9 +626,7 @@ export const faceIdRefusedStage: MobileStage = {
     await sendTo(context, 'Maya', '1', 'USD')
     await driver.tap('Review')
     await driver.waitForText(/receives/)
-    console.log(
-      '[mobile-harness] owner: at the Face ID sheet, refuse it (Cancel or look away until it fails)'
-    )
+    driver.tell('Refuse Face ID now: press Cancel, or look away until it fails')
     await driver.tap('id=pay')
     const message = await driver.waitForText(/Face ID did not unlock this account/, 600_000)
     await driver.step('face-id-refused')
