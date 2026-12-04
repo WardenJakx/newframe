@@ -4,8 +4,8 @@ import type { FlashAsset } from '@newframe/flash/schemas'
 
 import { tokenFor, type Token } from '../currencies.ts'
 import { networks } from '../networks.ts'
-import { flash } from './flash.ts'
-import { recordRates, unpricedCurrencies, usePrices } from './prices.ts'
+import { flash, type Holding } from './flash.ts'
+import { currenciesToQuote, recordRates } from './prices.ts'
 
 export function toFlashAsset(
   token: Pick<Token, 'chainId' | 'address' | 'symbol' | 'decimals' | 'isNative'>
@@ -56,15 +56,13 @@ export async function quoteSell({
   return { ...result, request }
 }
 
-/**
- * Flash has no price call: a currency no balance priced is priced by a quote for five dollars of it. Flash quotes
- * a spend the account does not hold, so no holding is needed.
- */
-export async function priceUnpricedCurrencies(payer: string) {
+/** Flash has no price call: a currency no balance priced is priced by a quote for five dollars of it. */
+export async function priceCurrencies(payer: string, holdings: Holding[]) {
   const chainId = networks[0].chainId
   const dollars = tokenFor('USD', chainId)
+  // Flash quotes a spend the account does not hold, so no holding is needed.
   await Promise.allSettled(
-    unpricedCurrencies(usePrices.getState().prices).map((currency) =>
+    currenciesToQuote(holdings).map((currency) =>
       quoteSell({
         payer,
         spend: toFlashAsset(dollars),

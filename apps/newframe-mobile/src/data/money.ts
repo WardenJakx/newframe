@@ -1,7 +1,7 @@
 import type { Currency } from '../currencies.ts'
 import { formatMoney } from '../format.ts'
 import type { Holding } from './flash.ts'
-import { currencyPrice, usePrices } from './prices.ts'
+import { currencyPrice, holdingsUsd, usePrices } from './prices.ts'
 import { useYourCurrency } from './queries.ts'
 
 /** Side values: dollars divided by the dollar price of Your currency. */
@@ -22,16 +22,11 @@ export function useSideValue() {
   }
 }
 
-/**
- * The balance in Your currency: every holding's dollar value summed, as the desktop totals a portfolio. Unknown until
- * Flash answers, when nothing held has a price, or while Your currency has none.
- */
+/** The balance in Your currency: `holdingsUsd`, in Your currency's price. */
 export function totalOf(
   side: Pick<ReturnType<typeof useSideValue>, 'fromUsd'>,
   holdings: Holding[] | undefined
 ) {
-  if (!holdings || (holdings.length > 0 && !holdings.some((holding) => holding.hasPrice))) {
-    return undefined
-  }
-  return side.fromUsd(holdings.reduce((sum, holding) => sum + holding.usd, 0))
+  const usd = holdingsUsd(holdings)
+  return usd === undefined ? undefined : side.fromUsd(usd)
 }
