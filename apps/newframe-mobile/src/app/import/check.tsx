@@ -31,6 +31,11 @@ export default function ImportCheck() {
       await commitImport(payload)
       useImport.setState({ data: undefined, payload: undefined })
       await refreshLocal()
+      // Committed: the import's screens (and Welcome or the Accounts sheet it began from) are left behind, so nothing
+      // from here on, Face ID turned on or not, can go back to an emptied import.
+      if (router.canDismiss()) {
+        router.dismissAll()
+      }
       router.replace('/import/face-id')
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Nothing was imported.')

@@ -587,7 +587,7 @@ export const screensStage: MobileStage = {
     await home(context)
     // The tap waits for the amount itself, which is there only once balances load.
     await phone.tap('id=balance')
-    await phone.waitForText(/You can pay in/)
+    await phone.waitForText(/Assets/)
     await phone.step('balance')
 
     await home(context)

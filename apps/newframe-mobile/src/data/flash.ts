@@ -1,12 +1,10 @@
 import { createFlashApi } from '@newframe/flash/api'
-import { getFlashChainIdFromSlug } from '@newframe/flash/chains'
-import { FLASH_NATIVE_ETH_TOKEN_ADDRESS } from '@newframe/flash/constants'
+import { getFlashSupportedChainIds } from '@newframe/flash/chains'
+import { loadFlashHoldings } from '@newframe/flash/portfolio'
 
 import { flashUrl, harness } from '../config.ts'
-import { tokenKey } from '../currencies.ts'
-import { networks } from '../networks.ts'
 import { NODE_TIMEOUT_MS } from './node.ts'
-import { recordPrice } from './prices.ts'
+import { recordRates } from './prices.ts'
 import { rateLimited } from './rate.ts'
 
 /** The client the desktop and CLI use, pointed at the stand-in in harness builds and at Flash otherwise. */
@@ -35,35 +33,29 @@ export type Holding = {
   balance: number
   /** Exact balance as Flash wrote it. */
   amount: string
+  /** Its value in dollars; 0 when Flash did not price it. */
   usd: number
+  hasPrice: boolean
   imageUrl: string
 }
 
-/** One account's holdings on the app's networks, with their dollar values. Records each token's price. */
+/**
+ * One account's holdings on every chain Flash serves, as the desktop reads them, with their dollar values. Records
+ * each token's price. Only those on the app's networks can pay.
+ */
 export async function loadHoldings(account: string): Promise<Holding[]> {
-  const { balances } = await flash.balances(account)
-  const supported = new Set(networks.map((network) => network.chainId))
-  return balances.flatMap((row) => {
-    const chainId = getFlashChainIdFromSlug(row.chain)
-    const balance = Number(row.balance)
-    if (!chainId || !supported.has(chainId) || !(balance > 0)) {
-      return []
-    }
-    const address = row.isNative ? FLASH_NATIVE_ETH_TOKEN_ADDRESS : row.address.toLowerCase()
-    const usd = Number(row.notional)
-    recordPrice(tokenKey(chainId, address), usd / balance)
-    return [
-      {
-        chainId,
-        address,
-        symbol: row.symbol,
-        decimals: row.tokenDecimals,
-        isNative: row.isNative,
-        balance,
-        amount: row.balance,
-        usd,
-        imageUrl: row.imageUrl
-      }
-    ]
-  })
+  const holdings = await loadFlashHoldings(flash, account, getFlashSupportedChainIds(flashRuntime))
+  recordRates(holdings.flatMap((holding) => (holding.rate ? [holding.rate] : [])))
+  return holdings.map(({ chainId, address, symbol, decimals, isNative, balance, imageUrl, rate }) => ({
+    chainId,
+    address,
+    symbol,
+    decimals,
+    isNative,
+    balance: Number(balance),
+    amount: balance,
+    usd: rate ? Number(balance) * rate.usdRate : 0,
+    hasPrice: rate !== undefined,
+    imageUrl
+  }))
 }

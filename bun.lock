@@ -216,7 +216,6 @@
       "name": "@newframe/schema",
       "version": "0.1.0",
       "dependencies": {
-        "@metamask/browser-passworder": "catalog:",
         "@ngraveio/bc-ur": "catalog:",
         "fflate": "catalog:",
         "zod": "catalog:",

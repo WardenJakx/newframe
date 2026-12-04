@@ -1,16 +1,19 @@
 import { formatUnits, parseUnits } from 'ethers'
 
-import { tokenFor, type Currency } from '../currencies.ts'
+import { isSupportedNetwork, tokenFor, type Currency } from '../currencies.ts'
 import type { Holding } from '../data/flash.ts'
 import { networks } from '../networks.ts'
 import { afterMargin } from './margins.ts'
+
+/** Balances on the app's networks: the only ones that pay. Holdings on other chains count in the balance alone. */
+const payable = (holdings: Holding[]) => holdings.filter((holding) => isSupportedNetwork(holding.chainId))
 
 /**
  * A held balance pays with no further question: the payer holds enough of the currency on the delivery network,
  * or, when the person has no network saved, on any network.
  */
 export function heldBalance(holdings: Holding[], currency: Currency, amount: string, chainId: number | null) {
-  return holdings.find((holding) => {
+  return payable(holdings).find((holding) => {
     const token = tokenFor(currency, holding.chainId)
     return (
       (chainId === null || holding.chainId === chainId) &&
@@ -22,7 +25,7 @@ export function heldBalance(holdings: Holding[], currency: Currency, amount: str
 
 /** How much of a currency the payer holds, on all networks. */
 export const heldAmount = (holdings: Holding[], currency: Currency) =>
-  holdings
+  payable(holdings)
     .filter((holding) => holding.address === tokenFor(currency, holding.chainId).address)
     .reduce((sum, holding) => sum + holding.balance, 0)
 
@@ -32,7 +35,7 @@ export const deliveryChain = (chainId: number | null) => chainId ?? networks[0].
 /** The balances that could pay for a conversion, largest first. */
 export function payWithOptions(holdings: Holding[], currency: Currency, deliveryChainId: number) {
   const target = tokenFor(currency, deliveryChainId)
-  return holdings
+  return payable(holdings)
     .filter((holding) => !(holding.chainId === deliveryChainId && holding.address === target.address))
     .sort((a, b) => b.usd - a.usd)
 }

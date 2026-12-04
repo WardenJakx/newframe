@@ -39,6 +39,14 @@ import { createProductionPlatformAdapters } from './platform/production.ts'
 installInternetDefaults()
 
 const signers = new Signers({ biometrics, store, vault })
+
+/** Move to phone seals its code with the vault key; only the protected operation reads it, after a confirmation. */
+function withPhoneExportVault<T extends { protectedOperations: object }>(adapters: T) {
+  return {
+    ...adapters,
+    protectedOperations: { ...adapters.protectedOperations, phoneExportVault: () => vault.exportLock() }
+  }
+}
 const updater = new Updater(store)
 const bundledTokens = createBundledTokenService(store)
 
@@ -117,11 +125,9 @@ const {
     updater,
     vault
   }),
-  accountOnboarding: createProductionAccountOnboardingAdapters({
-    signers,
-    store,
-    trezorBridge: TrezorBridge
-  }),
+  accountOnboarding: withPhoneExportVault(
+    createProductionAccountOnboardingAdapters({ signers, store, trezorBridge: TrezorBridge })
+  ),
   chain: { lookupChainIcon: lookupChainlistIcon, rpcMatchesChain }
 })
 const mainApp = createProductionMainApp({

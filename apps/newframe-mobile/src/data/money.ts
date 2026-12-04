@@ -1,6 +1,7 @@
 import type { Currency } from '../currencies.ts'
 import { formatMoney } from '../format.ts'
-import { currencyPrice, usePrices } from './prices.ts'
+import type { Holding } from './flash.ts'
+import { currencyPrice, holdingsUsd, usePrices } from './prices.ts'
 import { useYourCurrency } from './queries.ts'
 
 /** Side values: dollars divided by the dollar price of Your currency. */
@@ -19,4 +20,13 @@ export function useSideValue() {
       return unit ? amount * unit : undefined
     }
   }
+}
+
+/** The balance in Your currency: `holdingsUsd`, in Your currency's price. */
+export function totalOf(
+  side: Pick<ReturnType<typeof useSideValue>, 'fromUsd'>,
+  holdings: Holding[] | undefined
+) {
+  const usd = holdingsUsd(holdings)
+  return usd === undefined ? undefined : side.fromUsd(usd)
 }

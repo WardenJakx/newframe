@@ -3,9 +3,12 @@ import { QueryClient, useQuery } from '@tanstack/react-query'
 import type { Currency } from '../currencies.ts'
 import { getSetting, listAccounts, listActivity, listPeople, type Account } from '../db.ts'
 import { loadHoldings } from './flash.ts'
-import { priceUnheldCurrencies } from './pricing.ts'
+import { priceCurrencies } from './pricing.ts'
 
 export const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 1 } } })
+// A balance is read again only when asked (pull, return to the app, after a payment) or once 30 s old, not by every
+// screen that shows it: each read can quote prices, and a payment's own Flash calls must not wait behind them.
+queryClient.setQueryDefaults(['holdings'], { staleTime: 30_000, refetchOnWindowFocus: 'always' })
 
 /** Re-read everything this phone stores after a write. */
 export const refreshLocal = () => queryClient.invalidateQueries({ queryKey: ['local'] })
@@ -35,7 +38,7 @@ export function useHoldings(account: string | undefined) {
     enabled: Boolean(account),
     queryFn: async () => {
       const holdings = await loadHoldings(account ?? '')
-      void priceUnheldCurrencies(account ?? '', holdings)
+      void priceCurrencies(account ?? '', holdings)
       return holdings
     }
   })

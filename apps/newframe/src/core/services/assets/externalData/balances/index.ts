@@ -1,11 +1,8 @@
+import { isLowValue } from '@newframe/flash/portfolio'
 import log from 'electron-log'
 import type { StoreApi } from 'zustand/vanilla'
 
-import {
-  createBalanceSummaries,
-  isLowValueTokenBalance,
-  toTokenId
-} from '../../../../../features/asset-data/domain/balance/index.ts'
+import { createBalanceSummaries, toTokenId } from '../../../../../features/asset-data/domain/balance/index.ts'
 import type { AssetRateMap } from '../../../../../features/asset-data/domain/state/rate.ts'
 import { NATIVE_CURRENCY } from '../../../../../features/tokens/domain/constants.ts'
 import { customTokens, tokensForAccount } from '../../../../../features/tokens/domain/index.ts'
@@ -95,7 +92,7 @@ function selectManualRefreshTokens({
       chains,
       chainsMeta
     })
-      .filter((balance) => balance.hasPrice && !isLowValueTokenBalance(balance))
+      .filter((balance) => balance.hasPrice && !isLowValue(balance))
       .map(toTokenId)
   )
   const customTokenIds = new Set(customTokens.map(toTokenId))

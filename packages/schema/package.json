@@ -7,6 +7,7 @@
     "dist"
   ],
   "exports": {
+    "./test-support/*": "./test-support/*.ts",
     "./*": {
       "types": "./src/*.ts",
       "react-native": "./src/*.ts",
@@ -19,7 +20,6 @@
     "test": "bun test"
   },
   "dependencies": {
-    "@metamask/browser-passworder": "catalog:",
     "@ngraveio/bc-ur": "catalog:",
     "fflate": "catalog:",
     "zod": "catalog:"

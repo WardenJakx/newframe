@@ -74,7 +74,7 @@ export const balanceStage: MobileStage = {
     const { phone } = context
     await home(context)
     await phone.tap('id=balance')
-    const screen = await phone.waitForText(/You can pay in/)
+    const screen = await phone.waitForText(/Assets/)
     await phone.step('balance')
     expect(/US dollar/.test(screen) && /Ether/.test(screen), 'Balance does not list dollars and ether')
     return {}

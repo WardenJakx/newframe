@@ -2,9 +2,10 @@ import { useQueries } from '@tanstack/react-query'
 import { useRouter } from 'expo-router'
 
 import { loadHoldings } from '../data/flash.ts'
-import { useSideValue } from '../data/money.ts'
+import { totalOf, useSideValue } from '../data/money.ts'
 import { refreshLocal, useAccounts, useSelectedAccount } from '../data/queries.ts'
 import { setSetting } from '../db.ts'
+import { formatMoney } from '../format.ts'
 import { capability } from '../import/importer.ts'
 import { Blockie } from '../ui/Avatar.tsx'
 import { Button } from '../ui/Button.tsx'
@@ -30,7 +31,8 @@ export default function Accounts() {
       <Text variant='control'>Accounts</Text>
       <Card raised>
         {accounts.map((account, index) => {
-          const usd = (totals[index].data ?? []).reduce((sum, holding) => sum + holding.usd, 0)
+          const total = totalOf(side, totals[index].data)
+          const value = total === undefined ? '—' : formatMoney(total, side.currency)
           return (
             <Row
               key={account.address}
@@ -38,7 +40,7 @@ export default function Accounts() {
               leading={<Blockie address={account.address} />}
               title={account.name}
               subtitle={capability(account.type)}
-              value={account.address === selected?.address ? undefined : side.format(usd)}
+              value={account.address === selected?.address ? undefined : value}
               trailing={
                 account.address === selected?.address ? (
                   <Icon name='check' tone='action-primary' />
