@@ -6091,7 +6091,7 @@ var FlashChainInputSchema = union([
 ]);
 var FlashQuoteRequestSchema = object({
   accountAddress: string2().optional(),
-  recipientAddress: string2().optional(),
+  recipientAddress: FlashAddressSchema.optional(),
   targetChain: FlashChainInputSchema.optional(),
   contraChain: FlashChainInputSchema.optional(),
   chainId: NumberOrStringSchema.optional(),
@@ -6112,7 +6112,8 @@ var FlashQuoteRequestSchema = object({
   takeProfitNotionalPrice: NumberOrStringSchema.optional(),
   triggerNotionalPrice: NumberOrStringSchema.optional(),
   triggers: array(FlashPriceTriggerInputSchema).optional(),
-  twapBucketCount: NumberOrStringSchema.optional()
+  twapBucketCount: NumberOrStringSchema.optional(),
+  evmUsePermit2: boolean2().optional()
 });
 var FlashBoundQuoteRequestSchema = FlashQuoteRequestSchema.extend({
   accountAddress: string2().min(1)
@@ -6152,31 +6153,34 @@ var FLASH_CHAIN_REGISTRY = [
     chainId: 1,
     order: 0,
     slug: "ethereum",
+    name: "Ethereum",
     profiles: ["dev", "prod"],
     weth: FLASH_WETH_ADDRESS,
     usdc: FLASH_USDC_ADDRESS
   },
-  { chainId: 10, order: 1, slug: "optimism", profiles: ["dev", "prod"] },
-  { chainId: 56, order: 2, slug: "bsc", profiles: ["dev", "prod"] },
-  { chainId: 137, order: 3, slug: "polygon", profiles: ["dev", "prod"] },
-  { chainId: 999, order: 4, slug: "hyperevm", profiles: ["dev", "prod"] },
+  { chainId: 10, order: 1, slug: "optimism", name: "Optimism", profiles: ["dev", "prod"] },
+  { chainId: 56, order: 2, slug: "bsc", name: "BNB Chain", profiles: ["dev", "prod"] },
+  { chainId: 137, order: 3, slug: "polygon", name: "Polygon", profiles: ["dev", "prod"] },
+  { chainId: 999, order: 4, slug: "hyperevm", name: "HyperEVM", profiles: ["dev", "prod"] },
   {
     chainId: 8453,
     order: 5,
     slug: "base",
+    name: "Base",
     profiles: ["dev", "prod"],
     weth: FLASH_BASE_WETH_ADDRESS,
     usdc: FLASH_BASE_USDC_ADDRESS
   },
-  { chainId: 9745, order: 6, slug: "plasma", profiles: ["dev", "prod"] },
-  { chainId: 81457, order: 7, slug: "blast", profiles: ["dev", "prod"] },
-  { chainId: 42161, order: 8, slug: "arbitrum", profiles: ["dev", "prod"] },
-  { chainId: 43114, order: 9, slug: "avalanche", profiles: ["dev", "prod"] },
-  { chainId: 143, order: 10, slug: "monad", profiles: ["dev", "prod"] },
+  { chainId: 9745, order: 6, slug: "plasma", name: "Plasma", profiles: ["dev", "prod"] },
+  { chainId: 81457, order: 7, slug: "blast", name: "Blast", profiles: ["dev", "prod"] },
+  { chainId: 42161, order: 8, slug: "arbitrum", name: "Arbitrum", profiles: ["dev", "prod"] },
+  { chainId: 43114, order: 9, slug: "avalanche", name: "Avalanche", profiles: ["dev", "prod"] },
+  { chainId: 143, order: 10, slug: "monad", name: "Monad", profiles: ["dev", "prod"] },
   {
     chainId: FLASH_ANVIL_CHAIN_ID,
     order: 11,
     slug: "anvil",
+    name: "Anvil",
     profiles: ["dev"],
     weth: FLASH_WETH_ADDRESS,
     usdc: FLASH_USDC_ADDRESS
@@ -6431,7 +6435,13 @@ var FlashSubmitResponseSchema = looseObject({
   ...response,
   orderId: string2().parse(response.orderId ?? response.order?.orderId ?? response.order?.id ?? response.id)
 }));
-var FlashListOrdersResponseSchema = union([array(FlashWireOrderSchema), looseObject({ orders: array(FlashWireOrderSchema) })]).transform((response) => Array.isArray(response) ? { orders: response } : response);
+var FlashListOrdersResponseSchema = union([
+  array(FlashWireOrderSchema),
+  looseObject({
+    orders: array(FlashWireOrderSchema),
+    nextPageToken: string2().nullish().catch(undefined)
+  })
+]).transform((response) => Array.isArray(response) ? { orders: response } : response);
 var FlashGetOrderResponseSchema = union([
   looseObject({
     order: FlashWireOrderSchema,
@@ -6532,9 +6542,16 @@ function normalizePercent(value) {
   if (value === undefined || String(value).trim() === "") {
     return;
   }
-  const parsed = Number(normalizeAmount(value));
+  const text = normalizeAmount(value);
+  const parsed = Number(text);
   if (!Number.isFinite(parsed) || parsed < 0) {
     return;
+  }
+  if (/^\d+(\.\d+)?$/.test(text)) {
+    const [whole = "0", fraction = ""] = text.split(".");
+    const padded = whole.padStart(3, "0");
+    const shifted = `${padded.slice(0, -2)}.${padded.slice(-2)}${fraction}`;
+    return shifted.replace(/^0+(?=\d)/, "").replace(/\.?0+$/, "") || "0";
   }
   return (parsed / 100).toString();
 }
@@ -6627,7 +6644,7 @@ function buildFlashQuoteBodyValidated(request, runtime) {
   }
   return {
     funderAddress: request.accountAddress,
-    recipientAddress: request.accountAddress,
+    recipientAddress: request.recipientAddress ?? request.accountAddress,
     targetChain: getFlashChainSlug(chains.targetChainId),
     contraChain: getFlashChainSlug(chains.contraChainId),
     targetAsset: toFlashApiAssetAddress(targetAsset),
@@ -6643,7 +6660,8 @@ function buildFlashQuoteBodyValidated(request, runtime) {
     ...orderType === "twap" && request.startTime?.trim() ? { startTime: request.startTime.trim() } : {},
     ...durationSeconds !== undefined ? { durationSeconds } : {},
     ...twapBucketCount !== undefined ? { twapBucketCount } : {},
-    ...triggers?.length ? { triggers } : {}
+    ...triggers?.length ? { triggers } : {},
+    ...request.evmUsePermit2 === undefined ? {} : { evmUsePermit2: request.evmUsePermit2 }
   };
 }
 var buildFlashQuoteBody = _function({ input: [FlashBoundQuoteRequestSchema, FlashRuntimeSchema.default(flashRuntimeFromEnv)] }).implement(buildFlashQuoteBodyValidated);
@@ -6908,7 +6926,7 @@ function buildFlashSubmitBodyValidated(request, runtime) {
   const wrappedAsset = typeof wrap.wrappedAsset === "string" && wrap.wrappedAsset.trim() ? wrap.wrappedAsset.trim() : "";
   const targetAsset = wrappedAsset && quote.side === "sell" ? wrappedAsset : quotedTargetAsset;
   const contraAsset = wrappedAsset && quote.side === "buy" ? wrappedAsset : quotedContraAsset;
-  const { durationSeconds: _durationSeconds, expireTime: _expireTime, ...submitFields } = quoteFields;
+  const { durationSeconds: _durationSeconds, expireTime: _expireTime, evmUsePermit2: _evmUsePermit2, ...submitFields } = quoteFields;
   return {
     ...submitFields,
     targetAsset,
@@ -6962,7 +6980,8 @@ var OrderIdSchema = string2().min(1);
 var SignatureSchema = string2().min(1);
 var ListOptionsSchema = object({
   status: union([string2(), array(string2())]).optional(),
-  pageSize: number2().int().positive().optional()
+  pageSize: number2().int().positive().optional(),
+  pageToken: string2().min(1).optional()
 });
 var QuoteFunction = _function({
   input: [FlashBoundQuoteRequestSchema],
@@ -7067,6 +7086,9 @@ function createFlashApi(options = {}) {
       if (options.pageSize) {
         query.set("pageSize", String(Math.min(200, options.pageSize)));
       }
+      if (options.pageToken) {
+        query.set("pageToken", options.pageToken);
+      }
       return FlashListOrdersResponseSchema.parse(await request(`/orders?${query}`));
     }),
     getOrder: GetOrderFunction.implementAsync(async (accountAddress, orderId) => {
@@ -7154,7 +7176,7 @@ function buildFlashSubmitRequest({ accountAddress, bridgeQuoteId, flashPayload, 
     ...quoteRequest,
     accountAddress,
     funderAddress: accountAddress,
-    recipientAddress: accountAddress,
+    recipientAddress: quoteRequest.recipientAddress ?? accountAddress,
     contraChain: getFlashChainSlug(chains.contraChainId),
     targetChain: getFlashChainSlug(chains.targetChainId),
     quote,
@@ -7399,11 +7421,16 @@ async function withSubmitLock(key, task, directory = stateDirectory()) {
 // apps/newframe-cli/src/client.ts
 var defaultRpcUrl = "http://127.0.0.1:1248";
 var addressPattern = /^0x[0-9a-f]{40}$/i;
-function requireAddress(address) {
+function requireAddress(address, label = "account") {
   if (!addressPattern.test(address)) {
-    throw new Error("Invalid account address");
+    throw new Error(`Invalid ${label} address`);
   }
   return address.toLowerCase();
+}
+function assertSessionRecipient(request, account) {
+  if (request.recipientAddress !== undefined && requireAddress(request.recipientAddress, "recipient") !== requireAddress(account)) {
+    throw new Error("Quote recipient does not match the approved session account");
+  }
 }
 function parseQuoteEnvelope(value) {
   const record = flashObject(value);
@@ -7558,6 +7585,7 @@ class NewframeClient {
     if (request.accountAddress && requireAddress(request.accountAddress) !== requireAddress(session.account)) {
       throw new Error("Quote account does not match the approved session account");
     }
+    assertSessionRecipient(request, session.account);
     const boundRequest = { ...request, accountAddress: session.account };
     const { quote, flash } = await this.flash.quote(boundRequest);
     return { request: boundRequest, quote, flash };
@@ -7595,6 +7623,7 @@ class NewframeClient {
     if (!request.accountAddress || requireAddress(request.accountAddress) !== account) {
       throw new Error("Quote account does not match the approved session account");
     }
+    assertSessionRecipient(request, account);
     const idempotencyKey = createHash("sha256").update(JSON.stringify({ account, request, quoteId: quote.id, flash })).digest("hex");
     const directory = this.stateDir ?? stateDirectory();
     return withSubmitLock(idempotencyKey, async () => {
@@ -7810,7 +7839,7 @@ async function run2(argv = process.argv.slice(2), client = new NewframeClient) {
   }
   if (group === "flash") {
     if (command === "quote") {
-      const request = FlashQuoteRequestSchema.parse(await jsonInput(option(options, "request")));
+      const { evmUsePermit2: _phoneOnly, ...request } = FlashQuoteRequestSchema.parse(await jsonInput(option(options, "request")));
       const intent = describeQuoteRequest(request);
       const envelope = await client.quote(request).catch((error) => {
         if (error instanceof Error) {

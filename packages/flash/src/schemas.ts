@@ -2,7 +2,7 @@ import { z } from 'zod'
 
 import { FLASH_ORDER_TYPES, FLASH_TRADE_SIDES } from './constants.ts'
 
-const FlashAddressSchema = z.string().regex(/^0x[0-9a-fA-F]{40}$/)
+export const FlashAddressSchema = z.string().regex(/^0x[0-9a-fA-F]{40}$/)
 const FlashChainIdSchema = z.number().int().positive()
 export const FlashTradeSideSchema = z.enum(FLASH_TRADE_SIDES)
 export const FlashOrderTypeSchema = z.enum(FLASH_ORDER_TYPES)

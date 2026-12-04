@@ -9,5 +9,5 @@
     "verbatimModuleSyntax": true,
     "noEmit": true
   },
-  "include": ["newframe/**/*.ts"]
+  "include": ["newframe/**/*.ts", "mobile/**/*.ts"]
 }

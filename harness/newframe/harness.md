@@ -250,6 +250,19 @@ whose effects are checked on Anvil. Run it for changes that can affect the exten
 
 Both suites write the checkout's build output, so they share one lock and queue behind each other.
 
+### Phone suite and dev loop
+
+`bun run visual:harness:mobile -- --device <udid>` runs the iPhone app (`apps/newframe-mobile`) against this
+harness's desktop app as a suite of it (`harness/mobile/`): the desktop setup stages above (unlock, harness accounts,
+Anvil added), then phone stages. The phone imports from the desktop's real Move to phone code: the camera bridge
+(`harness/mobile/bridge.ts`) screenshots the desktop windows, decodes their QR codes, and the harness build's scanner
+reads them in place of its camera. `bun run dev:mobile -- --device <udid>` sets the same up and stays up for a person
+or agent to drive both apps. There the desktop app shows real windows (`NEWFRAME_HARNESS_VISIBLE=true`: the harness
+profile and state getter stay, offscreen rendering and click-through go), a source edit rebuilds and relaunches it
+on the same profile (`DesktopWatch`, sharing `bun run dev`'s watcher), and its builds take the checkout's lock only
+while they write. How to drive it:
+[the app's README](../../apps/newframe-mobile/README.md#the-dev-loop-both-apps-driven-by-hand).
+
 ### Add a visual surface
 
 1. Add a file in `visual/stages/` that exports a `VisualStage` with a name and `run(context)` method.

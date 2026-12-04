@@ -1,4 +1,5 @@
 import { createPhoneExportReceiver, openPhoneExport } from '@newframe/schema/phoneExport'
+import { nodeScrypt } from '@newframe/schema/test-support/phoneExport'
 import { URDecoder } from '@ngraveio/bc-ur'
 import { concat, encodeBase58, getAddress, HDNodeWallet, sha256, Wallet } from 'ethers'
 import { decodeQR } from 'qr/decode.js'
@@ -20,7 +21,7 @@ const allowedFields = {
     'sourceFingerprint',
     'type'
   ],
-  envelope: ['data', 'iv', 'keyMetadata', 'salt']
+  envelope: ['data', 'iv', 'lock', 'version']
 }
 
 // The AirGap device's account-level public key, as the phone sees it, re-derives receive addresses.
@@ -149,7 +150,8 @@ export const moveToPhoneStage: VisualStage = {
     await canvas.waitFor()
 
     const parsedEnvelope = JSON.parse(envelope) as {
-      keyMetadata: { algorithm: string; params: { iterations: number } }
+      version: number
+      lock: { kdf: { algorithm: string; N: number; r: number; p: number } }
     }
     const readable = [
       ...chosen.flatMap(([, account]) => [account.name ?? '', account.address.toLowerCase().slice(2)]),
@@ -167,7 +169,7 @@ export const moveToPhoneStage: VisualStage = {
       )
     }
 
-    const wrong = await openPhoneExport(envelope, 'wrong harness password').then(
+    const wrong = await openPhoneExport(envelope, 'wrong harness password', nodeScrypt).then(
       () => 'opened',
       () => 'refused'
     )
@@ -175,7 +177,7 @@ export const moveToPhoneStage: VisualStage = {
       runtime.fail('The Move to phone code opened with a wrong password')
     }
 
-    const payload = await openPhoneExport(envelope, password)
+    const payload = await openPhoneExport(envelope, password, nodeScrypt)
     const fieldProblems = [
       ...extraFields(payload, allowedFields.payload),
       ...payload.accounts.flatMap((account) => extraFields(account, allowedFields.account))
@@ -260,7 +262,8 @@ export const moveToPhoneStage: VisualStage = {
     runtime.evidence('moveToPhoneCompressedBytes', compressedBytes)
     runtime.evidence('moveToPhoneEnvelopeBytes', envelope.length)
     runtime.evidence('moveToPhoneSecondsToRead', Math.round((Date.now() - started) / 100) / 10)
-    runtime.evidence('moveToPhoneIterations', parsedEnvelope.keyMetadata.params.iterations)
-    runtime.evidence('moveToPhoneKdf', parsedEnvelope.keyMetadata.algorithm)
+    const { kdf } = parsedEnvelope.lock
+    runtime.evidence('moveToPhoneEnvelopeVersion', parsedEnvelope.version)
+    runtime.evidence('moveToPhoneKdf', `${kdf.algorithm} N=${kdf.N} r=${kdf.r} p=${kdf.p}`)
   }
 }

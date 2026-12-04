@@ -811,9 +811,9 @@ export function createOperationRegistry(services: OperationServices) {
     'account.phone-export': defineQuery('account.phone-export', {
       roles: ['main-tray'],
       entrypoints: ['tray'],
-      async handle({ accountIds, password }: AccountPhoneExportQuery) {
+      async handle({ accountIds, confirmation }: AccountPhoneExportQuery) {
         try {
-          const frames = await services.protectedOperations.exportForPhone(accountIds, password)
+          const frames = await services.protectedOperations.exportForPhone(accountIds, confirmation)
           if (!frames) {
             return { ok: false, error: 'account_not_found', message: 'Account was not found.' } as const
           }

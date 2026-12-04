@@ -1,0 +1,224 @@
+{
+  "quote": {
+    "id": "5496874a-ec84-4998-8825-4f7a849f42b2",
+    "side": "sell",
+    "orderType": "market",
+    "targetAsset": {
+      "id": "1:0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+      "symbol": "USDC",
+      "name": "USDC",
+      "decimals": 6,
+      "chainId": 1,
+      "isNative": false,
+      "address": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"
+    },
+    "contraAsset": {
+      "id": "1:0x1abaea1f7c830bd89acc67ec4af516284b1bc33c",
+      "symbol": "EURC",
+      "name": "EURC",
+      "decimals": 6,
+      "chainId": 1,
+      "isNative": false,
+      "address": "0x1abaea1f7c830bd89acc67ec4af516284b1bc33c"
+    },
+    "spentAsset": {
+      "id": "1:0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+      "symbol": "USDC",
+      "name": "USDC",
+      "decimals": 6,
+      "chainId": 1,
+      "isNative": false,
+      "address": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"
+    },
+    "receiveAsset": {
+      "id": "1:0x1abaea1f7c830bd89acc67ec4af516284b1bc33c",
+      "symbol": "EURC",
+      "name": "EURC",
+      "decimals": 6,
+      "chainId": 1,
+      "isNative": false,
+      "address": "0x1abaea1f7c830bd89acc67ec4af516284b1bc33c"
+    },
+    "inputAmount": "31.973251",
+    "outputAmount": "25.01196",
+    "inputNotional": "31.973251",
+    "outputNotional": "27.028234",
+    "estimatedFeeNotional": "0",
+    "targetNotionalPrice": "1",
+    "from": {
+      "asset": "target",
+      "amount": "31.973251",
+      "notional": "31.973251"
+    },
+    "to": {
+      "asset": "contra",
+      "amount": "25.01196",
+      "notional": "27.028234"
+    },
+    "rate": "",
+    "fees": [
+      {
+        "label": "Estimated fee (USD)",
+        "amount": "0"
+      }
+    ],
+    "steps": [
+      {
+        "id": "approve",
+        "kind": "approve",
+        "label": "Approve USDC",
+        "status": "required",
+        "asset": {
+          "id": "1:0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+          "symbol": "USDC",
+          "name": "USDC",
+          "decimals": 6,
+          "chainId": 1,
+          "isNative": false,
+          "address": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"
+        }
+      },
+      {
+        "id": "sign",
+        "kind": "sign",
+        "label": "Sign order",
+        "status": "required"
+      },
+      {
+        "id": "submit",
+        "kind": "submit",
+        "label": "Submit trade",
+        "status": "required"
+      }
+    ],
+    "actions": {
+      "wrap": null,
+      "approval": {
+        "id": "approve",
+        "kind": "approve",
+        "label": "Approve USDC",
+        "asset": {
+          "id": "1:0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+          "symbol": "USDC",
+          "name": "USDC",
+          "decimals": 6,
+          "chainId": 1,
+          "isNative": false,
+          "address": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"
+        },
+        "amount": "31.973251",
+        "amountRaw": "0",
+        "tx": {
+          "chainId": 1,
+          "to": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+          "data": "0x095ea7b30000000000000000000000005d00000873b6bf41539e6f5365b0ff7d3c368f78ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+          "value": "0x0"
+        }
+      }
+    },
+    "expiresAt": ""
+  },
+  "flash": {
+    "from": {
+      "asset": "target",
+      "amount": "31.973251",
+      "notional": "31.973251"
+    },
+    "to": {
+      "asset": "contra",
+      "amount": "25.01196",
+      "notional": "27.028234"
+    },
+    "evm": {
+      "approveTx": {
+        "to": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+        "data": "0x095ea7b30000000000000000000000005d00000873b6bf41539e6f5365b0ff7d3c368f78ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+      },
+      "permitTypedData": null,
+      "orderTypedData": {
+        "types": {
+          "EIP712Domain": [
+            {
+              "name": "name",
+              "type": "string"
+            },
+            {
+              "name": "version",
+              "type": "string"
+            },
+            {
+              "name": "chainId",
+              "type": "uint256"
+            },
+            {
+              "name": "verifyingContract",
+              "type": "address"
+            }
+          ],
+          "FlashOrder": [
+            {
+              "name": "swapper",
+              "type": "address"
+            },
+            {
+              "name": "vault",
+              "type": "address"
+            },
+            {
+              "name": "recipient",
+              "type": "address"
+            },
+            {
+              "name": "fromToken",
+              "type": "address"
+            },
+            {
+              "name": "toToken",
+              "type": "address"
+            },
+            {
+              "name": "fromAmount",
+              "type": "uint256"
+            },
+            {
+              "name": "salt",
+              "type": "uint256"
+            },
+            {
+              "name": "deadline",
+              "type": "uint256"
+            }
+          ]
+        },
+        "primaryType": "FlashOrder",
+        "domain": {
+          "name": "DefinitiveFlashAllowance",
+          "version": "1",
+          "chainId": "1",
+          "verifyingContract": "0x5d00000873b6BF41539e6f5365B0Ff7d3c368f78"
+        },
+        "message": {
+          "deadline": "1796311596",
+          "fromAmount": "31973251",
+          "fromToken": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+          "recipient": "0x2222222222222222222222222222222222225678",
+          "salt": "2171607106756705134646203152779662546169",
+          "swapper": "0x1111111111111111111111111111111111111234",
+          "toToken": "0x1aBaEA1f7C830bD89Acc67eC4af516284b1bC33c",
+          "vault": "0x1074393effFCf1A15e306cD3931F48eDA9ABcd55"
+        }
+      },
+      "orderTypedDataRaw": "{\"types\":{\"EIP712Domain\":[{\"name\":\"name\",\"type\":\"string\"},{\"name\":\"version\",\"type\":\"string\"},{\"name\":\"chainId\",\"type\":\"uint256\"},{\"name\":\"verifyingContract\",\"type\":\"address\"}],\"FlashOrder\":[{\"name\":\"swapper\",\"type\":\"address\"},{\"name\":\"vault\",\"type\":\"address\"},{\"name\":\"recipient\",\"type\":\"address\"},{\"name\":\"fromToken\",\"type\":\"address\"},{\"name\":\"toToken\",\"type\":\"address\"},{\"name\":\"fromAmount\",\"type\":\"uint256\"},{\"name\":\"salt\",\"type\":\"uint256\"},{\"name\":\"deadline\",\"type\":\"uint256\"}]},\"primaryType\":\"FlashOrder\",\"domain\":{\"name\":\"DefinitiveFlashAllowance\",\"version\":\"1\",\"chainId\":\"1\",\"verifyingContract\":\"0x5d00000873b6BF41539e6f5365B0Ff7d3c368f78\"},\"message\":{\"deadline\":\"1796311596\",\"fromAmount\":\"31973251\",\"fromToken\":\"0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48\",\"recipient\":\"0x2222222222222222222222222222222222225678\",\"salt\":\"2171607106756705134646203152779662546169\",\"swapper\":\"0x1111111111111111111111111111111111111234\",\"toToken\":\"0x1aBaEA1f7C830bD89Acc67eC4af516284b1bC33c\",\"vault\":\"0x1074393effFCf1A15e306cD3931F48eDA9ABcd55\"}}",
+      "permitTypedDataRaw": null
+    },
+    "wrap": null,
+    "quoteId": "5496874a-ec84-4998-8825-4f7a849f42b2",
+    "bridgeQuoteId": null,
+    "orderType": "market",
+    "side": "sell",
+    "targetAsset": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+    "contraAsset": "0x1abaea1f7c830bd89acc67ec4af516284b1bc33c",
+    "recommendedSlippage": "0.05",
+    "estimatedPriceImpact": "0.0011511810294173714"
+  }
+}

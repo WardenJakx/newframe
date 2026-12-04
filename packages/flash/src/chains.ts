@@ -13,6 +13,7 @@ export interface FlashChainConfig {
   chainId: number
   order: number
   slug: string
+  name: string
   profiles: readonly FlashProfile[]
   weth?: string | undefined
   usdc?: string | undefined
@@ -23,31 +24,34 @@ const FLASH_CHAIN_REGISTRY: readonly FlashChainConfig[] = [
     chainId: 1,
     order: 0,
     slug: 'ethereum',
+    name: 'Ethereum',
     profiles: ['dev', 'prod'],
     weth: FLASH_WETH_ADDRESS,
     usdc: FLASH_USDC_ADDRESS
   },
-  { chainId: 10, order: 1, slug: 'optimism', profiles: ['dev', 'prod'] },
-  { chainId: 56, order: 2, slug: 'bsc', profiles: ['dev', 'prod'] },
-  { chainId: 137, order: 3, slug: 'polygon', profiles: ['dev', 'prod'] },
-  { chainId: 999, order: 4, slug: 'hyperevm', profiles: ['dev', 'prod'] },
+  { chainId: 10, order: 1, slug: 'optimism', name: 'Optimism', profiles: ['dev', 'prod'] },
+  { chainId: 56, order: 2, slug: 'bsc', name: 'BNB Chain', profiles: ['dev', 'prod'] },
+  { chainId: 137, order: 3, slug: 'polygon', name: 'Polygon', profiles: ['dev', 'prod'] },
+  { chainId: 999, order: 4, slug: 'hyperevm', name: 'HyperEVM', profiles: ['dev', 'prod'] },
   {
     chainId: 8453,
     order: 5,
     slug: 'base',
+    name: 'Base',
     profiles: ['dev', 'prod'],
     weth: FLASH_BASE_WETH_ADDRESS,
     usdc: FLASH_BASE_USDC_ADDRESS
   },
-  { chainId: 9745, order: 6, slug: 'plasma', profiles: ['dev', 'prod'] },
-  { chainId: 81457, order: 7, slug: 'blast', profiles: ['dev', 'prod'] },
-  { chainId: 42161, order: 8, slug: 'arbitrum', profiles: ['dev', 'prod'] },
-  { chainId: 43114, order: 9, slug: 'avalanche', profiles: ['dev', 'prod'] },
-  { chainId: 143, order: 10, slug: 'monad', profiles: ['dev', 'prod'] },
+  { chainId: 9745, order: 6, slug: 'plasma', name: 'Plasma', profiles: ['dev', 'prod'] },
+  { chainId: 81457, order: 7, slug: 'blast', name: 'Blast', profiles: ['dev', 'prod'] },
+  { chainId: 42161, order: 8, slug: 'arbitrum', name: 'Arbitrum', profiles: ['dev', 'prod'] },
+  { chainId: 43114, order: 9, slug: 'avalanche', name: 'Avalanche', profiles: ['dev', 'prod'] },
+  { chainId: 143, order: 10, slug: 'monad', name: 'Monad', profiles: ['dev', 'prod'] },
   {
     chainId: FLASH_ANVIL_CHAIN_ID,
     order: 11,
     slug: 'anvil',
+    name: 'Anvil',
     profiles: ['dev'],
     weth: FLASH_WETH_ADDRESS,
     usdc: FLASH_USDC_ADDRESS
@@ -77,6 +81,10 @@ export function isFlashChainSupported(chainId: number, runtime: FlashRuntime = {
 
 export function getFlashChainSlug(chainId: number) {
   return getFlashChainConfig(chainId)?.slug ?? ''
+}
+
+export function getFlashChainName(chainId: number) {
+  return getFlashChainConfig(chainId)?.name ?? ''
 }
 
 export function getFlashChainIdFromSlug(slug: string) {

@@ -8,7 +8,7 @@ import log from 'electron-log'
 import type { TrayAuthorizationRegistry } from '../../entry/tray/authorization.ts'
 import type { CanonicalStore } from '../../state/store/actions.ts'
 import type { ChainId } from '../../state/store/state/index.ts'
-import { isVisualHarness } from '../runtime/visualHarness.ts'
+import { isHiddenHarness } from '../runtime/visualHarness.ts'
 
 export function createWindow(
   name: string,
@@ -21,7 +21,7 @@ export function createWindow(
   const browserWindow = new BrowserWindow({
     ...opts,
     // CDP can drive harness windows without stealing the developer's keyboard focus.
-    ...(isVisualHarness ? { focusable: false } : {}),
+    ...(isHiddenHarness ? { focusable: false } : {}),
     frame: false,
     acceptFirstMouse: true,
     transparent: process.platform === 'darwin',
@@ -31,7 +31,7 @@ export function createWindow(
     webPreferences: {
       ...webPreferences,
       // Harness pages render offscreen; CDP screenshots read that buffer instead of the screen.
-      ...(isVisualHarness ? { offscreen: { deviceScaleFactor: 1 } } : {}),
+      ...(isHiddenHarness ? { offscreen: { deviceScaleFactor: 1 } } : {}),
       preload: path.resolve(process.env.BUNDLE_LOCATION, 'bridge.cjs'),
       backgroundThrottling: false, // Allows repaint when window is hidden
       contextIsolation: true,
@@ -45,7 +45,7 @@ export function createWindow(
     }
   })
 
-  if (isVisualHarness) {
+  if (isHiddenHarness) {
     // An offscreen window still gets a native window when shown; keep it invisible and click-through.
     browserWindow.setOpacity(0)
     browserWindow.setIgnoreMouseEvents(true)

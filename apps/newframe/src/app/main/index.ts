@@ -9,7 +9,7 @@ import { Updater } from '../../core/desktop-ui/app-update/index.ts'
 import * as launch from '../../core/desktop-ui/launch.ts'
 import menu from '../../core/desktop-ui/menu.ts'
 import { getErrorCode } from '../../core/desktop-ui/runtime/errors.ts'
-import { isVisualHarness } from '../../core/desktop-ui/runtime/visualHarness.ts'
+import { isHiddenHarness } from '../../core/desktop-ui/runtime/visualHarness.ts'
 import { lockWithSystem } from '../../core/desktop-ui/systemLock.ts'
 import { showUnhandledExceptionDialog } from '../../core/desktop-ui/windows/dialog.ts'
 import windows from '../../core/desktop-ui/windows/index.ts'
@@ -39,6 +39,14 @@ import { createProductionPlatformAdapters } from './platform/production.ts'
 installInternetDefaults()
 
 const signers = new Signers({ biometrics, store, vault })
+
+/** Move to phone seals its code with the vault key; only the protected operation reads it, after a confirmation. */
+function withPhoneExportVault<T extends { protectedOperations: object }>(adapters: T) {
+  return {
+    ...adapters,
+    protectedOperations: { ...adapters.protectedOperations, phoneExportVault: () => vault.exportLock() }
+  }
+}
 const updater = new Updater(store)
 const bundledTokens = createBundledTokenService(store)
 
@@ -117,11 +125,9 @@ const {
     updater,
     vault
   }),
-  accountOnboarding: createProductionAccountOnboardingAdapters({
-    signers,
-    store,
-    trezorBridge: TrezorBridge
-  }),
+  accountOnboarding: withPhoneExportVault(
+    createProductionAccountOnboardingAdapters({ signers, store, trezorBridge: TrezorBridge })
+  ),
   chain: { lookupChainIcon: lookupChainlistIcon, rpcMatchesChain }
 })
 const mainApp = createProductionMainApp({
@@ -290,7 +296,7 @@ void app.whenReady().then(async () => {
   menu()
   windows.init(trayAuthorization, store)
   // Hiding the Dock icon would relax the harness's stricter 'prohibited' activation policy.
-  if (app.dock && !isVisualHarness) {
+  if (app.dock && !isHiddenHarness) {
     app.dock.hide()
   }
   if (isDev) {

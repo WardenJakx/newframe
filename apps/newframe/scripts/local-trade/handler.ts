@@ -3,12 +3,17 @@ import { createHash } from 'node:crypto'
 import {
   FLASH_NATIVE_ETH_ASSET,
   FLASH_WETH_ASSET,
+  flashAssetId,
   getFlashAssetsForChain,
   toFlashApiAssetAddress
 } from '@newframe/flash/assets'
 import { getFlashChainIdFromSlug, getFlashChainSlug } from '@newframe/flash/chains'
 import {
+  FLASH_ANVIL_CBBTC_ADDRESS,
   FLASH_ANVIL_CHAIN_ID,
+  FLASH_ANVIL_EURC_ADDRESS,
+  FLASH_ANVIL_PAXG_ADDRESS,
+  FLASH_ANVIL_SETTLEMENT_ADDRESS,
   FLASH_BRACKET_ORDER_TYPE,
   FLASH_LIMIT_ORDER_TYPE,
   FLASH_MARKET_ORDER_TYPE,
@@ -31,6 +36,7 @@ import {
   JsonRpcProvider,
   MaxUint256,
   Wallet,
+  formatUnits,
   getAddress,
   isAddress,
   parseUnits,
@@ -58,6 +64,7 @@ interface LocalQuoteRecord {
 
 interface LocalOrderRecord {
   accountAddress: string
+  recipientAddress: string
   bridgeQuoteId?: string
   cancellable: boolean
   chain: string
@@ -81,20 +88,30 @@ const GAS_PAYER_PRIVATE_KEY =
   process.env.ANVIL_DEPLOYER_PRIVATE_KEY ??
   '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80'
 const LOCAL_CHAIN_SLUG = 'anvil'
-const LOCAL_MOCK_FLASH_SETTLEMENT_ADDRESS = '0x0000000000000000000000000000000000005e77'
+const LOCAL_MOCK_FLASH_SETTLEMENT_ADDRESS = FLASH_ANVIL_SETTLEMENT_ADDRESS
 type LocalTrigger = {
   notionalPrice: string
   triggerType: 'lower' | 'upper'
 }
 
 class LocalTradeValidationError extends Error {}
+/** A refusal in Flash's own words and shape, as its quote endpoint answers. */
+class FlashRefusal extends Error {
+  constructor(
+    readonly status: number,
+    readonly body: { error: { code: string; message: string; details?: Record<string, string[]> } }
+  ) {
+    super(body.error.message)
+  }
+}
+
+/** The smallest tolerance Flash routes across networks: below it, it finds no bridge. */
+const LOCAL_MIN_CROSS_CHAIN_SLIPPAGE = 0.0001
 
 const quotes = new Map<string, LocalQuoteRecord>()
 const orders = new Map<string, LocalOrderRecord>()
-const idempotentOrders = new Map<
-  string,
-  { quoteReference: string; bodyFingerprint: string; orderId: string }
->()
+/** Harness control: the next submit places the order but answers as if the gateway timed out. */
+let loseNextSubmitAnswer = false
 const orderListeners = new Set<(order: Record<string, unknown>) => void>()
 
 export function subscribeLocalTradeOrders(listener: (order: Record<string, unknown>) => void) {
@@ -137,8 +154,36 @@ const settlementInterface = new Interface([
 const mockUsdRates: Record<string, number> = {
   ETH: 2400,
   WETH: 2400,
-  USDC: 1
+  USDC: 1,
+  EURC: 1.1,
+  cbBTC: 59804,
+  PAXG: 3564
 }
+
+// The phone's euro, bitcoin and gold exist only on this local network, so they live in the stand-in's list,
+// not in the shared Flash asset registry the desktop reads.
+const localPaymentAssets: FlashAsset[] = [
+  { symbol: 'EURC', name: 'Euro Coin', decimals: 6, address: FLASH_ANVIL_EURC_ADDRESS },
+  { symbol: 'cbBTC', name: 'Coinbase Wrapped BTC', decimals: 8, address: FLASH_ANVIL_CBBTC_ADDRESS },
+  { symbol: 'PAXG', name: 'Paxos Gold', decimals: 18, address: FLASH_ANVIL_PAXG_ADDRESS }
+].map((asset) => ({
+  ...asset,
+  id: flashAssetId(FLASH_ANVIL_CHAIN_ID, asset.address),
+  address: asset.address.toLowerCase(),
+  chainId: FLASH_ANVIL_CHAIN_ID,
+  isNative: false
+}))
+
+function localAssetsForChain(chainId: number) {
+  return [...getFlashAssetsForChain(chainId), ...(chainId === FLASH_ANVIL_CHAIN_ID ? localPaymentAssets : [])]
+}
+
+const LOCAL_DEFAULT_MAX_SLIPPAGE = 0.005
+
+// Harness control: fill market orders this fraction below their quote, to test a payment's floor.
+let fillShortfall = 0
+// Harness control: how long a market order waits before it fills, to see a payment while it is Sending.
+let fillDelayMs = LOCAL_MARKET_FILL_DELAY_MS
 
 function provider() {
   // Anvil mines every second; ethers' default 4s polling would make each fill wait for several blocks.
@@ -209,6 +254,19 @@ function cleanOptionalAmount(amount: unknown, label: string) {
 function optionalProtection(value: unknown, label: string) {
   if (value === undefined || value === null || value === '') {
     return undefined
+  }
+  // Like Flash: a tolerance must be a positive plain decimal (zero and exponent form are refused).
+  if (
+    label === 'maxSlippage' &&
+    (typeof value !== 'string' || !/^\d+(\.\d+)?$/.test(value) || !(Number(value) > 0))
+  ) {
+    throw new FlashRefusal(400, {
+      error: {
+        code: 'VALIDATION_ERROR',
+        message: 'Request validation failed',
+        details: { maxSlippage: ['maxSlippage must be a positive decimal'] }
+      }
+    })
   }
 
   const clean = cleanFlashDecimal(value)
@@ -394,8 +452,12 @@ function formatDecimal(value: number, decimals: number) {
     .replace(/^\./, '0.')
 }
 
-const formatAmount = (value: number, asset: FlashAsset) =>
-  formatDecimal(value, asset.symbol.toUpperCase() === 'USDC' ? 2 : 6)
+function formatAmount(value: number, asset: FlashAsset) {
+  if (asset.symbol.toUpperCase() === 'USDC') {
+    return formatDecimal(value, 2)
+  }
+  return formatDecimal(value, asset.decimals === 8 ? 8 : 6)
+}
 const formatNotional = (value: number) => formatDecimal(value, 6)
 
 function quantityHex(value: bigint) {
@@ -425,7 +487,7 @@ function localAssetFromAddress(chain: unknown, address: unknown, label: string) 
     throw new Error(`Unsupported local Flash ${label} asset`)
   }
   const normalized = address.trim().toLowerCase()
-  const asset = getFlashAssetsForChain(chainId).find((candidate) => {
+  const asset = localAssetsForChain(chainId).find((candidate) => {
     return toFlashApiAssetAddress(candidate).toLowerCase() === normalized
   })
 
@@ -625,56 +687,62 @@ function buildSteps({
   return steps
 }
 
+// Flash's own order shape, so the phone checks against the stand-in exactly what it checks against Flash.
+const FLASH_ORDER_FIELDS = [
+  { name: 'swapper', type: 'address' },
+  { name: 'vault', type: 'address' },
+  { name: 'recipient', type: 'address' },
+  { name: 'fromToken', type: 'address' },
+  { name: 'toToken', type: 'address' },
+  { name: 'fromAmount', type: 'uint256' },
+  { name: 'salt', type: 'uint256' },
+  { name: 'deadline', type: 'uint256' }
+]
+// Like Flash's cross-network orders: an intermediate recipient and a placeholder output token.
+const LOCAL_CROSS_CHAIN_OUTPUT = '0x000000000000000000000000000000000000dEaD'
+
 function orderTypedData({
   accountAddress,
+  recipientAddress,
   chainId,
   isCrossChain,
-  orderType,
   quoteId,
-  side,
   spentAsset,
+  receiveAsset,
   qty
 }: {
   accountAddress: string
+  recipientAddress: string
   chainId: number
   isCrossChain: boolean
-  orderType: FlashOrderType
   quoteId: string
-  side: FlashTradeSide
   spentAsset: FlashAsset
+  receiveAsset: FlashAsset
   qty: string
 }) {
+  const fromAsset = settlementSpentAsset(spentAsset)
+  const settlement = checksumAddress(LOCAL_MOCK_FLASH_SETTLEMENT_ADDRESS, 'settlement')
   return {
-    domain: {
-      name: 'Definitive Flash Local',
-      version: '1',
-      chainId
-    },
-    primaryType: 'Order',
+    domain: { name: 'DefinitiveFlashAllowance', version: '1', chainId, verifyingContract: settlement },
+    primaryType: 'FlashOrder',
     types: {
       EIP712Domain: [
         { name: 'name', type: 'string' },
         { name: 'version', type: 'string' },
-        { name: 'chainId', type: 'uint256' }
+        { name: 'chainId', type: 'uint256' },
+        { name: 'verifyingContract', type: 'address' }
       ],
-      Order: [
-        { name: 'quoteId', type: 'string' },
-        { name: 'funder', type: 'address' },
-        { name: 'side', type: 'string' },
-        { name: 'orderType', type: 'string' },
-        { name: 'qty', type: 'string' },
-        { name: 'settlementAsset', type: 'string' }
-      ]
+      FlashOrder: FLASH_ORDER_FIELDS
     },
     message: {
-      quoteId,
-      funder: accountAddress,
-      side,
-      orderType,
-      qty,
-      settlementAsset: isCrossChain
-        ? LOCAL_MOCK_FLASH_SETTLEMENT_ADDRESS
-        : settlementSpentAsset(spentAsset).symbol
+      swapper: accountAddress,
+      vault: settlement,
+      recipient: isCrossChain ? settlement : recipientAddress,
+      fromToken: checksumAddress(fromAsset.address, 'from token'),
+      toToken: isCrossChain ? LOCAL_CROSS_CHAIN_OUTPUT : getAddress(toFlashApiAssetAddress(receiveAsset)),
+      fromAmount: parseUnits(qty, fromAsset.decimals).toString(),
+      salt: BigInt(`0x${createHash('sha256').update(quoteId).digest('hex')}`).toString(),
+      deadline: String(Math.floor(Date.now() / 1000) + 300)
     }
   }
 }
@@ -716,13 +784,14 @@ function localBridgeQuoteId({
   return `local-bridge-${createHash('sha256').update(serialized).digest('hex')}`
 }
 
+function localRecipientAddress(body: Record<string, unknown>, accountAddress: string) {
+  const recipient = stringValue(body.recipientAddress)
+  return recipient ? checksumAddress(recipient, 'recipient') : accountAddress
+}
+
 async function buildQuote(body: Record<string, unknown>) {
   const accountAddress = checksumAddress(stringValue(body.funderAddress), 'funder')
-  const recipient = stringValue(body.recipientAddress)
-  const recipientAddress = recipient ? checksumAddress(recipient, 'recipient') : accountAddress
-  if (recipientAddress !== accountAddress) {
-    validationError('Local Flash recipientAddress must match funderAddress')
-  }
+  const recipientAddress = localRecipientAddress(body, accountAddress)
   const targetAsset = localAssetFromAddress(body.targetChain, body.targetAsset, 'target')
   const contraAsset = localAssetFromAddress(body.contraChain, body.contraAsset, 'contra')
   const side = localSide(body.side)
@@ -732,6 +801,18 @@ async function buildQuote(body: Record<string, unknown>) {
     validationError('Local Flash cross-chain trades support market orders only')
   }
   const orderParameters = validateOrderParameters(body, orderType, side)
+  if (
+    chains.isCrossChain &&
+    orderParameters.maxSlippage !== undefined &&
+    Number(orderParameters.maxSlippage) < LOCAL_MIN_CROSS_CHAIN_SLIPPAGE
+  ) {
+    throw new FlashRefusal(404, {
+      error: {
+        code: 'NOT_FOUND',
+        message: 'flash quote failed: no bridge routes available for this cross-chain transfer'
+      }
+    })
+  }
   const qty = cleanFlashDecimal(body.qty ?? body.inputAmount)
   const amount = positiveFlashNumber(qty)
 
@@ -766,13 +847,13 @@ async function buildQuote(body: Record<string, unknown>) {
   const quoteId = chains.isCrossChain ? '' : `local-quote-${crypto.randomUUID()}`
   const typedData = orderTypedData({
     accountAddress,
+    recipientAddress,
     chainId: chains.spentChainId,
     isCrossChain: chains.isCrossChain,
-    orderType,
     quoteId: quoteId || bridgeQuoteId,
     qty,
-    side,
-    spentAsset
+    spentAsset,
+    receiveAsset
   })
   const expiresAt =
     orderParameters.expireTime ??
@@ -1009,12 +1090,8 @@ function validateSubmitBody(quoteRecord: LocalQuoteRecord, body: Record<string, 
     validationError('Local Flash order signature is invalid')
   }
 
-  const expectedPermitTypedData = objectRecord(quoteResponse.evm).permitTypedData
-  if (expectedPermitTypedData) {
-    if (body.evmPermitTypedData !== expectedPermitTypedData || !body.evmPermitSignature) {
-      validationError('Local Flash submit requires the quoted permit typed data and signature')
-    }
-  } else if (body.evmPermitTypedData !== undefined || body.evmPermitSignature !== undefined) {
+  // The stand-in's quotes never carry a permit.
+  if (body.evmPermitTypedData !== undefined || body.evmPermitSignature !== undefined) {
     validationError('Local Flash submit must not include permit fields when the quote has no permit')
   }
 }
@@ -1024,11 +1101,13 @@ function storeOrder(quoteRecord: LocalQuoteRecord, body: Record<string, unknown>
   const orderId = `local-order-${crypto.randomUUID()}`
   const orderType = quoteRecord.quote.orderType
   const chains = getFlashAssetPairChains(quoteRecord.quote)
+  const accountAddress = checksumAddress(
+    stringValue(quoteRecord.body.funderAddress) || stringValue(body.funderAddress),
+    'funder'
+  )
   const order: LocalOrderRecord = {
-    accountAddress: checksumAddress(
-      stringValue(quoteRecord.body.funderAddress) || stringValue(body.funderAddress),
-      'funder'
-    ),
+    accountAddress,
+    recipientAddress: localRecipientAddress(quoteRecord.body, accountAddress),
     bridgeQuoteId: stringValue(quoteRecord.response.bridgeQuoteId) || undefined,
     cancellable: orderType !== FLASH_MARKET_ORDER_TYPE || chains.isCrossChain,
     chain: getFlashChainSlug(chains.spentChainId),
@@ -1051,7 +1130,7 @@ function storeOrder(quoteRecord: LocalQuoteRecord, body: Record<string, unknown>
   if (orderType === FLASH_MARKET_ORDER_TYPE && !chains.isCrossChain) {
     setTimeout(() => {
       void fillMarketOrder(orderId)
-    }, LOCAL_MARKET_FILL_DELAY_MS)
+    }, fillDelayMs)
   }
 
   return order
@@ -1066,12 +1145,21 @@ async function fillMarketOrder(orderId: string) {
   try {
     const quote = order.quote
     const payer = checksumAddress(order.accountAddress, 'order account')
-    const recipient = payer
+    const recipient = checksumAddress(order.recipientAddress, 'order recipient')
     const inputAsset = settlementSpentAsset(quote.spentAsset)
     const inputToken = settlementInputToken(inputAsset)
     const outputToken = settlementOutputToken(quote.receiveAsset)
     const inputAmountRaw = parseUnits(quote.inputAmount, inputAsset.decimals)
-    const outputAmountRaw = parseUnits(quote.outputAmount, quote.receiveAsset.decimals)
+    const quotedOutputRaw = parseUnits(quote.outputAmount, quote.receiveAsset.decimals)
+    // Like Flash, a fill that lands below the quote less the order's slippage tolerance reverts and moves nothing.
+    const outputAmountRaw = (quotedOutputRaw * BigInt(Math.round((1 - fillShortfall) * 1e9))) / 1_000_000_000n
+    // Like Flash, an order that names no tolerance gets the service's own non-zero default.
+    const maxSlippage = Number(
+      objectRecord(objectRecord(quote.raw).local).maxSlippage ?? LOCAL_DEFAULT_MAX_SLIPPAGE
+    )
+    if (outputAmountRaw * 1_000_000_000n < quotedOutputRaw * BigInt(Math.round((1 - maxSlippage) * 1e9))) {
+      throw new Error('Filled below the order slippage limit; reverted, nothing moved')
+    }
     const data = settlementInterface.encodeFunctionData('swapExactInput', [
       payer,
       recipient,
@@ -1094,7 +1182,7 @@ async function fillMarketOrder(orderId: string) {
       ...order,
       cancellable: false,
       fillTransactionHash: tx.hash,
-      filledOutputAmount: quote.outputAmount,
+      filledOutputAmount: formatUnits(outputAmountRaw, quote.receiveAsset.decimals),
       open: false,
       status: 'filled',
       updatedAt: nowIso()
@@ -1109,6 +1197,46 @@ async function fillMarketOrder(orderId: string) {
       updatedAt: nowIso()
     })
   }
+}
+
+const balanceOfInterface = new Interface(['function balanceOf(address owner) view returns (uint256)'])
+
+/** Flash's balances call: every holding on the local network with its dollar value, the phone's only price source. */
+async function localBalances(address: string) {
+  const owner = checksumAddress(address, 'balance owner')
+  const rows = await Promise.all(
+    localAssetsForChain(FLASH_ANVIL_CHAIN_ID).map(async (asset) => {
+      // The phone's tokens exist only once the mobile harness deploys them.
+      if (!asset.isNative && (await provider().getCode(asset.address)) === '0x') {
+        return { raw: 0n, row: null }
+      }
+      const raw = asset.isNative
+        ? await provider().getBalance(owner)
+        : (balanceOfInterface.decodeFunctionResult(
+            'balanceOf',
+            await provider().call({
+              to: checksumAddress(asset.address, `${asset.symbol} token`),
+              data: balanceOfInterface.encodeFunctionData('balanceOf', [owner])
+            })
+          )[0] as bigint)
+      const balance = formatUnits(raw, asset.decimals)
+      return {
+        raw,
+        row: {
+          chain: LOCAL_CHAIN_SLUG,
+          address: toFlashApiAssetAddress(asset),
+          symbol: asset.symbol,
+          tokenDecimals: asset.decimals,
+          balance,
+          notional: formatNotional(Number(balance) * (mockUsdRates[asset.symbol] ?? 1)),
+          priceChange24h: null,
+          imageUrl: '',
+          isNative: asset.isNative
+        }
+      }
+    })
+  )
+  return { balances: rows.flatMap(({ raw, row }) => (row && raw > 0n ? [row] : [])) }
 }
 
 function parseOrderRoute(pathname: string) {
@@ -1146,7 +1274,9 @@ function filterOrders(url: URL) {
   )
   const pageSize = Math.min(200, Math.max(1, Number(url.searchParams.get('pageSize') ?? 50)))
 
+  // Most recent first, as Flash lists them.
   return Array.from(orders.values())
+    .reverse()
     .filter((order) => {
       if (funder && order.accountAddress.toLowerCase() !== funder) {
         return false
@@ -1160,9 +1290,11 @@ function filterOrders(url: URL) {
 }
 
 export function resetLocalTradeState() {
+  fillShortfall = 0
+  fillDelayMs = LOCAL_MARKET_FILL_DELAY_MS
   quotes.clear()
   orders.clear()
-  idempotentOrders.clear()
+  loseNextSubmitAnswer = false
 }
 
 export async function handleLocalTradeRequest(req: Request) {
@@ -1194,35 +1326,47 @@ export async function handleLocalTradeRequest(req: Request) {
       if (!quoteRecord) {
         return errorResponse(`Unknown local Flash quote: ${quoteReference}`, 404)
       }
-      const idempotencyKey = req.headers.get('idempotency-key')?.trim()
-      const bodyFingerprint = createHash('sha256').update(JSON.stringify(body)).digest('hex')
-      if (idempotencyKey) {
-        const previous = idempotentOrders.get(idempotencyKey)
-        if (previous) {
-          if (previous.quoteReference !== quoteReference) {
-            return errorResponse('Local Flash idempotency key already belongs to another quote', 409)
-          }
-          if (previous.bodyFingerprint !== bodyFingerprint) {
-            return errorResponse('Local Flash idempotency key already belongs to another submission', 409)
-          }
-          const order = orders.get(previous.orderId)
-          if (order) {
-            return jsonResponse({ orderId: order.orderId, order: orderResponse(order) })
-          }
-        }
-      }
-
       if (!body.userSignature) {
         return errorResponse('Local Flash submit requires userSignature', 400)
       }
       validateSubmitBody(quoteRecord, body)
 
+      // Like Flash, no Idempotency-Key: each accepted submit places an order.
       const order = storeOrder(quoteRecord, body)
-      if (idempotencyKey) {
-        idempotentOrders.set(idempotencyKey, { quoteReference, bodyFingerprint, orderId: order.orderId })
+      if (loseNextSubmitAnswer) {
+        loseNextSubmitAnswer = false
+        return errorResponse('Gateway timeout', 504)
       }
 
       return jsonResponse({ orderId: order.orderId, order: orderResponse(order) })
+    }
+
+    const balancesRoute = /^\/v1\/balances\/([^/]+)$/.exec(url.pathname)
+    if (req.method === 'GET' && balancesRoute) {
+      return jsonResponse(await localBalances(decodeURIComponent(balancesRoute[1])))
+    }
+
+    if (req.method === 'POST' && url.pathname === '/local/fill-shortfall') {
+      const fraction = Number(objectRecord(await readJson(req)).fraction)
+      if (!Number.isFinite(fraction) || fraction < 0 || fraction >= 1) {
+        validationError('fill-shortfall fraction must be from 0 to below 1')
+      }
+      fillShortfall = fraction
+      return jsonResponse({ fillShortfall })
+    }
+
+    if (req.method === 'POST' && url.pathname === '/local/lose-submit-answer') {
+      loseNextSubmitAnswer = true
+      return jsonResponse({ loseNextSubmitAnswer })
+    }
+
+    if (req.method === 'POST' && url.pathname === '/local/fill-delay') {
+      const ms = Number(objectRecord(await readJson(req)).ms)
+      if (!Number.isInteger(ms) || ms < 0 || ms > 120_000) {
+        validationError('fill-delay ms must be a whole number of milliseconds up to 120000')
+      }
+      fillDelayMs = ms
+      return jsonResponse({ fillDelayMs })
     }
 
     if (req.method === 'GET' && url.pathname === '/v1/orders') {
@@ -1298,6 +1442,9 @@ export async function handleLocalTradeRequest(req: Request) {
 
     return errorResponse('Not found', 404)
   } catch (error) {
+    if (error instanceof FlashRefusal) {
+      return jsonResponse(error.body, error.status)
+    }
     return errorResponse(error, error instanceof LocalTradeValidationError ? 400 : 500)
   }
 }

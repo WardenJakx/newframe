@@ -77,7 +77,7 @@ export function buildFlashActionTransaction(action: FlashQuoteAction, expectedCh
   }
 }
 
-export function buildFlashSubmitRequest<TRequest extends object>({
+export function buildFlashSubmitRequest<TRequest extends { recipientAddress?: string }>({
   accountAddress,
   bridgeQuoteId,
   flashPayload,
@@ -111,7 +111,7 @@ export function buildFlashSubmitRequest<TRequest extends object>({
     ...quoteRequest,
     accountAddress,
     funderAddress: accountAddress,
-    recipientAddress: accountAddress,
+    recipientAddress: quoteRequest.recipientAddress ?? accountAddress,
     contraChain: getFlashChainSlug(chains.contraChainId),
     targetChain: getFlashChainSlug(chains.targetChainId),
     quote,

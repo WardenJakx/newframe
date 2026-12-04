@@ -68,6 +68,7 @@ contract MockFlashSettlement {
     }
 
     function _isSupportedToken(address token) private pure returns (bool) {
-        return token == HarnessConfig.WETH || token == HarnessConfig.USDC;
+        return token == HarnessConfig.WETH || token == HarnessConfig.USDC || token == HarnessConfig.EURC
+            || token == HarnessConfig.CBBTC || token == HarnessConfig.PAXG;
     }
 }
