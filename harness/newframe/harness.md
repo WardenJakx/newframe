@@ -250,6 +250,20 @@ whose effects are checked on Anvil. Run it for changes that can affect the exten
 
 Both suites write the checkout's build output, so they share one lock and queue behind each other.
 
+### Phone suite and dev loop
+
+`bun run visual:harness:mobile -- --device <udid>` runs the iPhone app (`apps/newframe-mobile`) against this
+harness's desktop app as a suite of it (`harness/mobile/`): the desktop setup stages above (unlock, harness accounts,
+Anvil added), then phone stages. The phone imports from the desktop's real Move to phone code: the camera bridge
+(`harness/mobile/bridge.ts`) screenshots the desktop windows, decodes their QR codes, and the harness build's scanner
+reads them in place of its camera. `bun run dev:mobile -- --device <udid>` sets the same up and stays up for a person
+or agent to drive both apps. How to drive it:
+[the app's README](../../apps/newframe-mobile/README.md#the-dev-loop-both-apps-driven-by-hand).
+
+A stage may carry `knownFailure`: the product bug it reproduces. It then ends `known-failing` in the summary, with its
+error, and the run goes on; when it passes the log says to remove the mark. Assertions stay as strict as the fix
+needs them.
+
 ### Add a visual surface
 
 1. Add a file in `visual/stages/` that exports a `VisualStage` with a name and `run(context)` method.

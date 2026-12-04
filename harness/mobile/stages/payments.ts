@@ -2,13 +2,13 @@ import { formatRequestCode } from '@newframe/schema/requestCode'
 import { formatUnits, getAddress, parseUnits } from 'ethers'
 
 import { marginFor } from '../../../apps/newframe-mobile/src/pay/margins.ts'
+import { closeMoveToPhone, showMoveToPhone } from '../desktop.ts'
 import {
   EURC,
   USDC,
   WETH,
   allowance,
   approveSettlement,
-  exportFrames,
   main,
   payMain,
   payerState,
@@ -18,10 +18,12 @@ import {
 } from '../fixtures.ts'
 import type { MobileContext, MobileStage } from '../types.ts'
 import {
+  MOVED,
   balances,
   control,
   expect,
   field,
+  holdingUp,
   home,
   latestOrder,
   line,
@@ -51,20 +53,20 @@ const newest = async (context: MobileContext) => (await latestOrder(context)) as
 export const payHeldStage: MobileStage = {
   name: 'pay-held',
   async run(context) {
-    const { driver } = context
+    const { phone } = context
     const owners = { maya: [USDC, people.Maya.address, 6], payer: [USDC, main.address, 6] } as const
     const before = await balances(context, owners)
     const stateBefore = await payerState(context.anvilRpcUrl)
     const ordersBefore = (await mainOrders(context)).length
     await home(context)
     await sendTo(context, 'Maya', '20', 'USD')
-    await driver.step('how-much')
-    await driver.tap('Review')
-    await driver.waitForText(/receives/)
-    await driver.step('review-held')
+    await phone.step('how-much')
+    await phone.tap('Review')
+    await phone.waitForText(/receives/)
+    await phone.step('review-held')
     await pay(context)
-    await driver.waitForText(/Maya received/, 60_000)
-    await driver.step('sent')
+    await phone.waitForText(/Maya received/, 60_000)
+    await phone.step('sent')
     const after = await balances(context, owners)
     const stateAfter = await payerState(context.anvilRpcUrl)
     expect(
@@ -80,11 +82,11 @@ export const payHeldStage: MobileStage = {
       `The payer sent ${stateAfter.nonce - stateBefore.nonce} transactions`
     )
     expect((await mainOrders(context)).length === ordersBefore, 'A held payment placed a Flash order')
-    await driver.tap('id=done')
-    await driver.tap('id=tab-people')
-    await driver.tap('id=person-Maya')
-    await driver.waitForText(/\$20\.00/)
-    await driver.step('person-history')
+    await phone.tap('id=done')
+    await phone.tap('id=tab-people')
+    await phone.tap('id=person-Maya')
+    await phone.waitForText(/\$20\.00/)
+    await phone.step('person-history')
     return { before, after, transactions: stateAfter.nonce - stateBefore.nonce }
   }
 }
@@ -93,25 +95,25 @@ export const payHeldStage: MobileStage = {
 export const payConversionStage: MobileStage = {
   name: 'pay-conversion',
   async run(context) {
-    const { driver } = context
+    const { phone } = context
     const owners = { payerUsdc: [USDC, main.address, 6], theoEurc: [EURC, people.Theo.address, 6] } as const
     const before = await balances(context, owners)
     await home(context)
     await sendTo(context, 'Theo', '')
-    await driver.tap('id=send-currency')
-    await driver.waitForText(/Theo receives/)
-    await driver.step('switch-currency')
-    await driver.tap('id=receives-EUR')
-    await driver.keypad('20')
-    await driver.waitForText(/you hold no euros/)
-    await driver.step('how-much-unheld')
-    await driver.tap('Next: pay with')
-    await driver.waitForText(/at least/)
-    await driver.waitForText(/\$22\./, 30_000)
-    await driver.step('pay-with')
-    await driver.tap('id=pay-with-USDC')
-    const review = await driver.waitForText(/receives at least/)
-    await driver.step('review-converting')
+    await phone.tap('id=send-currency')
+    await phone.waitForText(/Theo receives/)
+    await phone.step('switch-currency')
+    await phone.tap('id=receives-EUR')
+    await phone.keypad('20')
+    await phone.waitForText(/you hold no euros/)
+    await phone.step('how-much-unheld')
+    await phone.tap('Next: pay with')
+    await phone.waitForText(/at least/)
+    await phone.waitForText(/\$22\./, 30_000)
+    await phone.step('pay-with')
+    await phone.tap('id=pay-with-USDC')
+    const review = await phone.waitForText(/receives at least/)
+    await phone.step('review-converting')
     // Review shows who and how much; the order's fields are only behind Details.
     const reviewSheet = review.slice(review.indexOf('review-name') > 0 ? review.indexOf('review-name') : 0)
     for (const hidden of ['Order hash', 'EURC', 'Converted by']) {
@@ -124,18 +126,18 @@ export const payConversionStage: MobileStage = {
       `Review rows: ${JSON.stringify(rows(reviewSheet))}`
     )
     const youPay = field(review, 'You pay')
-    await driver.open('Details', /Order hash/)
-    await driver.step('details')
-    await driver.tap('id=details-done')
+    await phone.open('Details', /Order hash/)
+    await phone.step('details')
+    await phone.tap('id=details-done')
     await pay(context)
-    await driver.waitForText(/Sending to Theo/, 10_000)
-    await driver.step('sending')
-    await driver.waitForText(/Theo received/, 60_000)
-    await driver.step('sent')
+    await phone.waitForText(/Sending to Theo/, 10_000)
+    await phone.step('sending')
+    await phone.waitForText(/Theo received/, 60_000)
+    await phone.step('sent')
     // The receipt is Details for what was paid: compare it with the order Flash holds.
-    const details = await driver.open('Receipt', /Order hash/)
-    await driver.step('receipt')
-    await driver.tap('id=details-done')
+    const details = await phone.open('Receipt', /Order hash/)
+    await phone.step('receipt')
+    await phone.tap('id=details-done')
 
     const after = await balances(context, owners)
     const paid = parseUnits(before.payerUsdc, 6) - parseUnits(after.payerUsdc, 6)
@@ -215,20 +217,20 @@ export const payConversionStage: MobileStage = {
 export const submitAnswerLostStage: MobileStage = {
   name: 'submit-answer-lost',
   async run(context) {
-    const { driver } = context
+    const { phone } = context
     const owners = { theoEurc: [EURC, people.Theo.address, 6] } as const
     const before = await balances(context, owners)
     const ordersBefore = (await mainOrders(context)).length
     await home(context)
     await sendTo(context, 'Theo', '2', 'EUR')
-    await driver.tap('Next: pay with')
-    await driver.waitForText(/\$2\./, 30_000)
-    await driver.tap('id=pay-with-USDC')
-    await driver.waitForText(/receives at least/)
+    await phone.tap('Next: pay with')
+    await phone.waitForText(/\$2\./, 30_000)
+    await phone.tap('id=pay-with-USDC')
+    await phone.waitForText(/receives at least/)
     await control(context, 'lose-submit-answer')
     await pay(context)
-    await driver.waitForText(/Theo received/, 90_000)
-    await driver.step('sent-after-lost-answer')
+    await phone.waitForText(/Theo received/, 90_000)
+    await phone.step('sent-after-lost-answer')
     const after = await balances(context, owners)
     expect((await mainOrders(context)).length === ordersBefore + 1, 'The order was not placed exactly once')
     expect(
@@ -243,56 +245,56 @@ export const submitAnswerLostStage: MobileStage = {
 export const payNewAddressStage: MobileStage = {
   name: 'pay-new-address',
   async run(context) {
-    const { driver } = context
+    const { phone } = context
     const owners = { stranger: [USDC, stranger.address, 6] } as const
     const before = await balances(context, owners)
     await home(context)
     // The address is copied elsewhere; Send offers it without reading it, and reads it on the tap.
-    await driver.command('clipboard', 'write', stranger.address)
-    await driver.tap('Send')
-    await driver.waitForText(/Use copied address/)
-    await driver.step('who')
-    await driver.tap('id=use-copied')
+    await phone.command('clipboard', 'write', stranger.address)
+    await phone.tap('Send')
+    await phone.waitForText(/Use copied address/)
+    await phone.step('who')
+    await phone.tap('id=use-copied')
     // iOS asks before the app reads what another app copied: proof it is read only now, on the tap.
-    await driver.waitForText(/would like to paste/)
-    await driver.step('paste-prompt')
-    await driver.tap('Allow Paste')
-    await driver.waitForText(/Add a note/)
+    await phone.waitForText(/would like to paste/)
+    await phone.step('paste-prompt')
+    await phone.tap('Allow Paste')
+    await phone.waitForText(/Add a note/)
     await sendIn(context, 'USD')
-    await driver.keypad('5')
-    await driver.tap('Review')
-    await driver.waitForText(/New address/)
-    await driver.step('review-new-address')
+    await phone.keypad('5')
+    await phone.tap('Review')
+    await phone.waitForText(/New address/)
+    await phone.step('review-new-address')
     await pay(context)
-    await driver.waitForText(/received/, 60_000)
-    await driver.step('sent-new-address')
+    await phone.waitForText(/received/, 60_000)
+    await phone.step('sent-new-address')
     const after = await balances(context, owners)
     expect(
       parseUnits(after.stranger, 6) - parseUnits(before.stranger, 6) === 5_000_000n,
       `The stranger received ${after.stranger} - ${before.stranger} USDC, not 5.000000`
     )
-    await driver.tap('Name this address')
-    await driver.waitForText(/New person/)
-    await driver.fill('id=person-name', 'Noor')
-    await driver.command('keyboard', 'dismiss').catch(() => undefined)
-    await driver.step('new-person')
-    await driver.tap('id=new-person-currency')
-    await driver.waitForText(/Your currency/)
-    await driver.step('new-person-currency-open')
-    await driver.tap('id=receives-yours')
-    await driver.waitForText(/Your currency/)
-    await driver.command('keyboard', 'dismiss').catch(() => undefined)
-    await driver.tap('id=save-person')
-    await driver.waitForText(/received/)
-    await driver.tap('id=done')
-    await driver.tap('id=tab-people')
-    await driver.waitForText(/Noor/)
-    await driver.step('people-named')
-    await driver.tap('id=tab-home')
+    await phone.tap('Name this address')
+    await phone.waitForText(/New person/)
+    await phone.fill('id=person-name', 'Noor')
+    await phone.command('keyboard', 'dismiss').catch(() => undefined)
+    await phone.step('new-person')
+    await phone.tap('id=new-person-currency')
+    await phone.waitForText(/Your currency/)
+    await phone.step('new-person-currency-open')
+    await phone.tap('id=receives-yours')
+    await phone.waitForText(/Your currency/)
+    await phone.command('keyboard', 'dismiss').catch(() => undefined)
+    await phone.tap('id=save-person')
+    await phone.waitForText(/received/)
+    await phone.tap('id=done')
+    await phone.tap('id=tab-people')
+    await phone.waitForText(/Noor/)
+    await phone.step('people-named')
+    await phone.tap('id=tab-home')
     await sendTo(context, 'Noor', '1')
-    await driver.tap('Review')
-    await driver.waitForText(/In your address book/)
-    await driver.step('review-named')
+    await phone.tap('Review')
+    await phone.waitForText(/In your address book/)
+    await phone.step('review-named')
     return { address: stranger.address, before, after }
   }
 }
@@ -301,7 +303,7 @@ export const payNewAddressStage: MobileStage = {
 export const scanRequestStage: MobileStage = {
   name: 'scan-request',
   async run(context) {
-    const { driver } = context
+    const { phone } = context
     const known = formatRequestCode({
       v: 1,
       recipient: people['Corner Coffee'].address,
@@ -310,9 +312,11 @@ export const scanRequestStage: MobileStage = {
       note: 'Coffee',
       name: 'Coffee Promo'
     })
-    await home(context, { scan: known })
-    await driver.tap('Scan')
-    const review = await driver.waitForText(/receives/)
+    await home(context)
+    const review = await holdingUp(context, known, async () => {
+      await phone.tap('Scan')
+      return phone.waitForText(/receives/)
+    })
     expect(
       review.includes('Corner Coffee') && !review.includes('Coffee Promo'),
       'A known request did not show the address-book name over the code’s'
@@ -322,7 +326,7 @@ export const scanRequestStage: MobileStage = {
       field(review, 'You pay') === '$4.50' && /"\$4\.50"/.test(review),
       'The request’s amount and currency are not on review'
     )
-    await driver.step('scanned-known')
+    await phone.step('scanned-known')
 
     const unknown = formatRequestCode({
       v: 1,
@@ -331,10 +335,12 @@ export const scanRequestStage: MobileStage = {
       amount: '4.50',
       name: 'Corner Coffee'
     })
-    await home(context, { scan: unknown })
-    await driver.tap('Scan')
-    const strange = await driver.waitForText(/Name set by this code, not checked/)
-    await driver.step('scanned-unknown')
+    await home(context)
+    const strange = await holdingUp(context, unknown, async () => {
+      await phone.tap('Scan')
+      return phone.waitForText(/Name set by this code, not checked/)
+    })
+    await phone.step('scanned-unknown')
     expect(strange.includes('Not in your address book'), 'An unknown request did not show the yellow mark')
     expect(
       field(strange, 'You pay') === '$4.50',
@@ -348,47 +354,47 @@ export const scanRequestStage: MobileStage = {
 export const yourCurrencyStage: MobileStage = {
   name: 'your-currency',
   async run(context) {
-    const { driver } = context
+    const { phone } = context
     await home(context)
-    await driver.step('home')
-    await driver.tap('id=your-currency')
-    await driver.waitForText(/Your currency/)
-    await driver.step('your-currency')
-    await driver.tap('id=currency-EUR')
-    const euros = await driver.waitForText(/"€[\d,]+\.\d\d"/)
+    await phone.step('home')
+    await phone.tap('id=your-currency')
+    await phone.waitForText(/Your currency/)
+    await phone.step('your-currency')
+    await phone.tap('id=currency-EUR')
+    const euros = await phone.waitForText(/"€[\d,]+\.\d\d"/)
     expect(!/"\$[\d,]+\.\d\d"/.test(euros), 'A side value on Home is still in dollars')
-    await driver.step('home-euro')
+    await phone.step('home-euro')
     await sendTo(context, 'Lena', '10')
-    const amount = await driver.waitForText(/Euro/)
+    const amount = await phone.waitForText(/Euro/)
     expect(
       line(amount, 'Euro') !== undefined && !/US dollar/.test(amount),
       'A new payment did not start in euros'
     )
-    await driver.step('new-payment-euro')
+    await phone.step('new-payment-euro')
 
     await home(context)
-    await driver.tap('id=tab-people')
-    await driver.tap('New person')
-    const fresh = await driver.waitForText(/New person/)
+    await phone.tap('id=tab-people')
+    await phone.tap('New person')
+    const fresh = await phone.waitForText(/New person/)
     expect(/Euro · Your currency/.test(fresh), 'A new person does not start in euros')
 
     await home(context)
-    await driver.tap('id=tab-people')
-    await driver.tap('id=person-Priya')
-    await driver.waitForText(/Receives Euro/)
-    await driver.step('person')
-    await driver.tap('id=person-receives')
-    await driver.waitForText(/Priya receives/)
-    await driver.step('person-change-currency')
-    await driver.tap('id=receives-USD')
-    await driver.waitForText(/Receives US dollar/)
-    await driver.tap('Send')
-    const dollars = await driver.waitForText(/Add a note/)
+    await phone.tap('id=tab-people')
+    await phone.tap('id=person-Priya')
+    await phone.waitForText(/Receives Euro/)
+    await phone.step('person')
+    await phone.tap('id=person-receives')
+    await phone.waitForText(/Priya receives/)
+    await phone.step('person-change-currency')
+    await phone.tap('id=receives-USD')
+    await phone.waitForText(/Receives US dollar/)
+    await phone.tap('Send')
+    const dollars = await phone.waitForText(/Add a note/)
     expect(
       dollars.includes('US dollar') && line(dollars, '"Euro"') === undefined,
       'Paying Priya did not start in dollars'
     )
-    await driver.step('person-pays-dollars')
+    await phone.step('person-pays-dollars')
     return { yourCurrency: 'EUR', priya: 'USD' }
   }
 }
@@ -397,19 +403,19 @@ export const yourCurrencyStage: MobileStage = {
 export const receiveStage: MobileStage = {
   name: 'receive',
   async run(context) {
-    const { driver } = context
+    const { phone } = context
     await home(context)
-    await driver.tap('Activity')
-    await driver.waitForText(/Activity/)
+    await phone.tap('Activity')
+    await phone.waitForText(/Activity/)
     const sent = Date.now()
     await payMain(context.anvilRpcUrl, people.Maya, '25')
-    const activity = await driver.waitForText(/\+\$25\.00/, 15_000)
+    const activity = await phone.waitForText(/\+\$25\.00/, 15_000)
     const seconds = (Date.now() - sent) / 1000
     expect(
       line(activity, 'Maya', '+$25.00') !== undefined,
       'The received row does not show the sender’s address-book name'
     )
-    await driver.step('activity-received')
+    await phone.step('activity-received')
     return { seconds }
   }
 }
@@ -423,7 +429,7 @@ export const receiveStage: MobileStage = {
 export const belowFloorStage: MobileStage = {
   name: 'below-floor',
   async run(context: MobileContext) {
-    const { driver } = context
+    const { phone } = context
     const shortfall = (fraction: number) => control(context, 'fill-shortfall', { fraction })
     const owners = {
       payerUsdc: [USDC, main.address, 6],
@@ -438,21 +444,21 @@ export const belowFloorStage: MobileStage = {
       const allowanceBefore = await allowance(context.anvilRpcUrl, USDC)
       await home(context)
       await sendTo(context, 'Sam', '10', 'EUR')
-      await driver.tap('Next: pay with')
-      await driver.waitForText(/\$11\./, 30_000)
-      await driver.tap('id=pay-with-USDC')
-      await driver.waitForText(/receives at least/)
+      await phone.tap('Next: pay with')
+      await phone.waitForText(/\$11\./, 30_000)
+      await phone.tap('id=pay-with-USDC')
+      await phone.waitForText(/receives at least/)
       await pay(context)
-      await driver.waitForText(/did not go through/, 90_000)
-      await driver.step('could-not-send')
+      await phone.waitForText(/did not go through/, 90_000)
+      await phone.step('could-not-send')
       // Try again lands on the amount for the same person.
-      await driver.tap('Try again')
-      const again = await driver.waitForText(/To Sam/)
+      await phone.tap('Try again')
+      const again = await phone.waitForText(/To Sam/)
       expect(
         /Add a note/.test(again) && !/did not go through/.test(again),
         'Try again did not land on the amount'
       )
-      await driver.step('try-again')
+      await phone.step('try-again')
       const after = await balances(context, owners)
       const stateAfter = await payerState(context.anvilRpcUrl)
       expect(
@@ -479,18 +485,18 @@ export const belowFloorStage: MobileStage = {
       const firstState = await payerState(context.anvilRpcUrl)
       await home(context)
       await sendTo(context, 'Sam', '10', 'EUR')
-      await driver.tap('Next: pay with')
-      await driver.waitForText(/Ξ0\./, 30_000)
-      await driver.tap('id=pay-with-ETH')
-      await driver.waitForText(/receives at least/)
+      await phone.tap('Next: pay with')
+      await phone.waitForText(/Ξ0\./, 30_000)
+      await phone.tap('id=pay-with-ETH')
+      await phone.waitForText(/receives at least/)
       await pay(context)
       // Wrap and approval run first: leave the Sending screen, and Recent shows the payment as Sending.
-      await driver.waitForText(/Sending to Sam/, 10_000)
-      await driver.tap('Close')
-      await driver.waitForText(/Balance/)
-      await driver.step('home-sending-row')
-      const ended = await driver.waitForText(/Not sent/, 90_000)
-      await driver.step('home-not-sent-row')
+      await phone.waitForText(/Sending to Sam/, 10_000)
+      await phone.tap('Close')
+      await phone.waitForText(/Balance/)
+      await phone.step('home-sending-row')
+      const ended = await phone.waitForText(/Not sent/, 90_000)
+      await phone.step('home-not-sent-row')
       const firstAfter = await balances(context, owners)
       const firstStateAfter = await payerState(context.anvilRpcUrl)
       expect(firstAfter.samEurc === firstBefore.samEurc, 'Sam received euros from a reverted order')
@@ -545,17 +551,17 @@ export const belowFloorStage: MobileStage = {
 export const screensStage: MobileStage = {
   name: 'screens',
   async run(context) {
-    const { driver } = context
+    const { phone } = context
     await home(context)
-    await driver.tap('Receive')
-    await driver.waitForText(/Set amount/)
-    await driver.step('receive')
-    await driver.tap('Set amount')
-    await driver.keypad('20')
-    await driver.fill('id=request-note', 'Dinner')
-    await driver.tap('Show code')
-    await driver.waitForText(/Share/)
-    await driver.step('request')
+    await phone.tap('Receive')
+    await phone.waitForText(/Set amount/)
+    await phone.step('receive')
+    await phone.tap('Set amount')
+    await phone.keypad('20')
+    await phone.fill('id=request-note', 'Dinner')
+    await phone.tap('Show code')
+    await phone.waitForText(/Share/)
+    await phone.step('request')
 
     // A conversion held unfilled for a while: Recent shows it as Sending.
     const delay = (ms: number) => control(context, 'fill-delay', { ms })
@@ -563,50 +569,56 @@ export const screensStage: MobileStage = {
     try {
       await home(context)
       await sendTo(context, 'Theo', '1', 'EUR')
-      await driver.tap('Next: pay with')
-      await driver.waitForText(/\$1\./, 30_000)
-      await driver.tap('id=pay-with-USDC')
-      await driver.waitForText(/receives at least/)
+      await phone.tap('Next: pay with')
+      await phone.waitForText(/\$1\./, 30_000)
+      await phone.tap('id=pay-with-USDC')
+      await phone.waitForText(/receives at least/)
       await pay(context)
-      await driver.waitForText(/Sending to Theo/, 10_000)
-      await driver.tap('Close')
-      const sending = await driver.waitForText(/"Theo, Sending/, 10_000)
+      await phone.waitForText(/Sending to Theo/, 10_000)
+      await phone.tap('Close')
+      const sending = await phone.waitForText(/"Theo, Sending/, 10_000)
       expect(line(sending, 'Theo', 'Sending') !== undefined, 'Recent does not show the payment as Sending')
-      await driver.step('home-sending-row')
+      await phone.step('home-sending-row')
     } finally {
       await delay(1_000)
     }
 
     await home(context)
     // The tap waits for the amount itself, which is there only once balances load.
-    await driver.tap('id=balance')
-    await driver.waitForText(/You can pay in/)
-    await driver.step('balance')
+    await phone.tap('id=balance')
+    await phone.waitForText(/You can pay in/)
+    await phone.step('balance')
 
     await home(context)
     await sendTo(context, 'Lena', '0.0084', 'ETH')
-    await driver.waitForText(/you have Ξ/)
-    await driver.step('how-much-held-other-currency')
+    await phone.waitForText(/you have Ξ/)
+    await phone.step('how-much-held-other-currency')
 
     await home(context)
     await sendTo(context, 'Lena', '50000', 'EUR')
-    await driver.tap('Next: pay with')
-    await driver.waitForText(/No single balance covers/, 30_000)
-    await driver.step('pay-with-nothing-covers')
+    await phone.tap('Next: pay with')
+    await phone.waitForText(/No single balance covers/, 30_000)
+    await phone.step('pay-with-nothing-covers')
 
     await home(context)
-    await driver.tap('Scan')
-    await driver.acceptAlert()
-    await driver.waitForText(/Point at a Newframe or wallet code/)
-    await driver.step('scan')
+    await phone.tap('Scan')
+    await phone.acceptAlert()
+    await phone.waitForText(/Point at a Newframe or wallet code/)
+    await phone.step('scan')
 
-    const frames = await exportFrames()
-    await home(context, { scan: frames.slice(0, Math.ceil(frames.length / 3)).join(' ') })
-    await driver.tap('Accounts')
-    await driver.tap('Import from Newframe')
-    await driver.waitForText(/Hold steady/)
-    await driver.waitForText(/[1-9]\d*%/)
-    await driver.step('import-scan-progress')
+    // One frame of the desktop's moving code, held still: the import starts and cannot finish.
+    await showMoveToPhone(context, MOVED, 'move-to-phone-one-frame')
+    const frame = await context.bridge.waitForDesktop()
+    await closeMoveToPhone(context)
+    expect(frame !== undefined, 'The camera bridge read no code from the desktop')
+    await home(context)
+    await holdingUp(context, frame, async () => {
+      await phone.tap('Accounts')
+      await phone.tap('Import from Newframe')
+      await phone.waitForText(/Hold steady/)
+      await phone.waitForText(/[1-9]\d*%/)
+      await phone.step('import-scan-progress')
+    })
     return {}
   }
 }
@@ -620,16 +632,16 @@ export const faceIdRefusedStage: MobileStage = {
         skipped: 'The Simulator does not enforce Face ID; this stage runs on the phone with its owner.'
       }
     }
-    const { driver } = context
+    const { phone } = context
     const before = await balances(context, { maya: [USDC, people.Maya.address, 6] })
     await home(context)
     await sendTo(context, 'Maya', '1', 'USD')
-    await driver.tap('Review')
-    await driver.waitForText(/receives/)
-    driver.tell('Refuse Face ID now: press Cancel, or look away until it fails')
-    await driver.tap('id=pay')
-    const message = await driver.waitForText(/Face ID did not unlock this account/, 600_000)
-    await driver.step('face-id-refused')
+    await phone.tap('Review')
+    await phone.waitForText(/receives/)
+    phone.tell('Refuse Face ID now: press Cancel, or look away until it fails')
+    await phone.tap('id=pay')
+    const message = await phone.waitForText(/Face ID did not unlock this account/, 600_000)
+    await phone.step('face-id-refused')
     const after = await balances(context, { maya: [USDC, people.Maya.address, 6] })
     expect(before.maya === after.maya, 'Money moved without Face ID')
     return { before, after, message: /Not sent[^"]*/.exec(message)?.[0] }

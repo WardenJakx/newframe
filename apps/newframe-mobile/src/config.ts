@@ -15,8 +15,11 @@ export const harness =
           sentinel: 'newframe-harness-seam',
           rpcUrl: argument('rpcUrl') ?? 'http://127.0.0.1:8545',
           flashUrl: argument('flashUrl') ?? 'http://127.0.0.1:8422/v1',
-          /** Decoded QR strings fed to the scanner in place of the camera, separated by spaces. */
-          scan: argument('scan')?.split(' ') ?? []
+          /**
+           * The camera bridge (harness/mobile/bridge.ts): the scanner reads what it shows in place of the camera, the
+           * desktop app's screen or a code the harness holds up.
+           */
+          scanFeed: argument('scanFeed')
         }
       })()
     : null

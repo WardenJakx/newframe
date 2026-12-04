@@ -12,14 +12,16 @@
     "@newframe/flash": "workspace:*",
     "@newframe/schema": "workspace:*",
     "@ngraveio/bc-ur": "catalog:",
-    "ethers": "catalog:",
     "@safe-global/safe-smart-account": "1.5.0",
+    "ethers": "catalog:",
     "fflate": "catalog:",
+    "pngjs": "7.0.0",
     "qr": "0.7.0",
     "qrcode": "catalog:"
   },
   "devDependencies": {
     "@types/node": "catalog:",
+    "@types/pngjs": "6.0.5",
     "@types/qrcode": "catalog:",
     "agent-device": "0.21.41",
     "typescript": "catalog:"

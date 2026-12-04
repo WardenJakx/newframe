@@ -1,4 +1,3 @@
-import { randomBytes } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 
@@ -10,7 +9,6 @@ import {
   FLASH_USDC_ADDRESS,
   FLASH_WETH_ADDRESS
 } from '@newframe/flash/constants'
-import { phoneExportFrames, sealPhoneExport, type PhoneExport } from '@newframe/schema/phoneExport'
 import {
   Contract,
   HDNodeWallet,
@@ -22,13 +20,18 @@ import {
 } from 'ethers'
 
 const mnemonic = 'test test test test test test test test test test test junk'
-const wallet = (index: number) => HDNodeWallet.fromPhrase(mnemonic, undefined, `m/44'/60'/0'/0/${index}`)
+export const wallet = (index: number) =>
+  HDNodeWallet.fromPhrase(mnemonic, undefined, `m/44'/60'/0'/0/${index}`)
 // The deployer, which also mints the mock tokens.
 const minter = '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80'
 
-/** The payer the phone imports, and the people in its address book. None are desktop harness accounts. */
+/**
+ * The accounts the desktop moves to the phone (Main pays; Savings receives and pays back), and the people in the
+ * desktop's address book. None are desktop harness accounts.
+ */
 export const main = wallet(10)
 export const savings = wallet(11)
+export const accounts = { Main: main, Savings: savings }
 export const people = {
   Maya: wallet(20),
   Theo: wallet(21),
@@ -39,39 +42,6 @@ export const people = {
 }
 export const stranger = wallet(30)
 export const unknownShop = wallet(31)
-// Starts with a letter: a password beginning with "-" is read by agent-device's command line as a flag.
-export const password = `p${randomBytes(18).toString('base64url')}`
-
-const airgapRoot = HDNodeWallet.fromPhrase(mnemonic, undefined, 'm')
-const airgapAccount = airgapRoot.derivePath("44'/60'/1'")
-
-export const exportPayload: PhoneExport = {
-  version: 1,
-  accounts: [
-    { type: 'hot', address: main.address, name: 'Main', privateKey: main.privateKey },
-    { type: 'hot', address: savings.address, name: 'Savings', privateKey: savings.privateKey },
-    {
-      type: 'airgap',
-      address: airgapAccount.deriveChild(0).deriveChild(0).address,
-      name: 'AirGap vault',
-      publicKey: airgapAccount.publicKey.slice(2),
-      chainCode: airgapAccount.chainCode.slice(2),
-      originPath: "m/44'/60'/1'",
-      sourceFingerprint: airgapRoot.fingerprint.slice(2)
-    },
-    { type: 'ledger', address: wallet(12).address, name: 'Ledger' },
-    { type: 'safe', address: wallet(13).address, name: 'Team Safe' },
-    { type: 'watch', address: wallet(14).address, name: 'Watched' }
-  ],
-  addressBook: Object.fromEntries(
-    Object.entries(people).map(([name, person]) => [person.address.toLowerCase(), name])
-  )
-}
-
-/** The desktop's Move to phone code, built as the desktop builds it: sealed, gzipped, 200-byte fountain frames. */
-export async function exportFrames(secret = password) {
-  return phoneExportFrames(await sealPhoneExport(exportPayload, secret))
-}
 
 const erc20 = [
   'function approve(address spender, uint256 amount) returns (bool)',
@@ -101,7 +71,7 @@ const paymentTokens = [
 
 /**
  * Mobile harness only, after the shared seed (which stays exactly as the desktop harness has it): the phone's euro,
- * bitcoin and gold with the settlement's liquidity, and a payer with dollars and ether.
+ * bitcoin and gold with the settlement's liquidity, a payer with dollars and ether, and savings with some of each.
  */
 export async function fundPayer(rpcUrl: string, contractsDir: string) {
   const provider = anvil(rpcUrl)
@@ -125,7 +95,9 @@ export async function fundPayer(rpcUrl: string, contractsDir: string) {
   for (const address of [main.address, people.Maya.address]) {
     await provider.send('anvil_setBalance', [address, toQuantity(parseUnits('10', 18))])
   }
+  await provider.send('anvil_setBalance', [savings.address, toQuantity(parseUnits('1', 18))])
   await mined(usdc.getFunction('mint')(main.address, parseUnits('1962.10', 6)))
+  await mined(usdc.getFunction('mint')(savings.address, parseUnits('500', 6)))
   await mined(usdc.getFunction('mint')(people.Maya.address, parseUnits('100', 6)))
 }
 

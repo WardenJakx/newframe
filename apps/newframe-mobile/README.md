@@ -9,14 +9,15 @@ lint refuses literal colours and sizes, imports from other apps, and Keychain ac
 Each build embeds its JavaScript bundle. The native project (`ios/`, not committed) is regenerated when
 `app.config.ts`, `package.json` or the build kind changes.
 
-| Command (from this folder)     | What                                                             | Identity                                         |
-| ------------------------------ | ---------------------------------------------------------------- | ------------------------------------------------ |
-| `bun run build:simulator`      | Harness build for the iOS Simulator                              | `sh.newframe.mobile.harness`, "Newframe Harness" |
-| `bun run build:device-harness` | Harness build for a connected iPhone (the phone run)             | same                                             |
-| `bun run build:device`         | Release build: live Flash, public network nodes, no harness seam | `sh.newframe.mobile`, team ZTPJ98SJ2Z            |
+| Command (from this folder)     | What                                                             | Identity                                |
+| ------------------------------ | ---------------------------------------------------------------- | --------------------------------------- |
+| `bun run build:simulator`      | Harness build for the iOS Simulator                              | `sh.newframe.mobile.harness`, "NF Test" |
+| `bun run build:device-harness` | Harness build for a connected iPhone (the phone run)             | same                                    |
+| `bun run build:device`         | Release build: live Flash, public network nodes, no harness seam | `sh.newframe.mobile`, team ZTPJ98SJ2Z   |
 
-Harness builds read launch arguments (`-rpcUrl`, `-flashUrl`, `-scan`). A release bundle that still carries the
-harness seam fails `build:device`.
+Harness builds read launch arguments (`-rpcUrl`, `-flashUrl`, `-scanFeed`), are named "NF Test" and carry a striped
+"NF TEST" icon (`assets/harness-icon.svg`), so no one takes one for the real app on a home screen. A release bundle that
+still carries the harness seam fails `build:device`.
 
 Install the release build on a connected iPhone:
 
@@ -28,10 +29,56 @@ xcrun devicectl device install app --device <iPhone UDID> build/device/Build/Pro
 ## Tests
 
 - `bun run test`: the Keychain options, the theme reads tokens, the payload checks and the floor.
-- `bun run visual:harness:mobile -- --device <udid>` (repo root): builds, reinstalls and drives the app with
-  `agent-device` against the desktop harness's Anvil, contracts and local Flash stand-in. Screenshots, accessibility
-  snapshots and `summary.json` go to `NEWFRAME_HARNESS_OUTPUT_DIR` or a temporary folder. `--no-build` reuses the
-  last build; `--stage <name>` (repeatable) runs some stages, always starting with `import` on a fresh install.
+- `bun run visual:harness:mobile -- --device <udid>` (repo root): the desktop dev app and this app against the same
+  Anvil, contracts and local Flash stand-in. The phone imports from the desktop's real Move to phone code, read off the
+  desktop window by the camera bridge, then pays, converts and receives with funded accounts, checked on Anvil and on
+  the desktop. Screenshots (`phone-*` for the phone), accessibility snapshots and `summary.json` go to
+  `NEWFRAME_HARNESS_OUTPUT_DIR` or a temporary folder. `--no-build` reuses the last build; `--stage <name>`
+  (repeatable) runs some stages, importing first on a fresh install. Stages that reproduce a known product bug carry a
+  `knownFailure` and end `known-failing` without stopping the run.
+
+### The dev loop: both apps, driven by hand
+
+Simulator: iPhone 16 `4F53E0E8-CA74-4CD3-8443-4FD2D1FB6DC1` (leave other simulators alone).
+
+```sh
+bun run dev:mobile -- --device 4F53E0E8-CA74-4CD3-8443-4FD2D1FB6DC1    # add --no-build to reuse the last build
+```
+
+It builds both apps, starts Anvil (seeded), the local Safe and Flash stand-ins and the camera bridge on free ports,
+funds Main and Savings, adds them and the people to a throwaway copy of the desktop dev profile, opens the desktop dev
+app (offscreen) and installs this app fresh on the Simulator, open on Welcome with nothing imported
+(`--stage import` and other stage names run those first). It prints, and keeps in `node_modules/.newframe-mobile-loop.json`,
+every URL and the agent-device options. Ctrl-C stops everything. The loop holds the checkout's harness lock, so the
+visual harnesses of this checkout wait for it.
+
+Drive it with `bun run mobile` (repo root, `harness/mobile/cli.ts`):
+
+| Do                             | Command                                                                                                                   |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------- |
+| state and what the camera sees | `bun run mobile status`                                                                                                   |
+| read the phone                 | `bun run mobile phone snapshot` / `bun run mobile phone screenshot /tmp/p.png`                                            |
+| tap, type on the phone         | `bun run mobile phone press 'role=button label="Send"' --settle`, `bun run mobile phone fill 'id=who-input' 0x… --settle` |
+| start the phone app again      | `bun run mobile launch` (keeps the loop's launch arguments)                                                               |
+| read the desktop               | `bun run mobile desktop shot /tmp/d.png` / `bun run mobile desktop aria`                                                  |
+| click, type on the desktop     | `bun run mobile desktop click button "Main menu"`, `bun run mobile desktop fill "Newframe password" …`                    |
+| hold a code up to the phone    | `bun run mobile show '<code>'` (several: a moving code); `bun run mobile putdown`                                         |
+
+Playwright owns the desktop app's DevTools connection, so `desktop …` goes through the loop (`harness/mobile/control.ts`).
+
+**The camera bridge** (`harness/mobile/bridge.ts`). The Simulator has no camera and Xcode offers no way to feed one
+(Xcode 26 and 27: no capture devices, no `simctl` camera command; the third-party tools inject a library into the app).
+So the harness build, given `-scanFeed <bridge>`, reads `GET /frame` ten times a second in place of its camera. While
+the phone looks, the bridge screenshots every desktop window and decodes whatever QR code they show, so any code the
+desktop shows (Settings, Move to phone; a receive code) reaches the phone's scanner as if the phone were pointed at
+the screen. A code held up with `show` wins until `putdown`. To pipe a fresh desktop code into the Simulator:
+
+1. Phone: `bun run mobile phone press 'role=button label="Import from Newframe"' --settle` (or Accounts, Import from
+   Newframe, or the Scan button for any code).
+2. Desktop: `bun run mobile desktop click button "Main menu"`, `desktop click button Settings`,
+   `desktop click button "Move to phone"`, fill the password if asked, `desktop click button "Show QR code"`.
+3. `bun run mobile status` shows `framesRead` climbing; the phone's percentage fills and it asks for the password
+   (`.env` `NEWFRAME_HARNESS_PASSWORD`).
 
 ### The phone run
 
@@ -43,8 +90,9 @@ xcrun devicectl device install app --device <iPhone UDID> build/device/Build/Pro
 - The phone reaches the services at the Mac's end of the cable's own network (an `fd…::2` address on a `utun`
   interface), with no local-network prompt; pass `--host <address>` if more than one is found. The Mac cannot reach
   that address itself, so the services listen on every address and the Mac's own calls go to `[::1]`.
-- Import shows the moving code on this Mac's screen for the phone's camera, and answers the camera prompt.
-  `--inject-scan` hands the code in at launch instead, so the stages run with no one holding the phone up.
+- Import redraws the desktop's moving code on this Mac's screen (the bridge's `/screen` page) for the phone's camera,
+  and answers the camera prompt. `--inject-scan` points the app at the camera bridge instead, so the stages run with
+  no one holding the phone up.
 - Face ID needs the owner: the terminal says when (`>>> Look at the phone to turn on Face ID`, `>>> Look at the phone
   to pay`, and in `face-id-refused` `>>> Refuse Face ID now`).
 

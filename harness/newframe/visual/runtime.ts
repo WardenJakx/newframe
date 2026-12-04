@@ -124,9 +124,21 @@ export class VisualHarnessRuntime {
       await visualStage.run(context)
       this.assertNoUnexpectedPageErrors()
       Object.assign(stage, { durationMs: Date.now() - startedAt, status: 'passed' as const })
+      if (visualStage.knownFailure) {
+        this.log(`known failure no longer fails, remove its mark: ${visualStage.knownFailure}`)
+      }
     } catch (error) {
-      Object.assign(stage, { durationMs: Date.now() - startedAt, status: 'failed' as const })
-      throw error
+      if (!visualStage.knownFailure) {
+        Object.assign(stage, { durationMs: Date.now() - startedAt, status: 'failed' as const })
+        throw error
+      }
+      const message = error instanceof Error ? error.message : String(error)
+      Object.assign(stage, {
+        durationMs: Date.now() - startedAt,
+        status: 'known-failing' as const,
+        error: message
+      })
+      this.log(`known-failing (${visualStage.knownFailure}): ${message.split('\n')[0]}`)
     } finally {
       await this.writeSummary()
     }

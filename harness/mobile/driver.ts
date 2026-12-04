@@ -1,30 +1,49 @@
 import { execFile } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { promisify } from 'node:util'
 
+import type { HarnessService } from '../newframe/core/service.ts'
+
 const run = promisify(execFile)
-const agentDevice = path.resolve(import.meta.dirname, '../node_modules/.bin/agent-device')
+export const agentDevice = path.resolve(import.meta.dirname, '../node_modules/.bin/agent-device')
 
 export const APP_ID = 'sh.newframe.mobile.harness'
 
-/** Drives the app on one Simulator or iPhone with `agent-device`, and keeps a screenshot and snapshot per step. */
-export class MobileDriver {
+/** Launch arguments as agent-device's `open` takes them: `-name value`, which the app reads as user defaults. */
+export const launchArgs = (values: Record<string, string>) =>
+  Object.entries(values).flatMap(([name, value]) => ['--launch-args', `-${name}`, '--launch-args', value])
+
+/** Drives the app on one Simulator or iPhone with `agent-device`; as a service, its session closes with the run. */
+export class MobileDriver implements HarnessService<void> {
+  readonly name = 'phone session'
   private steps = 0
+  readonly device: string
+  readonly outputDir: string
+  // One name per checkout: a run killed before it closed its session leaves it to the next run, not in its way.
+  readonly session = `newframe-mobile-${createHash('sha256')
+    .update(import.meta.dirname)
+    .digest('hex')
+    .slice(0, 8)}`
+  private readonly log: (message: string) => void
+  /** On an iPhone: the UI-test runner built and signed for it. A Simulator uses agent-device's own. */
+  private readonly phoneRunner?: { xctestrun: string; derivedData: string }
 
   constructor(
-    readonly device: string,
-    readonly outputDir: string,
-    private readonly log: (message: string) => void,
-    /** On an iPhone: the UI-test runner built and signed for it. A Simulator uses agent-device's own. */
-    private readonly phoneRunner?: { xctestrun: string; derivedData: string }
-  ) {}
-
-  get isPhone() {
-    return this.phoneRunner !== undefined
+    device: string,
+    outputDir: string,
+    log: (message: string) => void,
+    phoneRunner?: { xctestrun: string; derivedData: string }
+  ) {
+    this.device = device
+    this.outputDir = outputDir
+    this.log = log
+    this.phoneRunner = phoneRunner
   }
 
-  async command(...args: string[]) {
+  /** The options every agent-device command for this phone takes, for a person or agent driving it by hand. */
+  get options() {
     const runner = this.phoneRunner
       ? [
           '--ios-xctestrun-file',
@@ -33,20 +52,18 @@ export class MobileDriver {
           this.phoneRunner.derivedData
         ]
       : []
-    const { stdout } = await run(
-      agentDevice,
-      [
-        ...args,
-        '--platform',
-        'ios',
-        '--udid',
-        this.device,
-        '--session',
-        `newframe-mobile-${process.pid}`,
-        ...runner
-      ],
-      { maxBuffer: 16 * 1024 * 1024, timeout: 180_000 }
-    )
+    return ['--platform', 'ios', '--udid', this.device, '--session', this.session, ...runner]
+  }
+
+  get isPhone() {
+    return this.phoneRunner !== undefined
+  }
+
+  async command(...args: string[]) {
+    const { stdout } = await run(agentDevice, [...args, ...this.options], {
+      maxBuffer: 16 * 1024 * 1024,
+      timeout: 180_000
+    })
     return stdout
   }
 
@@ -57,28 +74,39 @@ export class MobileDriver {
     }
   }
 
-  /** Uninstalls and installs, so every run starts from an empty app. */
-  reinstall(appPath: string) {
-    return this.command('reinstall', APP_ID, appPath)
+  /**
+   * Uninstalls and installs, so every run starts from an empty app. A Simulator's through simctl, which has no
+   * deadline: agent-device gives xcrun 20 s, too short on a busy computer.
+   */
+  async reinstall(appPath: string) {
+    if (this.isPhone) {
+      return this.command('reinstall', APP_ID, appPath)
+    }
+    await run('xcrun', ['simctl', 'uninstall', this.device, APP_ID])
+    await run('xcrun', ['simctl', 'install', this.device, appPath])
+    return ''
   }
 
-  close() {
-    return this.command('close')
+  /**
+   * Starts agent-device's UI-test runner up front, with the time a busy computer needs, so the first tap does not pay
+   * for it; a Simulator gets Face ID enrolled, as a phone that pays with Face ID has it.
+   */
+  async start() {
+    await run(agentDevice, ['prepare', 'ios-runner', '--timeout', '600000', ...this.options], {
+      timeout: 660_000
+    })
+    if (!this.isPhone) {
+      await this.command('settings', 'faceid', 'enroll')
+    }
+  }
+
+  async stop() {
+    await this.command('close')
   }
 
   /** Relaunches the app with launch arguments, which the harness build reads as user defaults. */
   launch(launchArguments: Record<string, string>) {
-    return this.command(
-      'open',
-      APP_ID,
-      '--relaunch',
-      ...Object.entries(launchArguments).flatMap(([name, value]) => [
-        '--launch-args',
-        `-${name}`,
-        '--launch-args',
-        value
-      ])
-    )
+    return this.command('open', APP_ID, '--relaunch', ...launchArgs(launchArguments))
   }
 
   snapshot() {
@@ -156,10 +184,11 @@ export class MobileDriver {
     }
   }
 
-  /** Saves `NN-name.png` and `NN-name.txt` (the accessibility snapshot) for the current screen. */
+  /** Saves `phone-NN-name.png` and `phone-NN-name.txt` (the accessibility snapshot) for the current screen. */
   async step(name: string) {
     this.steps += 1
-    const base = path.join(this.outputDir, `${String(this.steps).padStart(2, '0')}-${name}`)
+    await fsp.mkdir(this.outputDir, { recursive: true })
+    const base = path.join(this.outputDir, `phone-${String(this.steps).padStart(2, '0')}-${name}`)
     // Only a Simulator takes a pixel density; an iPhone captures at its own.
     await this.command('screenshot', `${base}.png`, ...(this.isPhone ? [] : ['--pixel-density', '3']))
     await fsp.writeFile(`${base}.txt`, await this.snapshot())

@@ -75,7 +75,9 @@
     "visual:harness:extension": "scripts/with-lock.sh node_modules/.visual-harness.lock bun run visual:harness:extension:unlocked",
     "visual:harness:extension:unlocked": "bun run flash:build && bun run schema:build && bun exec 'node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON harness/newframe/run-visual-harness.ts extension'",
     "visual:harness:mobile": "scripts/with-lock.sh node_modules/.visual-harness.lock bun run visual:harness:mobile:unlocked",
-    "visual:harness:mobile:unlocked": "bun run flash:build && bun run schema:build && bun harness/mobile/run.ts",
+    "visual:harness:mobile:unlocked": "bun run flash:build && bun run schema:build && node --env-file-if-exists=.env --disable-warning=MODULE_TYPELESS_PACKAGE_JSON harness/mobile/run.ts",
+    "dev:mobile": "scripts/with-lock.sh node_modules/.visual-harness.lock bun run visual:harness:mobile:unlocked --loop",
+    "mobile": "bun harness/mobile/cli.ts",
     "scenario:newframe:provider": "bun harness/newframe/scenarios/provider-smoke.ts"
   },
   "lint-staged": {

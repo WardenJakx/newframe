@@ -2,7 +2,7 @@ import type { ExpoConfig } from 'expo/config'
 import { withAppDelegate, type ConfigPlugin } from 'expo/config-plugins'
 
 // Harness builds read launch arguments and carry the scan seam, so they never share the real app's identity:
-// another bundle id, another name, and so another Keychain.
+// another bundle id, another Keychain, and a name and icon no one takes for the real app on a home screen.
 const harness = process.env.EXPO_PUBLIC_NEWFRAME_HARNESS === '1'
 
 const fonts = ['Ubuntu/Ubuntu-Regular', 'Ubuntu/Ubuntu-Medium', 'FiraCode/FiraCode-Medium'].map(
@@ -42,13 +42,14 @@ const config: ExpoConfig = {
   scheme: harness ? 'newframe-harness' : 'newframe',
   version: '0.1.0',
   orientation: 'portrait',
+  ...(harness ? { icon: './assets/harness-icon.png' } : {}),
   userInterfaceStyle: 'dark',
   ios: {
     bundleIdentifier: harness ? 'sh.newframe.mobile.harness' : 'sh.newframe.mobile',
     appleTeamId: 'ZTPJ98SJ2Z',
     supportsTablet: false,
     infoPlist: {
-      CFBundleDisplayName: harness ? 'Newframe Harness' : 'Newframe',
+      CFBundleDisplayName: harness ? 'NF Test' : 'Newframe',
       NSFaceIDUsageDescription: 'Face ID confirms every payment and unlocks your keys.'
     }
   },

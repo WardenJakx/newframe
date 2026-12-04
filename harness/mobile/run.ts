@@ -1,14 +1,17 @@
-// The mobile harness: the real iPhone app on a Simulator or an iPhone, against the desktop harness's Anvil,
-// contracts and local Flash stand-in.
-//   bun run visual:harness:mobile -- --device <udid> [--no-build] [--host <address the iPhone reaches>] [--inject-scan]
+// The phone suite: the desktop dev app (as the desktop visual harness runs it) and the iPhone app on a Simulator or an
+// iPhone, against the same Anvil, contracts and local Flash stand-in. The phone imports from the desktop's real Move to
+// phone code, read off the desktop window by the camera bridge.
+//   bun run visual:harness:mobile -- --device <udid> [--no-build] [--stage <name>]… [--host <address>] [--inject-scan]
+//   bun run dev:mobile -- --device <udid> [--no-build] [--stage import]   (the dev loop: stays up until Ctrl-C)
 import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdtempSync, readdirSync } from 'node:fs'
-import fsp from 'node:fs/promises'
+import { readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { networkInterfaces, tmpdir } from 'node:os'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
 
 import { freePort } from '../newframe/core/utils.ts'
+import type { VisualStage } from '../newframe/visual/types.ts'
+import type { MobileContext } from './types.ts'
 
 const { values } = parseArgs({
   options: {
@@ -16,8 +19,10 @@ const { values } = parseArgs({
     'no-build': { type: 'boolean', default: false },
     host: { type: 'string' },
     stage: { type: 'string', multiple: true },
-    // On an iPhone: import from the code handed in at launch rather than the camera, so no one holds the phone up.
-    'inject-scan': { type: 'boolean', default: false }
+    // On an iPhone: the app reads codes from the camera bridge rather than its camera, so no one holds the phone up.
+    'inject-scan': { type: 'boolean', default: false },
+    // The dev loop: set everything up, then stay up for a person or agent to drive both apps.
+    loop: { type: 'boolean', default: false }
   }
 })
 const device = values.device ?? process.env.NEWFRAME_MOBILE_DEVICE
@@ -29,6 +34,7 @@ if (!device) {
 const isSimulator = execFileSync('xcrun', ['simctl', 'list', 'devices'], { encoding: 'utf8' }).includes(
   device
 )
+const log = (message: string) => console.log(`[mobile-harness] ${message}`)
 
 /**
  * The Mac's end of the USB cable's own network (the CoreDevice tunnel: an `fd…::2` address on a `utun` interface).
@@ -56,28 +62,28 @@ function cableAddress() {
  * but the Mac cannot reach its own end of the cable: there the services listen on every address and the Mac's own
  * calls go to [::1].
  */
-const host = isSimulator ? '127.0.0.1' : (values.host ?? cableAddress())
-const urlHost = host.includes(':') ? `[${host}]` : host
+const phoneHost = isSimulator ? '127.0.0.1' : (values.host ?? cableAddress())
+const listenHost = isSimulator ? '127.0.0.1' : '::'
 const macHost = isSimulator ? '127.0.0.1' : '[::1]'
+const urlHost = phoneHost.includes(':') ? `[${phoneHost}]` : phoneHost
 // Free ports before the shared config loads, as the desktop harness does, so runs never collide.
 const anvilPort = await freePort()
 const tradePort = await freePort()
-process.env.NEWFRAME_HARNESS_ANVIL_HOST = isSimulator ? host : '::'
+const bridgePort = await freePort()
+process.env.NEWFRAME_HARNESS_ANVIL_HOST = listenHost
 process.env.NEWFRAME_HARNESS_ANVIL_PORT = String(anvilPort)
 process.env.NEWFRAME_HARNESS_ANVIL_RPC_URL = `http://${macHost}:${anvilPort}`
-process.env.FLASH_LOCAL_TRADE_HOST = isSimulator ? host : '::'
+process.env.FLASH_LOCAL_TRADE_HOST = listenHost
 process.env.FLASH_LOCAL_TRADE_PORT = String(tradePort)
-const phoneUrls = { rpcUrl: `http://${urlHost}:${anvilPort}`, flashUrl: `http://${urlHost}:${tradePort}/v1` }
-const macFlashUrl = `http://${macHost}:${tradePort}/v1`
+process.env.NEWFRAME_LOCAL_SAFE_PORT = String(await freePort())
+process.env.NEWFRAME_HARNESS_RPC_PORT = String(await freePort())
 
-const { anvilRpcUrl, contractsDir, rootDir } = await import('../newframe/core/config.ts')
-const { HarnessRuntime, installSignalHandlers } = await import('../newframe/core/service.ts')
-const { createAnvilService } = await import('../newframe/services/anvil.ts')
-const { createSeedAnvilService } = await import('../newframe/services/contracts.ts')
-const { createLocalTradeService } = await import('../newframe/services/local-trade.ts')
+const { anvilRpcUrl, rootDir } = await import('../newframe/core/config.ts')
+const { runVisualHarness } = await import('../newframe/visual-harness.ts')
+const { CameraBridge } = await import('./bridge.ts')
+const { DesktopControl } = await import('./control.ts')
 const { MobileDriver } = await import('./driver.ts')
-const { fundPayer } = await import('./fixtures.ts')
-const { mobileStages } = await import('./stages/stages.ts')
+const { asVisualStage, desktopSetup, mobileStages, phoneSetup } = await import('./stages/stages.ts')
 const { default: appConfig } = await import('../../apps/newframe-mobile/app.config.ts')
 
 /**
@@ -126,80 +132,91 @@ function buildPhoneRunner() {
   return { xctestrun: path.join(products, xctestrun), derivedData }
 }
 
-const outputDir =
-  process.env.NEWFRAME_HARNESS_OUTPUT_DIR ?? mkdtempSync(path.join(tmpdir(), 'newframe-mobile-harness-'))
-await fsp.mkdir(outputDir, { recursive: true })
-const log = (message: string) => console.log(`[mobile-harness] ${message}`)
-const target = isSimulator ? 'simulator' : 'device-harness'
+const build = isSimulator ? 'simulator' : 'device-harness'
 const appDir = path.join(rootDir, 'apps/newframe-mobile')
-const appPath = path.join(
-  appDir,
-  'build',
-  target,
-  'Build/Products',
-  isSimulator ? 'Release-iphonesimulator' : 'Release-iphoneos',
-  'Newframe.app'
-)
-const stages = values.stage
-  ? mobileStages.filter((stage) => values.stage?.includes(stage.name))
-  : mobileStages
+// An old .app would test an old bundle: rebuild unless told not to (about 40 s when warm).
+if (!values['no-build']) {
+  log(`build ${build}`)
+  if (spawnSync('bun', ['./scripts/build.ts', build], { cwd: appDir, stdio: 'inherit' }).status !== 0) {
+    throw new Error(`The ${build} build failed`)
+  }
+}
 
-const summary: Record<string, unknown> & { stages: Array<Record<string, unknown>> } = {
+const target = {
   device,
-  target,
-  host,
-  startedAt: new Date().toISOString(),
-  stages: [],
-  ok: false
+  isSimulator,
+  appPath: path.join(
+    appDir,
+    'build',
+    build,
+    'Build/Products',
+    isSimulator ? 'Release-iphonesimulator' : 'Release-iphoneos',
+    'Newframe.app'
+  ),
+  listenHost,
+  phoneHost,
+  macHost,
+  anvilPort,
+  tradePort,
+  bridgePort,
+  feedOnPhone: isSimulator || values['inject-scan'],
+  phoneRunner: isSimulator ? undefined : buildPhoneRunner()
 }
-const services = new HarnessRuntime(log)
-const removeSignalHandlers = installSignalHandlers(services)
-// An iPhone needs agent-device's UI-test runner signed with the app's own team; a Simulator does not.
-const driver = new MobileDriver(device, outputDir, log, isSimulator ? undefined : buildPhoneRunner())
-try {
-  // An old .app would test an old bundle: rebuild unless told not to (about 40 s when warm).
-  if (!values['no-build']) {
-    log(`build ${target}`)
-    const started = Date.now()
-    if (spawnSync('bun', ['./scripts/build.ts', target], { cwd: appDir, stdio: 'inherit' }).status !== 0) {
-      throw new Error(`The ${target} build failed`)
+// Every stage, or the ones named; the loop runs none unless named.
+const named = values.stage ?? (values.loop ? [] : mobileStages.map((stage) => stage.name))
+const chosen = mobileStages.filter((stage) => named.includes(stage.name))
+// A loop's state, for the loop's command line (harness/mobile/cli.ts) to find.
+const loopFile = path.join(rootDir, 'node_modules/.newframe-mobile-loop.json')
+
+/** The dev loop: the phone app open on the camera bridge, then up until Ctrl-C, its state in `loopFile`. */
+const loopStage: VisualStage<MobileContext> = {
+  name: 'dev loop',
+  async run({ phone, launchArguments, runtime, services, tray }) {
+    await phone.launch(launchArguments)
+    const desktop = await services.start(new DesktopControl(tray))
+    const state = {
+      device,
+      agentDevice: phone.options,
+      launchArguments,
+      bridge: `http://${macHost}:${bridgePort}`,
+      desktop,
+      anvil: anvilRpcUrl,
+      flash: `http://${macHost}:${tradePort}/v1`,
+      screenshots: runtime.screenshotDir,
+      pid: process.pid
     }
-    summary.buildMs = Date.now() - started
+    await services.start({
+      name: 'dev loop state',
+      start: async () => writeFileSync(loopFile, `${JSON.stringify(state, null, 2)}\n`),
+      stop: async () => rmSync(loopFile, { force: true })
+    })
+    log(`dev loop up (${loopFile}):\n${JSON.stringify(state, null, 2)}\nCtrl-C stops everything.`)
+    await new Promise(() => undefined)
   }
-
-  await services.start(createAnvilService())
-  const seed = await services.start(createSeedAnvilService())
-  await services.watch(seed.completed)
-  await services.watch(services.start(createLocalTradeService()))
-  await fundPayer(anvilRpcUrl, contractsDir)
-
-  // Uninstall and install: every run starts from an empty app.
-  log(`reinstall ${appPath}`)
-  await driver.reinstall(appPath)
-  const context = {
-    driver,
-    anvilRpcUrl,
-    flashUrl: macFlashUrl,
-    isSimulator,
-    injectScan: isSimulator || values['inject-scan'],
-    launchArguments: phoneUrls,
-    outputDir
-  }
-  for (const stage of stages) {
-    const started = Date.now()
-    log(`stage ${stage.name}`)
-    const result = await services.watch(stage.run(context))
-    summary.stages.push({ name: stage.name, ok: true, durationMs: Date.now() - started, result })
-  }
-  summary.ok = true
-} catch (error) {
-  summary.error = error instanceof Error ? error.message : String(error)
-  await driver.step('failure').catch(() => undefined)
-  throw error
-} finally {
-  removeSignalHandlers()
-  await driver.close().catch(() => undefined)
-  await services.stop()
-  await fsp.writeFile(path.join(outputDir, 'summary.json'), `${JSON.stringify(summary, null, 2)}\n`)
-  log(`artifacts: ${outputDir}`)
 }
+
+await runVisualHarness({
+  stages: [
+    ...desktopSetup,
+    ...[...phoneSetup, ...chosen].map(asVisualStage),
+    ...(values.loop ? [loopStage] : [])
+  ],
+  context: (desktop) => {
+    const phone = new MobileDriver(device, desktop.runtime.screenshotDir, log, target.phoneRunner)
+    const bridge = new CameraBridge(listenHost, bridgePort, () => desktop.app.windows())
+    return {
+      ...desktop,
+      target,
+      phone,
+      bridge,
+      anvilRpcUrl,
+      flashUrl: `http://${macHost}:${tradePort}/v1`,
+      isSimulator,
+      launchArguments: {
+        rpcUrl: `http://${urlHost}:${anvilPort}`,
+        flashUrl: `http://${urlHost}:${tradePort}/v1`,
+        ...(target.feedOnPhone ? { scanFeed: `http://${urlHost}:${bridgePort}` } : {})
+      }
+    }
+  }
+})

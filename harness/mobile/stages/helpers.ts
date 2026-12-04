@@ -1,7 +1,9 @@
 import { createFlashApi } from '@newframe/flash/api'
 import { TypedDataEncoder, formatUnits } from 'ethers'
 
-import { exportFrames, exportPayload, main, password, tokenBalance } from '../fixtures.ts'
+import { readHarnessPassword } from '../../newframe/core/config.ts'
+import { closeMoveToPhone, showMoveToPhone } from '../desktop.ts'
+import { accounts, main, tokenBalance } from '../fixtures.ts'
 import type { MobileContext } from '../types.ts'
 
 /** The stand-in read through the client the app uses, so its answers are checked against the real wire schema. */
@@ -36,37 +38,62 @@ export const control = (context: MobileContext, name: string, body: Record<strin
     body: JSON.stringify(body)
   })
 
-/** The accounts imported without the import stage's checks, so any stage can run on a fresh install. */
-async function importAccounts({ driver, injectScan, launchArguments }: MobileContext) {
-  if (!injectScan) {
-    throw new Error(
-      'On an iPhone, run the import stage first or pass --inject-scan: the camera reads the code'
-    )
+/** The accounts the desktop moves to the phone, by their names there. */
+export const MOVED = Object.keys(accounts)
+
+/**
+ * Scans the desktop's moving code with the phone: Import from Newframe (on Welcome, or from Accounts) reads it through
+ * the camera bridge, from the desktop window's pixels. Waits for the password screen.
+ */
+export async function scanDesktopCode({ phone, target, bridge }: MobileContext) {
+  bridge.putDown()
+  await phone.tap('Import from Newframe')
+  // The camera permission, asked the first time when the phone's own camera reads the code.
+  await phone.acceptAlert()
+  if (!target.feedOnPhone) {
+    phone.tell('Hold the phone up to this Mac’s screen so its camera reads the moving code')
   }
-  await driver.launch({ ...launchArguments, scan: (await exportFrames()).join(' ') })
-  await driver.waitForText(/Send money/)
-  await driver.tap('Import from Newframe')
-  await driver.acceptAlert()
-  await driver.waitForText(/Enter your/, 60_000)
-  await driver.fill('id=import-password', password)
-  await driver.tap('Unlock')
-  await driver.waitForText(/Ready to import/)
-  await driver.tap(`Import ${exportPayload.accounts.length} accounts`)
-  await driver.waitForText(/Pay with Face ID/)
-  driver.tell('Look at the phone to turn on Face ID')
-  await driver.tap('Turn on Face ID')
-  await driver.waitForText(/Balance/, driver.isPhone ? 120_000 : 20_000)
+  await phone.waitForText(/Enter your/, target.feedOnPhone ? 90_000 : 180_000)
+}
+
+/** The accounts moved from the desktop without the import stage's checks, so any stage can run on a fresh install. */
+export async function importFromDesktop(context: MobileContext) {
+  const { phone } = context
+  await showMoveToPhone(context, MOVED, 'move-to-phone-again')
+  try {
+    await scanDesktopCode(context)
+    await phone.fill('id=import-password', readHarnessPassword())
+    await phone.tap('Unlock')
+    await phone.waitForText(/Ready to import/)
+    await phone.tap(`Import ${MOVED.length} accounts`)
+    await phone.waitForText(/Pay with Face ID/, 60_000)
+    phone.tell('Look at the phone to turn on Face ID')
+    await phone.tap('Turn on Face ID')
+    await phone.waitForText(/Balance/, phone.isPhone ? 120_000 : 20_000)
+  } finally {
+    await closeMoveToPhone(context)
+  }
 }
 
 /** Starts the app again on Home, with no screen left open from the stage before; imports first on a fresh install. */
-export async function home(context: MobileContext, extra: Record<string, string> = {}) {
-  const { driver, launchArguments } = context
-  await driver.launch({ ...launchArguments, ...extra })
-  const screen = await driver.waitForText(/Balance|Send money/)
+export async function home(context: MobileContext) {
+  const { phone, launchArguments } = context
+  await phone.launch(launchArguments)
+  const screen = await phone.waitForText(/Balance|Send money/)
   if (/Send money/.test(screen) && !/Balance/.test(screen)) {
-    await importAccounts(context)
-    await driver.launch({ ...launchArguments, ...extra })
-    await driver.waitForText(/Balance/)
+    await importFromDesktop(context)
+    await phone.launch(launchArguments)
+    await phone.waitForText(/Balance/)
+  }
+}
+
+/** Holds a code up to the phone's camera while `scan` runs, as a printed code or another phone would be. */
+export async function holdingUp<T>({ bridge }: MobileContext, code: string, scan: () => Promise<T>) {
+  bridge.show([code])
+  try {
+    return await scan()
+  } finally {
+    bridge.putDown()
   }
 }
 
@@ -77,18 +104,18 @@ export async function sendTo(
   amount: string,
   currency?: Parameters<typeof sendIn>[1]
 ) {
-  await context.driver.tap('Send')
-  await context.driver.waitForText(/Name or address/)
+  await context.phone.tap('Send')
+  await context.phone.waitForText(/Name or address/)
   // Search first, so the person is on screen however long Recent and People are.
-  await context.driver.fill('id=who-input', person)
-  await context.driver.tap(`id=person-${person}`)
-  await context.driver.waitForText(/Add a note/)
+  await context.phone.fill('id=who-input', person)
+  await context.phone.tap(`id=person-${person}`)
+  await context.phone.waitForText(/Add a note/)
   if (currency) {
     await sendIn(context, currency)
   }
-  await context.driver.keypad(amount)
+  await context.phone.keypad(amount)
   // The next step depends on what is held, so wait for the balances.
-  await context.driver.waitForText(/[Yy]ou h(ave|old)/)
+  await context.phone.waitForText(/[Yy]ou h(ave|old)/)
 }
 
 /** A value from a snapshot line `label: value`, as review and Details expose them. */
@@ -108,10 +135,10 @@ export function expect(condition: boolean, message: string): asserts condition {
 
 /** Picks the currency the payment is sent in on How much, by its sheet. */
 export async function sendIn(context: MobileContext, currency: 'USD' | 'EUR' | 'BTC' | 'ETH' | 'GOLD') {
-  await context.driver.tap('id=send-currency')
-  await context.driver.waitForText(/receive/)
-  await context.driver.tap(`id=receives-${currency}`)
-  await context.driver.waitForText(/Add a note/)
+  await context.phone.tap('id=send-currency')
+  await context.phone.waitForText(/receive/)
+  await context.phone.tap(`id=receives-${currency}`)
+  await context.phone.waitForText(/Add a note/)
 }
 
 /** The snapshot line that holds all of the given texts, as one row's label does. */
@@ -145,7 +172,7 @@ export function rows(snapshot: string) {
 }
 
 /** Presses Pay. On an iPhone, Face ID asks for the owner's face first: the terminal says so. */
-export async function pay({ driver }: MobileContext) {
-  driver.tell('Look at the phone to pay')
-  await driver.tap('id=pay')
+export async function pay({ phone }: MobileContext) {
+  phone.tell('Look at the phone to pay')
+  await phone.tap('id=pay')
 }

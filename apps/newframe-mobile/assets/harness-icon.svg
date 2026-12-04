@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <pattern id="hazard" width="160" height="160" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <rect width="160" height="160" fill="#FFD400"/>
+      <rect width="80" height="160" fill="#111111"/>
+    </pattern>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#hazard)"/>
+  <rect x="112" y="232" width="800" height="560" rx="72" fill="#E0115F" stroke="#FFFFFF" stroke-width="24"/>
+  <text x="512" y="470" font-family="Helvetica Neue, Helvetica, Arial" font-weight="900" font-size="230" fill="#FFFFFF" text-anchor="middle">NF</text>
+  <text x="512" y="710" font-family="Helvetica Neue, Helvetica, Arial" font-weight="900" font-size="210" fill="#FFFFFF" text-anchor="middle">TEST</text>
+</svg>
