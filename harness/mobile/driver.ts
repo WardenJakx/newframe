@@ -208,6 +208,16 @@ export class MobileDriver implements HarnessService<void> {
     return this.command('fill', this.selector(target), text, '--settle')
   }
 
+  /**
+   * Ends typing with the keyboard's return key, when a keyboard is up: agent-device cannot dismiss every keyboard,
+   * and one can hide Save.
+   */
+  async endEditing() {
+    if ((await this.snapshot()).includes('[key] "return"')) {
+      await this.command('press', 'role=key label="return"', '--settle')
+    }
+  }
+
   /** Answers a system alert, such as the camera permission, when one is up. */
   async acceptAlert() {
     await this.command('alert', 'accept').catch(() => undefined)

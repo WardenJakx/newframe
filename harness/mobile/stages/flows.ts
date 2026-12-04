@@ -125,7 +125,7 @@ export const addPersonStage: MobileStage = {
     await phone.fill('id=person-name', 'Rae')
     await phone.fill('id=person-address', rae.address)
     // Save sits under the keyboard.
-    await phone.command('keyboard', 'dismiss')
+    await phone.endEditing()
     await phone.step('new-person-filled')
     await phone.tap('id=save-person')
     await phone.tap('id=tab-people')
