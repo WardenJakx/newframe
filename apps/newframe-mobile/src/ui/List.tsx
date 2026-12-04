@@ -72,7 +72,8 @@ export function Row({
       {content}
     </Pressable>
   ) : (
-    <View style={style} testID={testID}>
+    // One element for VoiceOver, as a pressable row is: its title, line and value read together.
+    <View style={style} testID={testID} accessible>
       {content}
     </View>
   )
