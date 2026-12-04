@@ -28,7 +28,7 @@ export default class FlashPortfolioProvider implements PortfolioProvider {
   async getWalletPortfolio(address: Address, chainIds: number[]): Promise<PortfolioSnapshot> {
     const snapshot: PortfolioSnapshot = { tokens: [], balances: [], assetRates: [] }
     for (const holding of await loadFlashHoldings(this.api, address, chainIds)) {
-      const address = holding.isNative ? NATIVE_CURRENCY : holding.address
+      const address = storeAddress(holding.address)
       snapshot.balances.push({
         address,
         chainId: holding.chainId,

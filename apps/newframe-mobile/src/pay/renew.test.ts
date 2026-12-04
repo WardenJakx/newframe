@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, jest } from 'bun:test'
 
+import { FLASH_REQUESTS_PER_SECOND, rateLimited } from '../data/rate.ts'
 import { flashRefusal } from './refusal.ts'
 import { CHANGE_HOLD_MS, RENEW_MS, STALE_MS, renewAtOnce, renewEvery, reviewFreshness } from './renew.ts'
 
@@ -41,6 +42,22 @@ describe('quotes over a minute', () => {
     await minute()
     renewal.stop()
     expect(started).toBe(2)
+  })
+
+  it('a burst of Flash requests goes out no faster than the phone’s share of the limit', async () => {
+    jest.useFakeTimers()
+    const sent: number[] = []
+    const call = rateLimited(async () => {
+      sent.push(Date.now())
+    })
+    const burst = Promise.all(Array.from({ length: 30 }, () => call()))
+    await minute(100)
+    await burst
+    expect(sent.length).toBe(30)
+    expect(FLASH_REQUESTS_PER_SECOND).toBeLessThan(5)
+    for (let index = 1; index < sent.length; index += 1) {
+      expect(sent[index] - sent[index - 1]).toBeGreaterThanOrEqual(1000 / FLASH_REQUESTS_PER_SECOND)
+    }
   })
 })
 

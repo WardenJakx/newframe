@@ -320,13 +320,11 @@ function getNativeCurrencyIcon(nativeCurrency: {
   return persistedImageSource(nativeCurrency.image)
 }
 
-export const isLowValueTokenBalance = isLowValue
-
 export function formatBalanceNotionalValue(balance: { totalValue: number; hasPrice?: boolean }) {
   if (balance.hasPrice === false) {
     return '—'
   }
-  if (isLowValueTokenBalance(balance)) {
+  if (isLowValue(balance)) {
     return '<$0.01'
   }
 

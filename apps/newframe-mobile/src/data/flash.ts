@@ -1,20 +1,19 @@
 import { createFlashApi } from '@newframe/flash/api'
 import { getFlashSupportedChainIds } from '@newframe/flash/chains'
 import { loadFlashHoldings } from '@newframe/flash/portfolio'
-import ProviderRequestPolicy from '@newframe/flash/requestPolicy'
 
 import { flashUrl, harness } from '../config.ts'
 import { NODE_TIMEOUT_MS } from './node.ts'
 import { recordRates } from './prices.ts'
+import { rateLimited } from './rate.ts'
 
-/**
- * Flash allows 5 requests a second per key, shared by the desktop, the CLI and this app. The phone's requests go one
- * at a time, at most 2 a second; a read answered 429 or 5xx is tried again after Flash's Retry-After, as the
- * desktop's are. A submit never is: its lost answer is found in the order list instead.
- */
-export const flashRequests = new ProviderRequestPolicy(
-  // Every attempt is bounded, like node calls, so a hung answer cannot hold a payment.
-  async (input, init) => {
+/** The client the desktop and CLI use, pointed at the stand-in in harness builds and at Flash otherwise. */
+export const flashRuntime = { isDev: harness !== null }
+export const flash = createFlashApi({
+  baseUrl: flashUrl,
+  runtime: flashRuntime,
+  // Every Flash call is bounded, like node calls, so a hung answer cannot hold a payment.
+  fetch: rateLimited(async (input: string | URL | Request, init?: RequestInit) => {
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), NODE_TIMEOUT_MS)
     try {
@@ -22,16 +21,7 @@ export const flashRequests = new ProviderRequestPolicy(
     } finally {
       clearTimeout(timer)
     }
-  },
-  { minIntervalMs: 500 }
-)
-
-/** The client the desktop and CLI use, pointed at the stand-in in harness builds and at Flash otherwise. */
-export const flashRuntime = { isDev: harness !== null }
-export const flash = createFlashApi({
-  baseUrl: flashUrl,
-  runtime: flashRuntime,
-  fetch: flashRequests.request
+  })
 })
 
 export type Holding = {

@@ -6,8 +6,7 @@ import {
   createBalanceSummarySelector,
   createBalanceSummaries,
   createDisplayBalance,
-  formatBalanceNotionalValue,
-  isLowValueTokenBalance
+  formatBalanceNotionalValue
 } from './index.ts'
 
 describe('#createBalance', () => {
@@ -74,13 +73,6 @@ describe('#sortByTotalValue', () => {
     const sortedValues = unsorted.sort(compareMockBalances)
 
     expect(sortedValues).toStrictEqual([bal2, bal4, bal1, bal3])
-  })
-})
-
-describe('#isLowValueTokenBalance', () => {
-  it('only treats priced zero-value balances as low value', () => {
-    expect(isLowValueTokenBalance({ totalValue: 0, hasPrice: false })).toBe(false)
-    expect(isLowValueTokenBalance({ totalValue: 0, hasPrice: true })).toBe(true)
   })
 })
 

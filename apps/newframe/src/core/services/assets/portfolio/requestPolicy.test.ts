@@ -1,6 +1,6 @@
 import { describe, expect, it, mock } from 'bun:test'
 
-import ProviderRequestPolicy from '../src/requestPolicy.ts'
+import ProviderRequestPolicy from './requestPolicy.ts'
 
 function createResponse(status = 200, headers: Record<string, string> = {}) {
   return {
@@ -67,19 +67,5 @@ describe('ProviderRequestPolicy', () => {
     expect(response.status).toBe(200)
     expect(sleeps).toEqual([2000])
     expect(fetchMock).toHaveBeenCalledTimes(2)
-  })
-
-  it('never repeats a POST: its lost answer may have placed an order', async () => {
-    const fetchMock = mock(() => Promise.resolve(createResponse(504)))
-    const policy = new ProviderRequestPolicy(fetchMock, {
-      minIntervalMs: 0,
-      maxRetries: 3,
-      sleep: async () => {}
-    })
-
-    const response = await policy.request('https://api.example/order', { method: 'POST' })
-
-    expect(response.status).toBe(504)
-    expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 })

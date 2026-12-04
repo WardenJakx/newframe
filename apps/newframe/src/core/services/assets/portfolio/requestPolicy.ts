@@ -1,4 +1,6 @@
-type Fetch = (input: string | URL | Request, init?: RequestInit) => Promise<Response>
+import type { HttpFetch } from '../../../internet/index.ts'
+
+type Fetch = HttpFetch
 
 export interface ProviderRequestPolicyOptions {
   minIntervalMs?: number
@@ -33,10 +35,6 @@ function parseRetryAfter(value: string | null) {
   return undefined
 }
 
-/**
- * One provider's requests, one at a time and spaced by `minIntervalMs`; a read answered 429 or 5xx, or whose fetch
- * failed, is tried again after the provider's Retry-After or an exponential backoff. `request` is itself a fetch.
- */
 export default class ProviderRequestPolicy {
   private requestQueue = Promise.resolve()
   private lastAttemptAt?: number
@@ -59,7 +57,7 @@ export default class ProviderRequestPolicy {
     this.sleep = options.sleep ?? defaultSleep
   }
 
-  request = async (url: string | URL | Request, init?: RequestInit) => {
+  async request(url: string, init?: RequestInit) {
     const previousRequest = this.requestQueue
     let releaseRequest: () => void = () => {}
 
@@ -76,26 +74,23 @@ export default class ProviderRequestPolicy {
     }
   }
 
-  private async requestWithRetries(url: string | URL | Request, init?: RequestInit) {
+  private async requestWithRetries(url: string, init?: RequestInit) {
     let lastError: unknown
-    // Only a read is tried again: a POST whose answer was lost may already have placed an order.
-    const method = (init?.method ?? (url instanceof Request ? url.method : 'GET')).toUpperCase()
-    const maxRetries = method === 'GET' || method === 'HEAD' ? this.maxRetries : 0
 
-    for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    for (let attempt = 0; attempt <= this.maxRetries; attempt++) {
       await this.waitForAttemptSlot()
 
       try {
         const response = await this.fetch(url, init)
 
-        if (!retryableStatuses.has(response.status) || attempt === maxRetries) {
+        if (!retryableStatuses.has(response.status) || attempt === this.maxRetries) {
           return response
         }
 
         await this.sleep(this.retryDelay(response, attempt))
       } catch (e) {
         lastError = e
-        if (attempt === maxRetries) {
+        if (attempt === this.maxRetries) {
           throw e
         }
 
