@@ -1,6 +1,6 @@
 import { createCipheriv, randomBytes, scrypt } from 'node:crypto'
 
-import type { PhoneExportScrypt, VaultLock } from './phoneExport.ts'
+import type { PhoneExportScrypt, VaultLock } from '../src/phoneExport.ts'
 
 const VAULT_KDF = { N: 32768, r: 8, p: 1 } as const
 // 128 · r · N bytes of work memory, over Node's 32 MiB default.

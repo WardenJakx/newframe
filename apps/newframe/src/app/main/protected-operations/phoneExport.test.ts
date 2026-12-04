@@ -1,7 +1,7 @@
 import { expect, it } from 'bun:test'
 
 import { createPhoneExportReceiver, openPhoneExport } from '@newframe/schema/phoneExport'
-import { lockedVault, nodeScrypt } from '@newframe/schema/phoneExport.test-support'
+import { lockedVault, nodeScrypt } from '@newframe/schema/test-support/phoneExport'
 import { HDKey } from '@scure/bip32'
 import { getAddress, Wallet } from 'ethers'
 

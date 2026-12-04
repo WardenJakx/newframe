@@ -1,5 +1,3 @@
-import type { VaultLock } from '@newframe/schema/phoneExport'
-
 import type canonicalStore from '../../../core/state/store/index.ts'
 import type { Callback } from '../../../shared/domain/async.ts'
 import type { BiometricUnlockPayload } from '../../secrets/biometrics.ts'
@@ -51,7 +49,6 @@ export interface SignersDependencies {
     unlockWithKey(vaultKey: string): string
     confirm(password: string): void
     confirmKey(vaultKey: string): void
-    exportLock(): { key: string; lock: VaultLock }
     discardCreated?(vaultKey: string): void
   }
 }
@@ -339,11 +336,6 @@ export class Signers {
       () => cb(null, true),
       (error: unknown) => cb(error as Error, undefined)
     )
-  }
-
-  /** The vault key and its lock, once a confirmation was given: what a Move to phone code is sealed with. */
-  phoneExportVault() {
-    return this.dependencies.vault.exportLock()
   }
 
   unlockApp(password: string, cb: Callback<boolean>) {

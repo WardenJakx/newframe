@@ -11,7 +11,7 @@ import {
   FLASH_WETH_ADDRESS
 } from '@newframe/flash/constants'
 import { phoneExportFrames, sealPhoneExport, type PhoneExport } from '@newframe/schema/phoneExport'
-import { lockedVault } from '@newframe/schema/phoneExport.test-support'
+import { lockedVault } from '@newframe/schema/test-support/phoneExport'
 import {
   Contract,
   HDNodeWallet,

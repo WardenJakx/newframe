@@ -1,4 +1,9 @@
-import { phoneExportFrames, sealPhoneExport, type PhoneExportAccount } from '@newframe/schema/phoneExport'
+import {
+  phoneExportFrames,
+  sealPhoneExport,
+  type PhoneExportAccount,
+  type VaultLock
+} from '@newframe/schema/phoneExport'
 import { getAddress } from 'ethers'
 
 import { accountDisplayType } from '../../../features/accounts/domain/accountDisplayType.ts'
@@ -15,7 +20,12 @@ type PhoneAccount = {
   lastSignerType: string
   safe?: Record<string, unknown>
 }
-interface PhoneExportPorts extends SecretPorts {
+/** What only Move to phone needs beside the secret ports: the unlocked vault key and its lock, asked after a confirmation. */
+export interface PhoneExportVaultPort {
+  phoneExportVault(): { key: string; lock: VaultLock }
+}
+
+interface PhoneExportPorts extends SecretPorts, PhoneExportVaultPort {
   snapshot(): {
     currentProfile: string
     appLock: { locked: boolean }

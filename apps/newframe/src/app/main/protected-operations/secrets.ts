@@ -1,5 +1,3 @@
-import type { VaultLock } from '@newframe/schema/phoneExport'
-
 import type { PasswordConfirmation } from '../../contracts/operations.ts'
 
 type SecretAccount = { address: string; created: string; signer: string; profileId: string }
@@ -8,8 +6,6 @@ export interface SecretPorts {
   /** `reason` completes the Touch ID prompt: “Newframe is trying to …”. */
   confirmPassword(confirmation: PasswordConfirmation, reason?: string): Promise<void>
   hasPassword(): boolean
-  /** The unlocked vault key and its lock; asked only after a confirmation. */
-  phoneExportVault(): { key: string; lock: VaultLock }
 }
 interface SecretExportPorts extends SecretPorts {
   snapshot(): {

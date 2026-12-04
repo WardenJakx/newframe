@@ -1,5 +1,5 @@
 import { createPhoneExportReceiver, openPhoneExport } from '@newframe/schema/phoneExport'
-import { nodeScrypt } from '@newframe/schema/phoneExport.test-support'
+import { nodeScrypt } from '@newframe/schema/test-support/phoneExport'
 import { URDecoder } from '@ngraveio/bc-ur'
 import { concat, encodeBase58, getAddress, HDNodeWallet, sha256, Wallet } from 'ethers'
 import { decodeQR } from 'qr/decode.js'

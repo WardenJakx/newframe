@@ -4,7 +4,7 @@
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
     "lib": ["ESNext", "DOM"],
-    "types": ["node"],
+    "types": [],
     "rootDir": "./src",
     "outDir": "./dist",
     "rewriteRelativeImportExtensions": true,

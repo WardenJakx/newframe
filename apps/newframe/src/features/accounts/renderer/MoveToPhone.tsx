@@ -16,7 +16,7 @@ import { TrayOverlay } from '../../../shared/renderer/ui/TrayOverlay.tsx'
 import type { AccountsCapability } from './accountsCapability.ts'
 import { QrCodeSequence } from './airgap/QrCodeSequence.tsx'
 import { useAccountList } from './useAccountList.ts'
-import { useTouchId } from './useTouchId.ts'
+import { touchIdReady, useTouchId } from './useTouchId.ts'
 
 const phoneAbility = (displayType: string) => {
   const signerType = displayType.toLowerCase()
@@ -64,8 +64,9 @@ export function MoveToPhone({
   const request = useRef(0)
   const focused = useWindowFocus()
   const chosen = accounts.filter((account) => !excluded.has(account.id))
-  // Touch ID approves the code when it is set up, a fresh prompt each time; otherwise the password does.
-  const touchId = useTouchId(capability, hasPassword)
+  // Touch ID approves the code when it is set up, a fresh prompt each time; the password is the fallback.
+  const [passwordInstead, setPasswordInstead] = useState(false)
+  const touchId = useTouchId(capability, hasPassword) && !passwordInstead
 
   useEffect(() => {
     if (!locked) {
@@ -87,6 +88,14 @@ export function MoveToPhone({
     setBusy(true)
     setError('')
     try {
+      // Set up a moment ago is not enough: Touch ID may have been turned off or locked out since.
+      if (touchId && !touchIdReady(await capability.getSecurityStatus())) {
+        if (current === request.current) {
+          setPasswordInstead(true)
+          setError('Touch ID is not available. Enter your Newframe password.')
+        }
+        return
+      }
       const result = await capability.exportForPhone({
         accountIds: chosen.map((account) => account.id),
         confirmation: touchId ? { method: 'native' } : { method: 'password', password }
@@ -97,11 +106,14 @@ export function MoveToPhone({
       setPassword('')
       if (result.ok) {
         setFrames(result.frames)
+      } else if (result.error === 'confirmation_failed' && touchId) {
+        // Cancelled, failed or locked out: the password still works.
+        setPasswordInstead(true)
+        setError('Touch ID did not confirm. Enter your Newframe password instead.')
       } else {
-        const refused = touchId ? 'Touch ID did not confirm.' : 'Wrong Newframe password.'
         setError(
           result.error === 'confirmation_failed'
-            ? refused
+            ? 'Wrong Newframe password.'
             : (result.message ?? 'Could not build the code. Try again.')
         )
       }
@@ -236,6 +248,17 @@ export function MoveToPhone({
             <Text variant='action'>Show QR code</Text>
           </Button>
         )}
+        {touchId ? (
+          <Button
+            appearance='control'
+            disabled={busy}
+            onPress={() => setPasswordInstead(true)}
+            size='large'
+            width='full'
+          >
+            <Text variant='action'>Use password instead</Text>
+          </Button>
+        ) : null}
       </Stack>
     </TrayOverlay>
   )

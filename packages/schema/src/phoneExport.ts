@@ -5,9 +5,6 @@ import { z } from 'zod'
 import { AddressBookNameSchema } from './addressBook.ts'
 import { createQrReceiver } from './qrReceiver.ts'
 
-/** PBKDF2-SHA256 iterations of the first Move to phone codes, which are now refused. */
-const PHONE_EXPORT_V1_ITERATIONS = 600_000
-
 const address = z.string().regex(/^0x[0-9a-fA-F]{40}$/)
 const name = z.string().max(256)
 const hex = (bytes: number) => z.string().regex(new RegExp(`^[0-9a-f]{${bytes * 2}}$`))
@@ -93,9 +90,6 @@ const PhoneExportEnvelopeSchema = z.strictObject({
   data: base64
 })
 
-/** The first codes, sealed with PBKDF2 by `@metamask/browser-passworder`; none shipped, and none is opened. */
-const PhoneExportV1Schema = passworderVaultSchema(PHONE_EXPORT_V1_ITERATIONS)
-
 /** scrypt with the lock's parameters, 32 bytes: native on each platform (Node's on the desktop, the phone's own). */
 export type PhoneExportScrypt = (
   password: string,
@@ -155,15 +149,33 @@ export const createPhoneExportReceiver = () =>
       tooLarge: 'This code is too large. Choose fewer accounts on your computer and scan again.',
       invalidExport: 'Could not read the code. Show it again on your computer and scan again.'
     },
-    (envelope) =>
-      PhoneExportEnvelopeSchema.safeParse(envelope).success ||
-      (PhoneExportV1Schema.safeParse(envelope).success &&
-        'This code is from an older Newframe. Update Newframe on your computer and show the code again.')
+    (envelope) => PhoneExportEnvelopeSchema.safeParse(envelope).success
   )
+
+/** The password did not open the code. Anything else that fails while opening it is thrown as it is. */
+export class PhoneExportPasswordError extends Error {
+  constructor() {
+    super('Could not open the code. Check your Newframe password.')
+  }
+}
+
+/** A decryption that fails because the key is wrong: the only failure that means a wrong password. */
+async function decryptWith(
+  algorithm: Parameters<typeof crypto.subtle.decrypt>[0],
+  key: Parameters<typeof crypto.subtle.decrypt>[1],
+  data: Uint8Array<ArrayBuffer>
+) {
+  try {
+    return new Uint8Array(await crypto.subtle.decrypt(algorithm, key, data))
+  } catch {
+    throw new PhoneExportPasswordError()
+  }
+}
 
 /**
  * Opens what `createPhoneExportReceiver` returned: one scrypt of the password, then the vault key, then the export.
- * Throws, and returns nothing, on a wrong password.
+ * A wrong password throws `PhoneExportPasswordError` and returns nothing; a fault in scrypt or the platform's crypto
+ * is thrown as it is, so it never reads as a wrong password.
  */
 export async function openPhoneExport(
   data: string,
@@ -172,30 +184,26 @@ export async function openPhoneExport(
 ): Promise<PhoneExport> {
   const envelope = PhoneExportEnvelopeSchema.parse(JSON.parse(data))
   const { kdf, iv, encryptedKey } = envelope.lock
-  let decrypted: unknown
-  try {
-    const lockKey = await crypto.subtle.importKey(
-      'raw',
-      new Uint8Array(await scrypt(password, bytes(kdf.salt, 'hex'), { N: kdf.N, r: kdf.r, p: kdf.p })),
-      'AES-CBC',
-      false,
-      ['decrypt']
-    )
-    const vaultKey = new Uint8Array(
-      await crypto.subtle.decrypt(
-        { name: 'AES-CBC', iv: bytes(iv, 'hex') },
-        lockKey,
-        bytes(encryptedKey, 'hex')
-      )
-    )
-    const plain = await crypto.subtle.decrypt(
-      { name: 'AES-GCM', iv: bytes(envelope.iv, 'hex') },
-      await exportKey(vaultKey),
-      bytes(envelope.data, 'base64')
-    )
-    decrypted = JSON.parse(new TextDecoder().decode(plain))
-  } catch {
-    throw new Error('Could not open the code. Check your Newframe password.')
+  const lockKey = await crypto.subtle.importKey(
+    'raw',
+    new Uint8Array(await scrypt(password, bytes(kdf.salt, 'hex'), { N: kdf.N, r: kdf.r, p: kdf.p })),
+    'AES-CBC',
+    false,
+    ['decrypt']
+  )
+  const vaultKey = await decryptWith(
+    { name: 'AES-CBC', iv: bytes(iv, 'hex') },
+    lockKey,
+    bytes(encryptedKey, 'hex')
+  )
+  // A wrong key passes CBC's padding check about once in 256 tries; the authenticated export then refuses it.
+  if (vaultKey.length !== 32) {
+    throw new PhoneExportPasswordError()
   }
-  return PhoneExportSchema.parse(decrypted)
+  const plain = await decryptWith(
+    { name: 'AES-GCM', iv: bytes(envelope.iv, 'hex') },
+    await exportKey(vaultKey),
+    bytes(envelope.data, 'base64')
+  )
+  return PhoneExportSchema.parse(JSON.parse(new TextDecoder().decode(plain)))
 }

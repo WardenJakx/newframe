@@ -143,7 +143,8 @@ function typedDataValue(value: unknown): LegacyTypedData | TypedData | undefined
 }
 
 export interface RpcIpcHandlerDependencies {
-  secrets?: import('../protected-operations/secrets.ts').SecretPorts
+  secrets?: import('../protected-operations/secrets.ts').SecretPorts &
+    import('../protected-operations/phoneExport.ts').PhoneExportVaultPort
   origins?: Pick<OriginsService, 'hasAccountAccessGrant'>
   accounts: AccountRequestPort
   chains: Chains

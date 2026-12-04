@@ -1,8 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 
-import type { VaultLock } from '@newframe/schema/phoneExport'
-
 import { openFileDialog } from '../../../../core/desktop-ui/windows/dialog.ts'
 import {
   createOneResultCallbackBoundary,
@@ -43,7 +41,6 @@ export interface ProductionAccountOnboardingExternal {
       reason?: string
     ): void
     hasPassword(): boolean
-    phoneExportVault(): { key: string; lock: VaultLock }
     get(id: string): Signer | undefined
     newPhrase(callback: OneResultCallback<string>): void
     reload(id: string): void
@@ -74,7 +71,6 @@ export function createProductionAccountOnboardingAdapters(
     exportSecret(address: string): Promise<{ type: string; value: string }>
     confirmPassword(confirmation: PasswordConfirmation, reason?: string): Promise<void>
     hasPassword(): boolean
-    phoneExportVault(): { key: string; lock: VaultLock }
   }
   rabby: {
     importSigners<T>(
@@ -196,8 +192,7 @@ export function createProductionAccountOnboardingAdapters(
       confirmPassword: async (confirmation, reason) => {
         await callbacks.run<boolean>((done) => external.signers.confirmPassword(confirmation, done, reason))
       },
-      hasPassword: () => external.signers.hasPassword(),
-      phoneExportVault: () => external.signers.phoneExportVault()
+      hasPassword: () => external.signers.hasPassword()
     },
     secrets: {
       generateSeedPhrase: () => callbacks.run((done) => external.signers.newPhrase(done))

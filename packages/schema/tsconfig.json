@@ -4,9 +4,9 @@
     "module": "Preserve",
     "moduleResolution": "Bundler",
     "lib": ["ESNext", "DOM"],
-    "types": ["bun", "node"],
+    "types": ["bun"],
     "allowImportingTsExtensions": true,
     "noEmit": true
   },
-  "include": ["src/**/*.ts"]
+  "include": ["src/**/*.ts", "test-support/**/*.ts"]
 }

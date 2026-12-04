@@ -3,7 +3,7 @@ import { rm } from 'fs/promises'
 import path from 'path'
 
 import { openPhoneExport, sealPhoneExport, type PhoneExport } from '@newframe/schema/phoneExport'
-import { nodeScrypt } from '@newframe/schema/phoneExport.test-support'
+import { nodeScrypt } from '@newframe/schema/test-support/phoneExport'
 import { gunzipSync, strFromU8 } from 'fflate'
 
 import { electronMock } from '../../../test/support/electron.mock.ts'

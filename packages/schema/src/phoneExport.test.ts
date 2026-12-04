@@ -4,10 +4,11 @@ import { randomBytes } from 'node:crypto'
 import { UR, UREncoder } from '@ngraveio/bc-ur'
 import { gzipSync, strFromU8, gunzipSync, strToU8 } from 'fflate'
 
-import { lockedVault, nodeScrypt as scrypt } from './phoneExport.test-support.ts'
+import { lockedVault, nodeScrypt as scrypt } from '../test-support/phoneExport.ts'
 import {
   createPhoneExportReceiver,
   openPhoneExport,
+  PhoneExportPasswordError,
   sealPhoneExport,
   type PhoneExport,
   type VaultLock
@@ -83,23 +84,19 @@ it('opens with the password alone what the vault key sealed, and nothing without
     expect(data.toLowerCase()).not.toContain(readable.toLowerCase())
   }
   expect(await openPhoneExport(data, password, scrypt)).toEqual(payload)
-  expect(openPhoneExport(data, 'wrong password', scrypt)).rejects.toThrow('Check your Newframe password')
+  expect(openPhoneExport(data, 'wrong password', scrypt)).rejects.toThrow(PhoneExportPasswordError)
+  // A fault in the phone's own crypto is not a wrong password.
+  const broken = new Error('scrypt unavailable')
+  expect(openPhoneExport(data, password, () => Promise.reject(broken))).rejects.toBe(broken)
 })
 
-it('refuses a weaker scrypt, extra envelope fields, the first codes, and fields outside the payload schema', async () => {
+it('refuses a weaker scrypt, extra envelope fields, and fields outside the payload schema', async () => {
   const sealed = unzip(await sealPhoneExport(payload, vault))
   const lock = sealed.lock as VaultLock
   expect(() => receive(zip({ ...sealed, lock: { ...lock, kdf: { ...lock.kdf, N: 16384 } } }))).toThrow(
     'Could not read the code'
   )
   expect(() => receive(zip({ ...sealed, names: ['Main'] }))).toThrow('Could not read the code')
-  const first = {
-    data: 'AAAA',
-    iv: 'AAAA',
-    salt: 'AAAA',
-    keyMetadata: { algorithm: 'PBKDF2', params: { iterations: 600_000 } }
-  }
-  expect(() => receive(zip(first))).toThrow('from an older Newframe')
   expect(sealPhoneExport({ ...payload, vaultKey: 'secret' } as PhoneExport, vault)).rejects.toThrow()
   expect(
     openPhoneExport(await sealRaw({ ...payload, vaultKey: 'secret' }), password, scrypt)
