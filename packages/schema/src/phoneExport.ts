@@ -159,7 +159,13 @@ export class PhoneExportPasswordError extends Error {
   }
 }
 
-/** A decryption that fails because the key is wrong: the only failure that means a wrong password. */
+/**
+ * A decryption refused for its key: WebCrypto's OperationError (Node, Bun, Electron), or the OpenSSL final-block
+ * failure react-native-quick-crypto raises instead. Anything else is a fault, not a wrong password.
+ */
+const refusedKey = (error: unknown) =>
+  error instanceof Error && (error.name === 'OperationError' || error.message.includes('Cipher final failed'))
+
 async function decryptWith(
   algorithm: Parameters<typeof crypto.subtle.decrypt>[0],
   key: Parameters<typeof crypto.subtle.decrypt>[1],
@@ -167,8 +173,11 @@ async function decryptWith(
 ) {
   try {
     return new Uint8Array(await crypto.subtle.decrypt(algorithm, key, data))
-  } catch {
-    throw new PhoneExportPasswordError()
+  } catch (error) {
+    if (refusedKey(error)) {
+      throw new PhoneExportPasswordError()
+    }
+    throw error
   }
 }
 

@@ -84,3 +84,19 @@ it('reads Touch ID again when asked, and falls back to the password once it is g
   expect(screen.getByLabelText('Newframe password')).toBeDefined()
   expect(capability.exportForPhone).not.toHaveBeenCalled()
 })
+
+it('switches between the password and Touch ID without closing', async () => {
+  capability.exportForPhone.mockResolvedValueOnce({ ok: true, frames: ['ur:bytes/abc'] })
+  const { user } = render(<MoveToPhone capability={capability} onBack={mock()} />)
+
+  await user.click(await screen.findByRole('button', { name: 'Use password instead' }))
+  expect(screen.getByLabelText('Newframe password')).toBeDefined()
+  await user.click(screen.getByRole('button', { name: 'Use Touch ID' }))
+  expect(screen.queryByLabelText('Newframe password')).toBeNull()
+  await user.click(screen.getByRole('button', { name: 'Show QR code' }))
+  await screen.findByLabelText('Move to phone code')
+
+  expect(capability.exportForPhone.mock.calls.map(([input]) => input.confirmation)).toEqual([
+    { method: 'native' }
+  ])
+})

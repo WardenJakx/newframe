@@ -66,7 +66,8 @@ export function MoveToPhone({
   const chosen = accounts.filter((account) => !excluded.has(account.id))
   // Touch ID approves the code when it is set up, a fresh prompt each time; the password is the fallback.
   const [passwordInstead, setPasswordInstead] = useState(false)
-  const touchId = useTouchId(capability, hasPassword) && !passwordInstead
+  const touchIdSetUp = useTouchId(capability, hasPassword)
+  const touchId = touchIdSetUp && !passwordInstead
 
   useEffect(() => {
     if (!locked) {
@@ -248,15 +249,18 @@ export function MoveToPhone({
             <Text variant='action'>Show QR code</Text>
           </Button>
         )}
-        {touchId ? (
+        {touchIdSetUp ? (
           <Button
             appearance='control'
             disabled={busy}
-            onPress={() => setPasswordInstead(true)}
+            onPress={() => {
+              setError('')
+              setPasswordInstead(!passwordInstead)
+            }}
             size='large'
             width='full'
           >
-            <Text variant='action'>Use password instead</Text>
+            <Text variant='action'>{touchId ? 'Use password instead' : 'Use Touch ID'}</Text>
           </Button>
         ) : null}
       </Stack>
