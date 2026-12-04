@@ -1,6 +1,4 @@
-import type { HttpFetch } from '../../../internet/index.ts'
-
-type Fetch = HttpFetch
+type Fetch = (input: string | URL | Request, init?: RequestInit) => Promise<Response>
 
 export interface ProviderRequestPolicyOptions {
   minIntervalMs?: number
@@ -35,6 +33,10 @@ function parseRetryAfter(value: string | null) {
   return undefined
 }
 
+/**
+ * One provider's requests, one at a time and spaced by `minIntervalMs`; a 429 or 5xx answer, or a failed fetch, is
+ * tried again after the provider's Retry-After or an exponential backoff. `request` is itself a fetch.
+ */
 export default class ProviderRequestPolicy {
   private requestQueue = Promise.resolve()
   private lastAttemptAt?: number
@@ -57,7 +59,7 @@ export default class ProviderRequestPolicy {
     this.sleep = options.sleep ?? defaultSleep
   }
 
-  async request(url: string, init?: RequestInit) {
+  request = async (url: string | URL | Request, init?: RequestInit) => {
     const previousRequest = this.requestQueue
     let releaseRequest: () => void = () => {}
 
@@ -74,7 +76,7 @@ export default class ProviderRequestPolicy {
     }
   }
 
-  private async requestWithRetries(url: string, init?: RequestInit) {
+  private async requestWithRetries(url: string | URL | Request, init?: RequestInit) {
     let lastError: unknown
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt++) {

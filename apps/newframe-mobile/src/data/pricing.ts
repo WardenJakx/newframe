@@ -1,9 +1,11 @@
 import { flashAssetId } from '@newframe/flash/assets'
-import type { FlashAsset, FlashQuote } from '@newframe/flash/schemas'
+import { flashQuoteRates, quoteReflectsMarketRates } from '@newframe/flash/portfolio'
+import type { FlashAsset } from '@newframe/flash/schemas'
 
-import { currencyOfToken, tokenFor, tokenKey, type Token } from '../currencies.ts'
-import { flash, type Holding } from './flash.ts'
-import { currencyPrice, recordPrice, unpricedCurrencies, usePrices } from './prices.ts'
+import { tokenFor, type Token } from '../currencies.ts'
+import { networks } from '../networks.ts'
+import { flash } from './flash.ts'
+import { recordRates, unpricedCurrencies, usePrices } from './prices.ts'
 
 export function toFlashAsset(
   token: Pick<Token, 'chainId' | 'address' | 'symbol' | 'decimals' | 'isNative'>
@@ -19,19 +21,7 @@ export function toFlashAsset(
   }
 }
 
-/** Every quote prices both of its sides. */
-function recordQuotePrices(quote: FlashQuote) {
-  recordPrice(
-    tokenKey(quote.spentAsset.chainId, quote.spentAsset.address),
-    Number(quote.inputNotional) / Number(quote.inputAmount)
-  )
-  recordPrice(
-    tokenKey(quote.receiveAsset.chainId, quote.receiveAsset.address),
-    Number(quote.outputNotional) / Number(quote.outputAmount)
-  )
-}
-
-/** A quote that spends `qty` of `spend` for `receive`, delivered to `recipient`. */
+/** A quote that spends `qty` of `spend` for `receive`, delivered to `recipient`. Its legs price both tokens. */
 export async function quoteSell({
   payer,
   recipient,
@@ -60,31 +50,27 @@ export async function quoteSell({
     ...(slippage === undefined ? {} : { slippage })
   }
   const result = await flash.quote(request)
-  recordQuotePrices(result.quote)
+  if (quoteReflectsMarketRates(request)) {
+    recordRates(flashQuoteRates(result.quote))
+  }
   return { ...result, request }
 }
 
-/** Flash has no price call: a currency the payer does not hold is priced by one small quote from the largest balance. */
-export async function priceUnheldCurrencies(payer: string, holdings: Holding[]) {
-  // Priced from one of the five currencies, whose decimals are the app's own.
-  const largest = holdings
-    .filter((holding) => currencyOfToken(holding.chainId, holding.address))
-    .reduce<Holding | undefined>(
-      (best, holding) => (best && best.usd >= holding.usd ? best : holding),
-      undefined
-    )
-  if (!largest) {
-    return
-  }
-  const spend = tokenFor(currencyOfToken(largest.chainId, largest.address) ?? 'USD', largest.chainId)
-  const price = largest.usd / largest.balance
-  const qty = Math.min(largest.balance, 5 / price).toFixed(Math.min(spend.decimals, 8))
+/**
+ * Flash has no price call: a currency no balance priced is priced by a quote for five dollars of it. Flash quotes
+ * a spend the account does not hold, so no holding is needed.
+ */
+export async function priceUnpricedCurrencies(payer: string) {
+  const chainId = networks[0].chainId
+  const dollars = tokenFor('USD', chainId)
   await Promise.allSettled(
-    unpricedCurrencies(usePrices.getState().prices).map(async (currency) => {
-      const receive = tokenFor(currency, largest.chainId)
-      if (receive.address !== spend.address && !currencyPrice(usePrices.getState().prices, currency)) {
-        await quoteSell({ payer, spend: toFlashAsset(spend), receive: toFlashAsset(receive), qty })
-      }
-    })
+    unpricedCurrencies(usePrices.getState().prices).map((currency) =>
+      quoteSell({
+        payer,
+        spend: toFlashAsset(dollars),
+        receive: toFlashAsset(tokenFor(currency, chainId)),
+        qty: '5'
+      })
+    )
   )
 }

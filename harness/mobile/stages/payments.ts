@@ -580,7 +580,7 @@ export const screensStage: MobileStage = {
     await home(context)
     // The tap waits for the amount itself, which is there only once balances load.
     await driver.tap('id=balance')
-    await driver.waitForText(/You can pay in/)
+    await driver.waitForText(/Assets/)
     await driver.step('balance')
 
     await home(context)

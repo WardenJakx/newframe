@@ -4,7 +4,7 @@ import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-n
 import { SafeAreaView } from 'react-native-safe-area-context'
 
 import { currencyInfo } from '../currencies.ts'
-import { useSideValue } from '../data/money.ts'
+import { totalOf, useSideValue } from '../data/money.ts'
 import { useActivity, useHoldings, usePeople, useSelectedAccount } from '../data/queries.ts'
 import { ActivityRows } from '../ui/ActivityList.tsx'
 import { Amount } from '../ui/Amount.tsx'
@@ -25,8 +25,7 @@ export default function Home() {
   const people = usePeople().data ?? []
   const activity = useActivity().data ?? []
   const side = useSideValue()
-  const totalUsd = (holdings.data ?? []).reduce((sum, holding) => sum + holding.usd, 0)
-  const total = side.fromUsd(totalUsd)
+  const total = totalOf(side, holdings.data)
 
   return (
     <SafeAreaView style={styles.fill} edges={['top']}>

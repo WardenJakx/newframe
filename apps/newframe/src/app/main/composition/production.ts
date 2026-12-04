@@ -1,3 +1,4 @@
+import ProviderRequestPolicy from '@newframe/flash/requestPolicy'
 import log from 'electron-log'
 
 import { createAiSessionService, type AiSessionService } from '../../../core/entry/ai-session/index.ts'
@@ -23,7 +24,6 @@ import {
   type ImageService,
   type ImageServiceAdapters
 } from '../../../core/services/assets/images/index.ts'
-import ProviderRequestPolicy from '../../../core/services/assets/portfolio/requestPolicy.ts'
 import {
   createPortfolioService,
   type PortfolioService,
