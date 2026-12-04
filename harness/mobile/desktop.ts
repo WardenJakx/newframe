@@ -61,8 +61,8 @@ async function operation({ driver }: MobileContext, operationId: string, what: s
 
 /**
  * One account of every kind the phone takes as receive-only, from the desktop's active profile: AirGap and Ledger as
- * the developer's profile has them (a device made them; the desktop suite needs them too), a watched address and the
- * local Safe added here when the profile has none.
+ * the developer's profile has them (a device made them; the desktop suite needs them too), the local Safe added here
+ * when the profile has none, and the harness's own watched address.
  */
 export async function receiveOnlyAccounts(context: MobileContext, watched: string): Promise<MovedAccount[]> {
   const { driver, safeSeed } = context
@@ -75,7 +75,8 @@ export async function receiveOnlyAccounts(context: MobileContext, watched: strin
     )
     return account?.name
   }
-  if (!(await ofType('watch'))) {
+  const watching = async () => (await driver.getAppState()).main?.accounts?.[watched.toLowerCase()]?.name
+  if (!(await watching())) {
     const operationId = crypto.randomUUID()
     await driver.executeCommand(driver.tray, {
       type: 'account.create',
@@ -100,7 +101,7 @@ export async function receiveOnlyAccounts(context: MobileContext, watched: strin
   const moved: MovedAccount[] = []
   for (const type of ['airgap', 'ledger', 'safe', 'watch'] as const) {
     const name =
-      (await ofType(type)) ??
+      (type === 'watch' ? await watching() : await ofType(type)) ??
       driver.fail(
         `The desktop profile has no ${type} account to move; the developer's Newframe dev profile needs one`
       )
@@ -125,6 +126,13 @@ export async function showMoveToPhone(
   const screen = tray.getByRole('dialog', { name: 'Move to phone' })
   const toggles = screen.locator('[aria-label^="Move "]')
   await toggles.first().waitFor()
+  const listed = await toggles.evaluateAll((elements) =>
+    elements.map((element) => element.getAttribute('aria-label'))
+  )
+  const missing = names.filter((name) => !listed.includes(`Move ${name}`))
+  if (missing.length > 0) {
+    runtime.fail(`Move to phone does not list ${missing.join(', ')}`)
+  }
   for (const toggle of await toggles.all()) {
     const label = (await toggle.getAttribute('aria-label')) ?? ''
     const wanted = names.includes(label.replace(/^Move /, ''))
@@ -169,14 +177,33 @@ export async function closeMoveToPhone({ driver, tray }: MobileContext) {
   await driver.clearPanelAndOverlays()
 }
 
-/** The desktop's own balance of a token on Anvil for an account, after a refresh, in base units. */
-export async function desktopBalance({ driver }: MobileContext, address: string, token: string) {
-  await driver.refreshBalances()
-  const balances = (await driver.getAppState()).main?.balances?.[address.toLowerCase()] ?? []
-  const entry = balances.find(
-    (balance) =>
-      Number(balance.chainId) === anvilChainId &&
-      String(balance.address ?? '').toLowerCase() === token.toLowerCase()
-  )
-  return entry ? BigInt(String(entry.balance)) : undefined
+/**
+ * The desktop's own balance of a token on Anvil for an account, in base units, once it shows `expected` (the desktop
+ * refreshes the account it shows, so the account is chosen first), or what it last showed after 30 s.
+ */
+export async function desktopBalance(
+  context: MobileContext,
+  address: string,
+  token: string,
+  expected: bigint
+) {
+  const { driver } = context
+  const id = address.toLowerCase()
+  await driver.setSelectedAccount({ id, address: id })
+  const read = async () => {
+    const entry = ((await driver.getAppState()).main?.balances?.[id] ?? []).find(
+      (balance) =>
+        Number(balance.chainId) === anvilChainId &&
+        String(balance.address ?? '').toLowerCase() === token.toLowerCase()
+    )
+    // No row is none held.
+    return entry ? BigInt(String(entry.balance)) : 0n
+  }
+  const deadline = Date.now() + 30_000
+  let shown = await read()
+  while (shown !== expected && Date.now() < deadline) {
+    await driver.refreshBalances()
+    shown = await read()
+  }
+  return shown
 }

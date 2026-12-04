@@ -79,8 +79,11 @@ export class DevelopmentAppService implements HarnessService<{ exited: Promise<n
   private rebuilding = false
   private pending = false
   private stopping = false
+  private readonly onLaunch: () => void
 
-  constructor(private readonly onLaunch: () => void) {}
+  constructor(onLaunch: () => void) {
+    this.onLaunch = onLaunch
+  }
 
   private isStopping() {
     return this.stopping

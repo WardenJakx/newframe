@@ -173,9 +173,20 @@ export class MobileDriver implements HarnessService<void> {
 
   /** Taps a list row by its title: a row's label reads its title, then its details (`Savings, Can send, $2,908.30`). */
   async tapRow(title: string) {
-    const row = new RegExp(`(@e\\d+)\\S* \\[button\\] "${title}(, [^"]*)?"`)
-    const ref = row.exec(await this.waitForText(row))?.[1] ?? ''
-    return this.command('press', ref, '--settle')
+    // By its whole label, read once the screen settles: refs shift, and a row's label changes as its value loads.
+    const row = new RegExp(`\\[button\\] "(${title}(?:, [^"]*)?)"`)
+    for (let attempt = 1; ; attempt += 1) {
+      await this.waitForText(row)
+      await this.command('wait', 'stable', '1000', '15000')
+      const label = row.exec(await this.snapshot())?.[1] ?? title
+      try {
+        return await this.command('press', `role=button label="${label}"`, '--settle')
+      } catch (error) {
+        if (attempt === 3) {
+          throw error
+        }
+      }
+    }
   }
 
   /**
@@ -206,6 +217,19 @@ export class MobileDriver implements HarnessService<void> {
   async endEditing() {
     if ((await this.snapshot()).includes('[key] "return"')) {
       await this.command('press', 'role=key label="return"', '--settle')
+    }
+  }
+
+  /** The back swipe, as a person makes it. Returns whether anything changed: with nothing behind, it changes nothing. */
+  async back() {
+    try {
+      await this.command('back')
+      return true
+    } catch (error) {
+      if (String((error as { stderr?: string }).stderr).includes('changed nothing')) {
+        return false
+      }
+      throw error
     }
   }
 

@@ -60,12 +60,24 @@ export const prepareStage: MobileStage = {
   }
 }
 
-/** Opens the Accounts sheet and picks an account by name. */
-async function chooseAccount({ phone }: MobileContext, name: string) {
-  await phone.tap('Accounts')
-  await phone.waitForText(/Import from Newframe/)
-  await phone.tapRow(name)
-  await phone.waitForText(/Balance/)
+/**
+ * Opens the Accounts sheet and picks an account by name, then checks the pick: the chosen row is the one without a
+ * value. A tap that lands while the sheet still slides picks the row beside it, so the pick is tried again.
+ */
+async function chooseAccount({ phone, launchArguments }: MobileContext, name: string) {
+  const chosen = new RegExp(`"${name}, (Can send|Receive only)"`)
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    await phone.tap('Accounts')
+    if (chosen.test(await phone.waitForText(/Import from Newframe/))) {
+      // The sheet has no Close button: the app starts again, on the account kept as chosen.
+      await phone.launch(launchArguments)
+      await phone.waitForText(/Balance/)
+      return
+    }
+    await phone.tapRow(name)
+    await phone.waitForText(/Balance/)
+  }
+  throw new Error(`${name} could not be chosen in Accounts`)
 }
 
 /**
@@ -122,11 +134,11 @@ export const peopleAndBackStage: MobileStage = {
     for (const name of Object.keys(people)) {
       expect(list.includes(name), `People does not list ${name}, from the desktop's address book`)
     }
-    // Back, as a person swipes it: there is nothing behind the tabs.
-    await phone.command('back')
+    // Back, as a person swipes it: nothing behind the tabs (it changes nothing), and never an emptied import.
+    const moved = await phone.back()
     const behind = await phone.waitForText(/People|Balance/)
     await phone.step('people-back')
-    expect(!gone.test(behind), `Back from People left the tabs:\n${behind}`)
+    expect(!gone.test(behind), `Back from People ${moved ? 'left' : 'stayed outside'} the tabs:\n${behind}`)
     await phone.tap('id=tab-home')
     const back = await phone.waitForText(/Balance|Send money/)
     await phone.step('home-after-people')
@@ -302,8 +314,8 @@ export const desktopSeesFundsStage: MobileStage = {
   async run(context) {
     const { driver, runtime, tray } = context
     const onChain = await balances(context, owners)
-    const usdc = await desktopBalance(context, savings.address, USDC)
-    const eurc = await desktopBalance(context, savings.address, EURC)
+    const usdc = await desktopBalance(context, savings.address, USDC, parseUnits(onChain.savingsUsdc, 6))
+    const eurc = await desktopBalance(context, savings.address, EURC, parseUnits(onChain.savingsEurc, 6))
     await driver.selectAccount(
       { id: savings.address.toLowerCase(), address: savings.address.toLowerCase() },
       'Savings'
