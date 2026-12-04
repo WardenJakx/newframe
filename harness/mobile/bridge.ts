@@ -24,8 +24,8 @@ const MOVING_CODE_MS = 100
 
 /** Decodes the QR code in a screenshot, or returns undefined when there is none. */
 export function readQr(png: Buffer) {
-  const image = PNG.sync.read(png)
   try {
+    const image = PNG.sync.read(png)
     return decodeQR({ width: image.width, height: image.height, data: image.data }) || undefined
   } catch {
     return undefined

@@ -5,7 +5,7 @@
 //   bun run dev:mobile -- --device <udid> [--no-build] [--stage import]   (the dev loop: stays up until Ctrl-C)
 import { execFileSync, spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { networkInterfaces, tmpdir } from 'node:os'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
@@ -175,6 +175,7 @@ const loopStage: VisualStage<MobileContext> = {
     await services.start(new DesktopWatch(context, log))
     const state = {
       device,
+      simulator: isSimulator,
       pid: process.pid,
       agentDevice: phone.options,
       launchArguments,
@@ -186,10 +187,15 @@ const loopStage: VisualStage<MobileContext> = {
     }
     await services.start({
       name: 'dev loop state',
-      start: async () => writeFileSync(loopFile, `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600 }),
+      start: async () => {
+        writeFileSync(loopFile, `${JSON.stringify(state, null, 2)}\n`)
+        // Only its owner reads the token, even when a loop file was already there.
+        chmodSync(loopFile, 0o600)
+      },
       stop: async () => rmSync(loopFile, { force: true })
     })
-    log(`dev loop up (${loopFile}):\n${JSON.stringify(state, null, 2)}\nCtrl-C stops everything.`)
+    const shown = JSON.stringify(state, null, 2).replaceAll(token, '<token>')
+    log(`dev loop up (${loopFile}, with the token):\n${shown}\nCtrl-C stops everything.`)
     await new Promise(() => undefined)
   }
 }

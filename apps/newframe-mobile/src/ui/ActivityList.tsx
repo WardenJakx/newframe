@@ -15,16 +15,17 @@ function safeJson(text: string): unknown {
   }
 }
 
-type Name = Pick<Person, 'address' | 'name'>
+/** A name for an address: a person's, or one of this phone's own accounts (`own`). */
+type Name = Pick<Person, 'address' | 'name'> & { own?: boolean }
+
+const named = (row: ActivityRow, names: Name[]) =>
+  names.find((name) => name.address === row.counterparty.toLowerCase())
 
 function activityName(row: ActivityRow, names: Name[]) {
   if (!row.counterparty) {
     return 'Someone'
   }
-  return (
-    names.find((named) => named.address === row.counterparty.toLowerCase())?.name ??
-    shortAddress(row.counterparty)
-  )
+  return named(row, names)?.name ?? shortAddress(row.counterparty)
 }
 
 const tones = { sent: 'muted', sending: 'accent', failed: 'warning' } as const
@@ -72,8 +73,11 @@ export function ActivityRows({
         subtitleTone={tone}
         value={row.kind === 'received' ? `+${amount}` : amount}
         valueTone={row.kind === 'received' ? 'accent' : 'primary'}
+        // A person opens their page; one of this phone's own accounts is no one to add or edit.
         onPress={
-          row.counterparty ? () => router.push(`/person/${row.counterparty.toLowerCase()}`) : undefined
+          row.counterparty && !named(row, names)?.own
+            ? () => router.push(`/person/${row.counterparty.toLowerCase()}`)
+            : undefined
         }
       />
     )

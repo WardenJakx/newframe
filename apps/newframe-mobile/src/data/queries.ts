@@ -43,7 +43,7 @@ export function useAccountActivity() {
 export function useNames() {
   const people = usePeople().data ?? []
   const accounts = useAccounts().data ?? []
-  return [...accounts.map(({ address, name }) => ({ address, name })), ...people]
+  return [...accounts.map(({ address, name }) => ({ address, name, own: true })), ...people]
 }
 
 export function useHoldings(account: string | undefined) {

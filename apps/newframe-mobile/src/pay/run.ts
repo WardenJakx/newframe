@@ -2,6 +2,7 @@ import type { FlashSubmitOrderRequest } from '@newframe/flash/contracts'
 import { buildFlashActionTransaction, buildFlashSubmitRequest, flashObject } from '@newframe/flash/execution'
 
 import { ADDRESS_REFUSED, AMOUNT_REFUSED, parseAmount, payableAddress, payableAmount } from '../address.ts'
+import { fillTransaction } from '../data/payer.ts'
 import type { ActivityRow } from '../db.ts'
 import {
   MAX_ORDER_LIFETIME_SECONDS,
@@ -555,6 +556,8 @@ async function run(
       save('sent', {
         delivered: outcome.delivered,
         short: outcome.state === 'short',
+        // The transaction that delivered it, so the receiver's side can name this account as the payer.
+        fillTx: fillTransaction(outcome.order),
         ...withoutBytes()
       })
     }
@@ -858,6 +861,7 @@ export async function reconcile(row: ActivityRow, ports: ReconcilePorts): Promis
       orderId: id,
       delivered: outcome.delivered,
       short: outcome.state === 'short',
+      fillTx: fillTransaction(order),
       unconfirmed: undefined
     })
   } catch {

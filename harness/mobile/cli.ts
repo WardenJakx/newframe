@@ -15,6 +15,7 @@ import { agentDevice, APP_ID, launchArgs } from './driver.ts'
 
 type LoopState = {
   device: string
+  simulator: boolean
   pid: number
   agentDevice: string[]
   launchArguments: Record<string, string>
@@ -69,12 +70,17 @@ async function bridge(method: string, route: string, body?: string) {
 }
 
 if (command === 'status') {
-  console.log(JSON.stringify(state, null, 2))
+  // The run's token stays in the loop file.
+  console.log(JSON.stringify(state, null, 2).replace(/\b[0-9a-f]{32}\b/g, '<token>'))
   await bridge('GET', '/status')
 } else if (command === 'phone') {
   phone(...rest)
 } else if (command === 'launch') {
   phone('open', APP_ID, '--relaunch', ...launchArgs(state.launchArguments))
+} else if (command === 'reload' && !state.simulator) {
+  throw new Error(
+    'reload builds for the Simulator; on an iPhone, stop the loop and start it again (it builds device-harness)'
+  )
 } else if (command === 'reload') {
   // A Simulator build: the app's data stays, so a phone edit is tried on the accounts already imported.
   const appDir = path.resolve(import.meta.dirname, '../../apps/newframe-mobile')

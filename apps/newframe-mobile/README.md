@@ -56,13 +56,14 @@ run's token, required on the bridge and desktop routes), every URL and the agent
 everything. The loop takes the checkout's harness lock only while it builds, so `visual:harness:newframe` and
 `:extension` still run beside it (their own ports and profile).
 
-| Account (desktop name)                         | Address (Anvil default mnemonic)                                         | Holds                 | On the phone |
-| ---------------------------------------------- | ------------------------------------------------------------------------ | --------------------- | ------------ |
-| Main                                           | index 10                                                                 | 1,962.10 USDC, 10 ETH | Can send     |
-| Savings                                        | index 11                                                                 | 500 USDC, 1 ETH       | Can send     |
-| Spending                                       | index 15                                                                 | 2 ETH, no stablecoin  | Can send     |
-| Watched                                        | index 14 (if the profile has no watched address)                         | nothing               | Receive only |
-| the profile's AirGap, Ledger and Safe accounts | from the developer's Newframe dev profile; the local Safe if it has none |                       | Receive only |
+| Account (desktop name) | Address (Anvil default mnemonic)                                                                           | Holds                 | On the phone |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------- | --------------------- | ------------ |
+| Main                   | index 10                                                                                                   | 1,962.10 USDC, 10 ETH | Can send     |
+| Savings                | index 11                                                                                                   | 500 USDC, 1 ETH       | Can send     |
+| Spending               | index 15                                                                                                   | 2 ETH, no stablecoin  | Can send     |
+| Watched                | index 14, added by the harness                                                                             | nothing               | Receive only |
+| the local Safe         | the harness's Safe on Anvil, added by the harness                                                          | nothing               | Receive only |
+| AirGap, Ledger         | the first of each in the developer's Newframe dev profile, when it has one (the run says when it has none) |                       | Receive only |
 
 People: Maya (100 USDC, 10 ETH), Theo, Priya, Sam, Lena, Corner Coffee. Prices from the stand-in: $2,400 an ether.
 

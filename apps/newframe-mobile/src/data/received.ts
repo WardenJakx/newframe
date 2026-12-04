@@ -6,6 +6,7 @@ import { CURRENCIES, currencyOfToken, tokenFor } from '../currencies.ts'
 import { getSetting, listActivity, saveActivity, setSetting, type Account } from '../db.ts'
 import { networks, type Network } from '../networks.ts'
 import { nodeProvider } from './node.ts'
+import { payerOf } from './payer.ts'
 import { refreshLocal } from './queries.ts'
 
 const TRANSFER = id('Transfer(address,address,uint256)')
@@ -16,35 +17,6 @@ const CHUNKS_PER_SCAN = 5
 
 /** Networks still reading blocks from before the last scan: the phone is catching up after a long absence. */
 export const useCatchingUp = create<{ behind: number[] }>(() => ({ behind: [] }))
-
-/**
- * Who paid a transfer received from `from`. A conversion is delivered by Flash's order contract, not by the payer: when
- * one of this phone's accounts paid it (a payment it sent to this account in this currency, at or before the delivery),
- * the payer is that account; otherwise the phone does not know who paid, and names no one.
- */
-function payerOf(
-  network: Network,
-  from: string,
-  to: string,
-  currency: string,
-  amount: string,
-  paidAt: number
-) {
-  if (!network.flashContract || from.toLowerCase() !== network.flashContract.toLowerCase()) {
-    return from
-  }
-  const ours = listActivity().find(
-    (row) =>
-      row.kind === 'sent' &&
-      row.status !== 'failed' &&
-      row.counterparty === to.toLowerCase() &&
-      row.currency === currency &&
-      row.chainId === network.chainId &&
-      row.createdAt <= paidAt &&
-      Number(row.amount) <= Number(amount)
-  )
-  return ours?.account ?? ''
-}
 
 /**
  * One network: transfer logs of the currency tokens to any of the accounts, one call per chunk for all tokens and
@@ -90,12 +62,15 @@ async function scanNetwork(network: Network, accounts: Account[]) {
             kind: 'received',
             account,
             counterparty: payerOf(
-              network,
-              getAddress(`0x${log.topics[1].slice(26)}`),
-              account,
-              currency,
-              amount,
-              createdAt
+              {
+                from: getAddress(`0x${log.topics[1].slice(26)}`),
+                to: account,
+                currency,
+                chainId: network.chainId,
+                transactionHash: log.transactionHash
+              },
+              network.flashContract,
+              listActivity()
             ),
             amount,
             currency,

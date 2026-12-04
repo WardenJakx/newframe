@@ -60,23 +60,23 @@ async function operation({ driver }: MobileContext, operationId: string, what: s
 }
 
 /**
- * One account of every kind the phone takes as receive-only, from the desktop's active profile: AirGap and Ledger as
- * the developer's profile has them (a device made them; the desktop suite needs them too), the local Safe added here
- * when the profile has none, and the harness's own watched address.
+ * The receive-only accounts the phone takes: the harness's own watched address and the local Safe, added here when
+ * missing, and an AirGap and a Ledger account when the developer's profile has them (a device made them); a missing
+ * kind is said and left out.
  */
 export async function receiveOnlyAccounts(context: MobileContext, watched: string): Promise<MovedAccount[]> {
-  const { driver, safeSeed } = context
-  const ofType = async (type: MovedAccount['type']) => {
+  const { driver, runtime, safeSeed } = context
+  const named = async (address: string) =>
+    (await driver.getAppState()).main?.accounts?.[address.toLowerCase()]?.name
+  const ofType = async (type: 'airgap' | 'ledger') => {
     const state = await driver.getAppState()
-    const account = Object.values(state.main?.accounts ?? {}).find(
+    return Object.values(state.main?.accounts ?? {}).find(
       (candidate) =>
         candidate.profileId === state.main?.currentProfile &&
         RECEIVE_ONLY[accountDisplayType(candidate).toLowerCase() as keyof typeof RECEIVE_ONLY] === type
-    )
-    return account?.name
+    )?.name
   }
-  const watching = async () => (await driver.getAppState()).main?.accounts?.[watched.toLowerCase()]?.name
-  if (!(await watching())) {
+  if (!(await named(watched))) {
     const operationId = crypto.randomUUID()
     await driver.executeCommand(driver.tray, {
       type: 'account.create',
@@ -87,7 +87,7 @@ export async function receiveOnlyAccounts(context: MobileContext, watched: strin
     })
     await operation(context, operationId, 'Adding the watched address')
   }
-  if (!(await ofType('safe'))) {
+  if (!(await named(safeSeed.safe))) {
     const operationId = crypto.randomUUID()
     await driver.executeCommand(driver.tray, {
       type: 'account.create',
@@ -99,13 +99,22 @@ export async function receiveOnlyAccounts(context: MobileContext, watched: strin
     await operation(context, operationId, 'Adding the local Safe')
   }
   const moved: MovedAccount[] = []
-  for (const type of ['airgap', 'ledger', 'safe', 'watch'] as const) {
-    const name =
-      (type === 'watch' ? await watching() : await ofType(type)) ??
-      driver.fail(
-        `The desktop profile has no ${type} account to move; the developer's Newframe dev profile needs one`
-      )
-    moved.push({ name, type })
+  for (const type of ['airgap', 'ledger'] as const) {
+    const name = await ofType(type)
+    if (name) {
+      moved.push({ name, type })
+    } else {
+      runtime.log(`the desktop profile has no ${type} account: none moves to the phone this run`)
+    }
+  }
+  for (const [address, type] of [
+    [safeSeed.safe, 'safe'],
+    [watched, 'watch']
+  ] as const) {
+    moved.push({
+      name: (await named(address)) ?? driver.fail(`The desktop has no ${type} account at ${address}`),
+      type
+    })
   }
   return moved
 }

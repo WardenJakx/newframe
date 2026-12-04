@@ -13,6 +13,7 @@ export class DesktopWatch implements HarnessService<void> {
   private watchers: FSWatcher[] = []
   private building = false
   private pending = false
+  private stopping = false
   private readonly context: MobileContext
   private readonly log: (message: string) => void
 
@@ -26,7 +27,18 @@ export class DesktopWatch implements HarnessService<void> {
       () => void this.reload(),
       (error) => this.log(`watching the desktop sources failed: ${String(error)}`)
     )
+    this.noticeCrash()
     return Promise.resolve()
+  }
+
+  /** The desktop app closing on its own (a crash) is said, and the next edit launches it again. */
+  private noticeCrash() {
+    const app = this.context.app
+    app.once('close', () => {
+      if (!this.building && !this.stopping && this.context.app === app) {
+        this.log('the desktop dev app closed on its own; fix the source and save to launch it again')
+      }
+    })
   }
 
   /** Rebuilds and relaunches; a change while it builds builds once more after. A failed build leaves the app as it was. */
@@ -48,9 +60,15 @@ export class DesktopWatch implements HarnessService<void> {
           this.log(`desktop build failed; fix the source and save to retry (${String(error)})`)
           continue
         }
-        await this.context.relaunch()
-        await unlockStage.run(this.context)
-        this.log('desktop dev app reloaded')
+        try {
+          await this.context.relaunch()
+          this.noticeCrash()
+          await unlockStage.run(this.context)
+          this.log('desktop dev app reloaded')
+        } catch (error) {
+          // A build that compiles can still fail to start: the loop stays up, and the next edit tries again.
+          this.log(`the desktop dev app did not start; fix the source and save to retry (${String(error)})`)
+        }
       }
     } finally {
       this.building = false
@@ -58,6 +76,7 @@ export class DesktopWatch implements HarnessService<void> {
   }
 
   stop() {
+    this.stopping = true
     this.watchers.forEach((watcher) => watcher.close())
     return Promise.resolve()
   }
