@@ -1,3 +1,6 @@
+// `bun run dev`: the app on this checkout's own development profile, with real accounts and state.
+// Automation attaches over CDP (config.ts `cdp`, default 9333); the main tray's URL contains bundle/tray.html.
+// Opening panels is safe. Account rows, toggles, remove, send and swap change the profile: use them only when asked.
 import path from 'node:path'
 
 import { unlockHarnessNewframe } from '../../apps/newframe/scripts/unlock-harness-newframe.ts'

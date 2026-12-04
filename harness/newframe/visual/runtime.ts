@@ -193,7 +193,7 @@ export class VisualHarnessRuntime {
   async captureElectronFailureArtifacts(app: ElectronApplication) {
     const tracePath = path.join(this.outputDir, 'trace.zip')
     await withTimeout(app.context().tracing.stop({ path: tracePath }), 'failure trace', 30_000).then(
-      () => this.log(`failure trace: ${tracePath}`),
+      () => this.log(`failure trace: bunx playwright-core show-trace ${tracePath}`),
       (err: unknown) => {
         this.log(`could not save trace: ${err instanceof Error ? err.message : String(err)}`)
       }
@@ -227,7 +227,7 @@ export class VisualHarnessRuntime {
     for (const [name, context] of this.browsers) {
       const tracePath = path.join(this.outputDir, `${name}-trace.zip`)
       await withTimeout(context.tracing.stop({ path: tracePath }), `${name} failure trace`, 30_000).then(
-        () => this.log(`${name} failure trace: ${tracePath}`),
+        () => this.log(`${name} failure trace: bunx playwright-core show-trace ${tracePath}`),
         (err: unknown) => {
           this.log(`could not save ${name} trace: ${err instanceof Error ? err.message : String(err)}`)
         }

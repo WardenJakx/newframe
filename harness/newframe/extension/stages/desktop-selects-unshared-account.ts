@@ -2,7 +2,7 @@ import { requireAccounts } from '../../visual/stages/helpers.ts'
 import type { ExtensionStage } from '../types.ts'
 import { dappProviderAccounts, inPopup, waitForDappOutput, waitForPopupAccount } from './helpers.ts'
 
-// The extension account stays put when the desktop app selects another account (GLOSSARY.md).
+// The extension account stays put when the desktop app selects another account.
 export const desktopSelectsUnsharedAccountStage: ExtensionStage = {
   name: 'desktop selects an account the extension cannot see',
   async run(context) {

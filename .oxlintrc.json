@@ -547,6 +547,12 @@
       }
     },
     {
+      "files": ["harness/**/*.ts"],
+      "rules": {
+        "newframe/no-class-selector-locator": "error"
+      }
+    },
+    {
       "files": ["**/*.{test,spec}.{ts,tsx}"],
       "plugins": ["jest"],
       "rules": {
