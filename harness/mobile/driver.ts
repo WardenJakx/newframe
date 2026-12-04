@@ -13,7 +13,16 @@ export const APP_ID = 'sh.newframe.mobile.harness'
 
 /** Launch arguments as agent-device's `open` takes them: `-name value`, which the app reads as user defaults. */
 /** Commands that change nothing when repeated, so one that timed out can go out again. */
-const REPEATABLE = new Set(['open', 'settings', 'screenshot', 'snapshot', 'wait', 'close', 'clipboard'])
+const REPEATABLE = new Set([
+  'open',
+  'settings',
+  'screenshot',
+  'snapshot',
+  'wait',
+  'close',
+  'clipboard',
+  'keyboard'
+])
 
 export const launchArgs = (values: Record<string, string>) =>
   Object.entries(values).flatMap(([name, value]) => ['--launch-args', `-${name}`, '--launch-args', value])

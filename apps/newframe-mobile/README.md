@@ -40,7 +40,9 @@ xcrun devicectl device install app --device <iPhone UDID> build/device/Newframe.
 
 ### The dev loop: both apps, driven by hand
 
-Simulator: iPhone 16 `4F53E0E8-CA74-4CD3-8443-4FD2D1FB6DC1` (leave other simulators alone).
+Simulator: iPhone 16 `4F53E0E8-CA74-4CD3-8443-4FD2D1FB6DC1` (leave other simulators alone). Once per checkout:
+`bun install`, `bun run newframe rebuild:natives`, `forge soldeer install` in `newframe-contracts`, and the root
+`.env`. An agent's sandbox must be off for these commands: Electron's renderers and the Simulator need it.
 
 ```sh
 bun run dev:mobile -- --device 4F53E0E8-CA74-4CD3-8443-4FD2D1FB6DC1    # add --no-build to reuse the last build
