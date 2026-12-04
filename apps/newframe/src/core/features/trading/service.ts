@@ -468,7 +468,7 @@ export function createTradeService(ports: TradeServicePorts) {
           ...(permitSignature ? { permitSignature } : {}),
           quote: beforeSubmit.quote,
           quoteId: beforeSubmit.providerQuoteId,
-          quoteRequest: beforeSubmit.request
+          quoteRequest: { ...beforeSubmit.request, recipientAddress: beforeSubmit.account.address }
         })
       )
       if (!submitResult.orderId) {
