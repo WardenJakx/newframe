@@ -41,9 +41,7 @@ export type StageSummary = {
   evidence: HarnessEvidence[]
   name: string
   screenshots: string[]
-  status: 'failed' | 'known-failing' | 'passed' | 'running'
-  /** Why a known-failing stage failed this time. */
-  error?: string
+  status: 'failed' | 'passed' | 'running'
 }
 
 export type AccountInfo = {
@@ -196,11 +194,6 @@ export type VisualHarnessContext = {
 
 export type VisualStage<C extends VisualHarnessContext = VisualHarnessContext> = {
   name: string
-  /**
-   * A product bug this stage reproduces, until it is fixed. Its failure is recorded as known-failing and the run goes
-   * on; a pass is logged so the mark is removed.
-   */
-  knownFailure?: string
   run(context: C): Promise<void>
 }
 

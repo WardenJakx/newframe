@@ -38,7 +38,5 @@ export type MobileContext = VisualHarnessContext & {
 /** A stage of the phone suite; what it returns is kept in the summary as its result. */
 export type MobileStage = {
   name: string
-  /** A product bug the stage reproduces until it is fixed: see VisualStage. */
-  knownFailure?: string
   run(context: MobileContext): Promise<unknown>
 }

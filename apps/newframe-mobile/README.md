@@ -36,8 +36,7 @@ xcrun devicectl device install app --device <iPhone UDID> build/device/Newframe.
   desktop window by the camera bridge, then pays, converts and receives with funded accounts, checked on Anvil and on
   the desktop. Screenshots (`phone-*` for the phone), accessibility snapshots and `summary.json` go to
   `NEWFRAME_HARNESS_OUTPUT_DIR` or a temporary folder. `--no-build` reuses the last build; `--stage <name>`
-  (repeatable) runs some stages, importing first on a fresh install. Stages that reproduce a known product bug carry a
-  `knownFailure` and end `known-failing` without stopping the run.
+  (repeatable) runs some stages, importing first on a fresh install.
 
 ### The dev loop: both apps, driven by hand
 

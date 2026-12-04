@@ -260,10 +260,6 @@ reads them in place of its camera. `bun run dev:mobile -- --device <udid>` sets 
 or agent to drive both apps. How to drive it:
 [the app's README](../../apps/newframe-mobile/README.md#the-dev-loop-both-apps-driven-by-hand).
 
-A stage may carry `knownFailure`: the product bug it reproduces. It then ends `known-failing` in the summary, with its
-error, and the run goes on; when it passes the log says to remove the mark. Assertions stay as strict as the fix
-needs them.
-
 ### Add a visual surface
 
 1. Add a file in `visual/stages/` that exports a `VisualStage` with a name and `run(context)` method.

@@ -69,7 +69,6 @@ export const mobileStages: MobileStage[] = [
 /** A phone stage as a stage of the desktop harness: what it returns goes in the summary as its result. */
 export const asVisualStage = (stage: MobileStage): VisualStage<MobileContext> => ({
   name: stage.name,
-  knownFailure: stage.knownFailure,
   async run(context) {
     try {
       const result = await stage.run(context)
@@ -77,7 +76,7 @@ export const asVisualStage = (stage: MobileStage): VisualStage<MobileContext> =>
         context.runtime.evidence('result', JSON.stringify(result))
       }
     } catch (error) {
-      // The phone's screen as the stage failed: the repro a known failure keeps.
+      // The phone's screen as the stage failed.
       await context.phone.step(`failed-${stage.name.replaceAll(' ', '-')}`).catch(() => undefined)
       throw error
     }
