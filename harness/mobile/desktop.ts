@@ -98,6 +98,19 @@ export async function receiveOnlyAccounts(context: MobileContext, watched: strin
     })
     await operation(context, operationId, 'Adding the local Safe')
   }
+  // Its own name: Move to phone chooses by name, and the developer's profile may name another Safe the same.
+  if ((await named(safeSeed.safe)) !== 'Local Safe') {
+    await driver.executeCommand(driver.tray, {
+      type: 'account.update',
+      accountId: safeSeed.safe.toLowerCase(),
+      name: 'Local Safe'
+    })
+    await driver.waitForState(
+      (state) => state.main?.accounts?.[safeSeed.safe.toLowerCase()]?.name === 'Local Safe',
+      10_000,
+      'The local Safe was not renamed on the desktop'
+    )
+  }
   const moved: MovedAccount[] = []
   for (const type of ['airgap', 'ledger'] as const) {
     const name = await ofType(type)

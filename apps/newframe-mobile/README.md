@@ -62,7 +62,7 @@ everything. The loop takes the checkout's harness lock only while it builds, so 
 | Savings                | index 11                                                                                                   | 500 USDC, 1 ETH       | Can send     |
 | Spending               | index 15                                                                                                   | 2 ETH, no stablecoin  | Can send     |
 | Watched                | index 14, added by the harness                                                                             | nothing               | Receive only |
-| the local Safe         | the harness's Safe on Anvil, added by the harness                                                          | nothing               | Receive only |
+| Local Safe             | the harness's Safe on Anvil, added by the harness                                                          | nothing               | Receive only |
 | AirGap, Ledger         | the first of each in the developer's Newframe dev profile, when it has one (the run says when it has none) |                       | Receive only |
 
 People: Maya (100 USDC, 10 ETH), Theo, Priya, Sam, Lena, Corner Coffee. Prices from the stand-in: $2,400 an ether.
