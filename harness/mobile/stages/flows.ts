@@ -61,11 +61,11 @@ export const prepareStage: MobileStage = {
 }
 
 /**
- * Opens the Accounts sheet and picks an account by name, then checks the pick: the chosen row is the one without a
- * value. A tap that lands while the sheet still slides picks the row beside it, so the pick is tried again.
+ * Opens the Accounts sheet and picks an account by name, then checks the pick: the chosen row is the one marked
+ * selected. A tap that lands while the sheet still slides picks the row beside it, so the pick is tried again.
  */
 async function chooseAccount({ phone, launchArguments }: MobileContext, name: string) {
-  const chosen = new RegExp(`"${name}, (Can send|Receive only)"`)
+  const chosen = new RegExp(`"${name}, (Can send|Receive only)[^"]*" \\[selected\\]`)
   for (let attempt = 1; attempt <= 3; attempt += 1) {
     await phone.tap('Accounts')
     if (chosen.test(await phone.waitForText(/Import from Newframe/))) {

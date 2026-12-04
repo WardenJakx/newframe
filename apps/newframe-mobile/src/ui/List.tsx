@@ -18,6 +18,8 @@ type RowProps = {
   detail?: string
   trailing?: ReactNode
   onPress?: () => void
+  /** The row chosen among its siblings, as VoiceOver says it. */
+  selected?: boolean
   divided?: boolean
   testID?: string
 }
@@ -33,6 +35,7 @@ export function Row({
   detail,
   trailing,
   onPress,
+  selected,
   divided,
   testID
 }: RowProps) {
@@ -68,7 +71,13 @@ export function Row({
   )
   const style = [styles.row, divided && styles.divided]
   return onPress ? (
-    <Pressable accessibilityRole='button' onPress={onPress} style={style} testID={testID}>
+    <Pressable
+      accessibilityRole='button'
+      accessibilityState={selected === undefined ? undefined : { selected }}
+      onPress={onPress}
+      style={style}
+      testID={testID}
+    >
       {content}
     </Pressable>
   ) : (

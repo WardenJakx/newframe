@@ -46,14 +46,16 @@ export function useNames() {
   return [...accounts.map(({ address, name }) => ({ address, name, own: true })), ...people]
 }
 
+/** One account's holdings, read and priced the same wherever they show: Home, Balance, Accounts. */
+export const holdingsQuery = (account: string) => ({
+  queryKey: ['holdings', account],
+  queryFn: async () => {
+    const holdings = await loadHoldings(account)
+    void priceCurrencies(account, holdings)
+    return holdings
+  }
+})
+
 export function useHoldings(account: string | undefined) {
-  return useQuery({
-    queryKey: ['holdings', account],
-    enabled: Boolean(account),
-    queryFn: async () => {
-      const holdings = await loadHoldings(account ?? '')
-      void priceCurrencies(account ?? '', holdings)
-      return holdings
-    }
-  })
+  return useQuery({ ...holdingsQuery(account ?? ''), enabled: Boolean(account) })
 }

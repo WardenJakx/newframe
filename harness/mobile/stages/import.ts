@@ -55,12 +55,18 @@ export const importStage: MobileStage = {
       await phone.waitForText(/Balance/, phone.isPhone ? 120_000 : 20_000)
       await phone.step('home-after-import')
       await phone.tap('Accounts')
-      const sheet = await phone.waitForText(/Import from Newframe/)
-      await phone.step('accounts-after-import')
-      for (const { name, type } of context.moved) {
-        const can = type === 'hot' ? 'Can send' : 'Receive only'
-        expect(sheet.includes(`"${name}, ${can}`), `Accounts does not list ${name} as ${can}:\n${sheet}`)
+      // Each row shows its account's value once loaded, the chosen one too: never a dash in its place.
+      const rows = context.moved.map(
+        ({ name, type }) =>
+          new RegExp(`"${name}, ${type === 'hot' ? 'Can send' : 'Receive only'}, [$][\\d,]+[.]\\d\\d"`)
+      )
+      let sheet = ''
+      try {
+        sheet = await phone.waitForText((snapshot) => rows.every((valued) => valued.test(snapshot)), 60_000)
+      } finally {
+        await phone.step('accounts-after-import')
       }
+      expect(!sheet.includes('—'), `An account in Accounts shows a dash:\n${sheet}`)
       return {
         accounts: context.moved,
         people: Object.keys(people),

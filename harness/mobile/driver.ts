@@ -136,13 +136,13 @@ export class MobileDriver implements HarnessService<void> {
     return this.command('snapshot')
   }
 
-  /** Waits for text on screen and returns the snapshot that showed it. */
-  async waitForText(pattern: RegExp, timeoutMs = 20_000) {
+  /** Waits for text on screen (or a snapshot that passes a check) and returns the snapshot that showed it. */
+  async waitForText(pattern: RegExp | ((snapshot: string) => boolean), timeoutMs = 20_000) {
     const deadline = Date.now() + timeoutMs
     let snapshot = ''
     while (Date.now() < deadline) {
       snapshot = await this.snapshot()
-      if (pattern.test(snapshot)) {
+      if (typeof pattern === 'function' ? pattern(snapshot) : pattern.test(snapshot)) {
         return snapshot
       }
       await new Promise((resolve) => setTimeout(resolve, 500))

@@ -1,9 +1,8 @@
 import { useQueries } from '@tanstack/react-query'
 import { useRouter } from 'expo-router'
 
-import { loadHoldings } from '../data/flash.ts'
 import { totalOf, useSideValue } from '../data/money.ts'
-import { refreshLocal, useAccounts, useSelectedAccount } from '../data/queries.ts'
+import { holdingsQuery, refreshLocal, useAccounts, useSelectedAccount } from '../data/queries.ts'
 import { setSetting } from '../db.ts'
 import { formatMoney } from '../format.ts'
 import { capability } from '../import/importer.ts'
@@ -20,19 +19,21 @@ export default function Accounts() {
   const accounts = useAccounts().data ?? []
   const selected = useSelectedAccount()
   const side = useSideValue()
-  const totals = useQueries({
-    queries: accounts.map((account) => ({
-      queryKey: ['holdings', account.address],
-      queryFn: () => loadHoldings(account.address)
-    }))
-  })
+  const totals = useQueries({ queries: accounts.map((account) => holdingsQuery(account.address)) })
   return (
     <Sheet>
       <Text variant='control'>Accounts</Text>
       <Card raised>
         {accounts.map((account, index) => {
-          const total = totalOf(side, totals[index].data)
-          const value = total === undefined ? '—' : formatMoney(total, side.currency)
+          const { data, isPending, isError } = totals[index]
+          const total = totalOf(side, data)
+          // Each account's own value, once its balance loads; never a dash standing in for one.
+          let value = total === undefined ? 'No price yet' : formatMoney(total, side.currency)
+          if (isPending) {
+            value = 'Loading…'
+          } else if (isError && data === undefined) {
+            value = 'Could not load'
+          }
           return (
             <Row
               key={account.address}
@@ -40,7 +41,8 @@ export default function Accounts() {
               leading={<Blockie address={account.address} />}
               title={account.name}
               subtitle={capability(account.type)}
-              value={account.address === selected?.address ? undefined : value}
+              value={value}
+              selected={account.address === selected?.address}
               trailing={
                 account.address === selected?.address ? (
                   <Icon name='check' tone='action-primary' />
