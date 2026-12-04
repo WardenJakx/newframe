@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'bun:test'
 
-import { tokenFor } from '../currencies.ts'
+import { tokenFor, tokenKey } from '../currencies.ts'
 import { networks } from '../networks.ts'
-import { currenciesToQuote, currencyPrice, holdingsUsd } from './prices.ts'
+import { PRICE_FRESH_MS, currenciesToQuote, currencyPrice, holdingsUsd } from './prices.ts'
 
 const chainId = networks[0].chainId
 const held = (currency: 'EUR' | 'ETH', hasPrice = true) => ({
@@ -35,5 +35,12 @@ describe('prices', () => {
     expect(currenciesToQuote([held('EUR'), held('ETH', false)])).toEqual(['BTC', 'ETH', 'GOLD'])
     // A token of another chain prices nothing the phone pays in.
     expect(currenciesToQuote([{ ...held('ETH'), chainId: 42161 }])).toEqual(['EUR', 'BTC', 'ETH', 'GOLD'])
+  })
+
+  it('a currency priced in the last minute, by a balance or a quote, is not quoted again', () => {
+    const eur = tokenKey(chainId, tokenFor('EUR', chainId).address)
+    const now = 1_000_000
+    expect(currenciesToQuote([], { [eur]: now - PRICE_FRESH_MS + 1 }, now)).toEqual(['BTC', 'ETH', 'GOLD'])
+    expect(currenciesToQuote([], { [eur]: now - PRICE_FRESH_MS }, now)).toEqual(['EUR', 'BTC', 'ETH', 'GOLD'])
   })
 })

@@ -8,15 +8,23 @@ import type { Holding } from './flash.ts'
 /**
  * Dollar prices, from Flash alone: a balance's value over its amount, or a quote leg's. The newest reading wins.
  */
-export const usePrices = create<{ prices: Record<string, number> }>(() => ({ prices: {} }))
+export const usePrices = create<{ prices: Record<string, number>; pricedAt: Record<string, number> }>(() => ({
+  prices: {},
+  pricedAt: {}
+}))
 
 export function recordRates(rates: FlashAssetRate[]) {
   const readings = rates.filter((rate) => Number.isFinite(rate.usdRate) && rate.usdRate > 0)
   if (readings.length) {
+    const now = Date.now()
     usePrices.setState((state) => ({
       prices: {
         ...state.prices,
         ...Object.fromEntries(readings.map((rate) => [tokenKey(rate.chainId, rate.address), rate.usdRate]))
+      },
+      pricedAt: {
+        ...state.pricedAt,
+        ...Object.fromEntries(readings.map((rate) => [tokenKey(rate.chainId, rate.address), now]))
       }
     }))
   }
@@ -40,18 +48,31 @@ export function currencyPrice(prices: Record<string, number>, currency: Currency
   return undefined
 }
 
+/** A price read this recently, from a balance or any quote, is not asked for again. */
+export const PRICE_FRESH_MS = 60_000
+
 /**
- * The currencies this read of the balances left unpriced: each is quoted again on every read (pull, return to the
- * app, after a payment), so its price is as fresh as the balance and a failed quote is retried.
+ * The currencies this read of the balances left unpriced and no reading priced in the last minute: each is quoted
+ * again on a later read (pull, return to the app, after a payment), so a stale or failed price is asked for again,
+ * while a burst of reads quotes nothing twice.
  */
-export const currenciesToQuote = (holdings: Pick<Holding, 'chainId' | 'address' | 'hasPrice'>[]) =>
-  CURRENCIES.filter(
+export function currenciesToQuote(
+  holdings: Pick<Holding, 'chainId' | 'address' | 'hasPrice'>[],
+  pricedAt: Record<string, number> = usePrices.getState().pricedAt,
+  now = Date.now()
+) {
+  return CURRENCIES.filter(
     (currency) =>
       currency !== 'USD' &&
       !holdings.some(
         (holding) => holding.hasPrice && currencyOfToken(holding.chainId, holding.address) === currency
-      )
+      ) &&
+      !networks.some((network) => {
+        const key = tokenKey(network.chainId, tokenFor(currency, network.chainId).address)
+        return Object.hasOwn(pricedAt, key) && now - pricedAt[key] < PRICE_FRESH_MS
+      })
   )
+}
 
 /**
  * Every holding's dollar value summed, as the desktop totals a portfolio. Unknown until Flash answers, or when nothing

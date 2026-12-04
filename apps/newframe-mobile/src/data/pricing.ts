@@ -60,15 +60,14 @@ export async function quoteSell({
 export async function priceCurrencies(payer: string, holdings: Holding[]) {
   const chainId = networks[0].chainId
   const dollars = tokenFor('USD', chainId)
-  // Flash quotes a spend the account does not hold, so no holding is needed.
-  await Promise.allSettled(
-    currenciesToQuote(holdings).map((currency) =>
-      quoteSell({
-        payer,
-        spend: toFlashAsset(dollars),
-        receive: toFlashAsset(tokenFor(currency, chainId)),
-        qty: '5'
-      })
-    )
-  )
+  // Flash quotes a spend the account does not hold, so no holding is needed. One at a time: each takes its slot only
+  // when the last is done, so a payment's own call never queues behind more than one price quote.
+  for (const currency of currenciesToQuote(holdings)) {
+    await quoteSell({
+      payer,
+      spend: toFlashAsset(dollars),
+      receive: toFlashAsset(tokenFor(currency, chainId)),
+      qty: '5'
+    }).catch(() => undefined)
+  }
 }
