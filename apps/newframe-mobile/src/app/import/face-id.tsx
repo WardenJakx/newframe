@@ -24,11 +24,6 @@ export default function ImportFaceId() {
       if (account) {
         await readKey(account.address)
       }
-      // Home alone: the import's screens (and Welcome or the Accounts sheet it began from) are left behind, so no swipe
-      // back from Home or People lands on an emptied import.
-      if (router.canDismiss()) {
-        router.dismissAll()
-      }
       router.replace('/home')
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : String(caught))
