@@ -9,7 +9,8 @@ import { recordRates } from './prices.ts'
 
 /**
  * Flash allows 5 requests a second per key, shared by the desktop, the CLI and this app. The phone's requests go one
- * at a time, at most 2 a second, and a 429 or 5xx is tried again after Flash's Retry-After, as the desktop's are.
+ * at a time, at most 2 a second; a read answered 429 or 5xx is tried again after Flash's Retry-After, as the
+ * desktop's are. A submit never is: its lost answer is found in the order list instead.
  */
 export const flashRequests = new ProviderRequestPolicy(
   // Every attempt is bounded, like node calls, so a hung answer cannot hold a payment.

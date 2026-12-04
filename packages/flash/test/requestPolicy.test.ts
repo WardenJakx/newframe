@@ -68,4 +68,18 @@ describe('ProviderRequestPolicy', () => {
     expect(sleeps).toEqual([2000])
     expect(fetchMock).toHaveBeenCalledTimes(2)
   })
+
+  it('never repeats a POST: its lost answer may have placed an order', async () => {
+    const fetchMock = mock(() => Promise.resolve(createResponse(504)))
+    const policy = new ProviderRequestPolicy(fetchMock, {
+      minIntervalMs: 0,
+      maxRetries: 3,
+      sleep: async () => {}
+    })
+
+    const response = await policy.request('https://api.example/order', { method: 'POST' })
+
+    expect(response.status).toBe(504)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
 })
