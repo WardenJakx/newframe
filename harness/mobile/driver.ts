@@ -12,6 +12,9 @@ export const agentDevice = path.resolve(import.meta.dirname, '../node_modules/.b
 export const APP_ID = 'sh.newframe.mobile.harness'
 
 /** Launch arguments as agent-device's `open` takes them: `-name value`, which the app reads as user defaults. */
+/** Commands that change nothing when repeated, so one that timed out can go out again. */
+const REPEATABLE = new Set(['open', 'settings', 'screenshot', 'snapshot', 'wait', 'close', 'clipboard'])
+
 export const launchArgs = (values: Record<string, string>) =>
   Object.entries(values).flatMap(([name, value]) => ['--launch-args', `-${name}`, '--launch-args', value])
 
@@ -59,12 +62,29 @@ export class MobileDriver implements HarnessService<void> {
     return this.phoneRunner !== undefined
   }
 
-  async command(...args: string[]) {
-    const { stdout } = await run(agentDevice, [...args, ...this.options], {
-      maxBuffer: 16 * 1024 * 1024,
-      timeout: 180_000
-    })
-    return stdout
+  /**
+   * One agent-device command. On a busy computer its daemon gives up after 90 s: a command it says it never sent, or
+   * one safe to repeat, goes out again, up to three times. A press or a fill that may have landed is not repeated.
+   */
+  async command(...args: string[]): Promise<string> {
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        const { stdout } = await run(agentDevice, [...args, ...this.options], {
+          maxBuffer: 16 * 1024 * 1024,
+          timeout: 180_000
+        })
+        return stdout
+      } catch (error) {
+        const stderr = String((error as { stderr?: string }).stderr)
+        const repeatable =
+          stderr.includes('Not dispatched') ||
+          (REPEATABLE.has(args[0]) && stderr.includes('Daemon request timed out'))
+        if (attempt === 3 || !repeatable) {
+          throw error
+        }
+        this.log(`agent-device did not send ${args[0]}; sending it again`)
+      }
+    }
   }
 
   /** On an iPhone, tells the person watching this terminal what to do on the phone now (Face ID). */
@@ -92,9 +112,12 @@ export class MobileDriver implements HarnessService<void> {
    * for it; a Simulator gets Face ID enrolled, as a phone that pays with Face ID has it.
    */
   async start() {
-    await run(agentDevice, ['prepare', 'ios-runner', '--timeout', '600000', ...this.options], {
-      timeout: 660_000
-    })
+    const prepare = () =>
+      run(agentDevice, ['prepare', 'ios-runner', '--timeout', '600000', ...this.options], {
+        timeout: 660_000
+      })
+    // The runner's build is shared by every agent-device on this computer; one caught mid-rebuild is tried again.
+    await prepare().catch(prepare)
     if (!this.isPhone) {
       await this.command('settings', 'faceid', 'enroll')
     }

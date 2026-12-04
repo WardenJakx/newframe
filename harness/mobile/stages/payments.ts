@@ -130,7 +130,8 @@ export const payConversionStage: MobileStage = {
     await phone.step('details')
     await phone.tap('id=details-done')
     await pay(context)
-    await phone.waitForText(/Sending to Theo/, 10_000)
+    // Sending can be over before a busy computer reads the screen.
+    await phone.waitForText(/Sending to Theo|Theo received/, 60_000)
     await phone.step('sending')
     await phone.waitForText(/Theo received/, 60_000)
     await phone.step('sent')
