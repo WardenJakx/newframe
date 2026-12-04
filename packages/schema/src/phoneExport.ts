@@ -1,4 +1,3 @@
-import { decrypt, encrypt } from '@metamask/browser-passworder'
 import { UR, UREncoder } from '@ngraveio/bc-ur'
 import { gzipSync, strToU8 } from 'fflate'
 import { z } from 'zod'
@@ -6,8 +5,8 @@ import { z } from 'zod'
 import { AddressBookNameSchema } from './addressBook.ts'
 import { createQrReceiver } from './qrReceiver.ts'
 
-/** PBKDF2-SHA256 iterations for a Move to phone export. The envelope records it; fewer are refused. */
-export const PHONE_EXPORT_ITERATIONS = 600_000
+/** PBKDF2-SHA256 iterations of the first Move to phone codes, which are now refused. */
+const PHONE_EXPORT_V1_ITERATIONS = 600_000
 
 const address = z.string().regex(/^0x[0-9a-fA-F]{40}$/)
 const name = z.string().max(256)
@@ -38,7 +37,7 @@ export const PhoneExportAccountSchema = z.discriminatedUnion('type', [
 ])
 export type PhoneExportAccount = z.infer<typeof PhoneExportAccountSchema>
 
-/** Everything a Move to phone code carries. All of it is inside the encrypted part. */
+/** Everything a Move to phone code carries. All of it is inside the encrypted part; beside it, only the vault's lock. */
 export const PhoneExportSchema = z.strictObject({
   version: z.literal(1),
   accounts: z.array(PhoneExportAccountSchema).min(1).max(1000),
@@ -65,16 +64,80 @@ export const passworderVaultSchema = (minIterations: number) =>
     })
   })
 
-const PhoneExportEnvelopeSchema = passworderVaultSchema(PHONE_EXPORT_ITERATIONS)
+/**
+ * The desktop vault's lock, as vault.json keeps it: the 32-byte vault key, AES-256-CBC encrypted under
+ * scrypt(password, salt). Only the desktop's own scrypt cost is accepted.
+ */
+export const VaultLockSchema = z.strictObject({
+  kdf: z.strictObject({
+    algorithm: z.literal('scrypt'),
+    salt: hex(16),
+    N: z.literal(32768),
+    r: z.literal(8),
+    p: z.literal(1)
+  }),
+  iv: hex(16),
+  encryptedKey: hex(48)
+})
+export type VaultLock = z.infer<typeof VaultLockSchema>
 
-/** Encrypts the export with the password, then gzips it for `ur:bytes` frames. */
-export async function sealPhoneExport(payload: PhoneExport, password: string) {
-  const envelope = await encrypt(password, PhoneExportSchema.parse(payload), undefined, undefined, {
-    algorithm: 'PBKDF2',
-    params: { iterations: PHONE_EXPORT_ITERATIONS }
+/**
+ * A Move to phone code: the export sealed with the vault key, beside the vault's lock. The desktop seals it with the
+ * vault key it already holds, after Touch ID or the password; the phone derives the lock's key from the typed
+ * password, opens the vault key with it, and the export with that. Without the password the code opens nothing.
+ */
+const PhoneExportEnvelopeSchema = z.strictObject({
+  version: z.literal(2),
+  lock: VaultLockSchema,
+  iv: hex(12),
+  data: base64
+})
+
+/** The first codes, sealed with PBKDF2 by `@metamask/browser-passworder`; none shipped, and none is opened. */
+const PhoneExportV1Schema = passworderVaultSchema(PHONE_EXPORT_V1_ITERATIONS)
+
+/** scrypt with the lock's parameters, 32 bytes: native on each platform (Node's on the desktop, the phone's own). */
+export type PhoneExportScrypt = (
+  password: string,
+  salt: Uint8Array,
+  params: { N: number; r: number; p: number }
+) => Promise<Uint8Array>
+
+const bytes = (value: string, encoding: 'hex' | 'base64') => new Uint8Array(Buffer.from(value, encoding))
+
+/** The export's own key: the vault key is never used as it is, only through HKDF for this one purpose. */
+async function exportKey(vaultKey: Uint8Array<ArrayBuffer>) {
+  const material = await crypto.subtle.importKey('raw', vaultKey, 'HKDF', false, ['deriveKey'])
+  return crypto.subtle.deriveKey(
+    {
+      name: 'HKDF',
+      hash: 'SHA-256',
+      salt: new Uint8Array(),
+      info: new TextEncoder().encode('Newframe Move to phone v2')
+    },
+    material,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['encrypt', 'decrypt']
+  )
+}
+
+/** Encrypts the export with the vault key and puts the vault's lock beside it, then gzips it for `ur:bytes` frames. */
+export async function sealPhoneExport(payload: PhoneExport, vault: { key: string; lock: VaultLock }) {
+  const iv = crypto.getRandomValues(new Uint8Array(12))
+  const data = await crypto.subtle.encrypt(
+    { name: 'AES-GCM', iv },
+    await exportKey(bytes(vault.key, 'hex')),
+    new TextEncoder().encode(JSON.stringify(PhoneExportSchema.parse(payload)))
+  )
+  const envelope = PhoneExportEnvelopeSchema.parse({
+    version: 2,
+    lock: vault.lock,
+    iv: Buffer.from(iv).toString('hex'),
+    data: Buffer.from(data).toString('base64')
   })
   // mtime 0: the gzip header would otherwise carry the export time outside the ciphertext.
-  return gzipSync(strToU8(envelope), { mtime: 0 })
+  return gzipSync(strToU8(JSON.stringify(envelope)), { mtime: 0 })
 }
 
 /** The moving code for a sealed export: fountain-coded `ur:bytes` frames of 200 bytes, two passes, as Rabby shows. */
@@ -92,15 +155,45 @@ export const createPhoneExportReceiver = () =>
       tooLarge: 'This code is too large. Choose fewer accounts on your computer and scan again.',
       invalidExport: 'Could not read the code. Show it again on your computer and scan again.'
     },
-    (envelope) => PhoneExportEnvelopeSchema.safeParse(envelope).success
+    (envelope) =>
+      PhoneExportEnvelopeSchema.safeParse(envelope).success ||
+      (PhoneExportV1Schema.safeParse(envelope).success &&
+        'This code is from an older Newframe. Update Newframe on your computer and show the code again.')
   )
 
-/** Opens what `createPhoneExportReceiver` returned. Throws, and returns nothing, on a wrong password. */
-export async function openPhoneExport(data: string, password: string): Promise<PhoneExport> {
+/**
+ * Opens what `createPhoneExportReceiver` returned: one scrypt of the password, then the vault key, then the export.
+ * Throws, and returns nothing, on a wrong password.
+ */
+export async function openPhoneExport(
+  data: string,
+  password: string,
+  scrypt: PhoneExportScrypt
+): Promise<PhoneExport> {
   const envelope = PhoneExportEnvelopeSchema.parse(JSON.parse(data))
+  const { kdf, iv, encryptedKey } = envelope.lock
   let decrypted: unknown
   try {
-    decrypted = await decrypt(password, JSON.stringify(envelope))
+    const lockKey = await crypto.subtle.importKey(
+      'raw',
+      new Uint8Array(await scrypt(password, bytes(kdf.salt, 'hex'), { N: kdf.N, r: kdf.r, p: kdf.p })),
+      'AES-CBC',
+      false,
+      ['decrypt']
+    )
+    const vaultKey = new Uint8Array(
+      await crypto.subtle.decrypt(
+        { name: 'AES-CBC', iv: bytes(iv, 'hex') },
+        lockKey,
+        bytes(encryptedKey, 'hex')
+      )
+    )
+    const plain = await crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv: bytes(envelope.iv, 'hex') },
+      await exportKey(vaultKey),
+      bytes(envelope.data, 'base64')
+    )
+    decrypted = JSON.parse(new TextDecoder().decode(plain))
   } catch {
     throw new Error('Could not open the code. Check your Newframe password.')
   }

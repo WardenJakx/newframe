@@ -62,8 +62,8 @@ export class ProtectedOperationsService {
     return exportProtectedPrivateKey(accountId, confirmation, this.secretPorts())
   }
 
-  exportForPhone(accountIds: string[], password: string): Promise<string[] | undefined> {
-    return exportForPhone(accountIds, password, this.secretPorts())
+  exportForPhone(accountIds: string[], confirmation: PasswordConfirmation): Promise<string[] | undefined> {
+    return exportForPhone(accountIds, confirmation, this.secretPorts())
   }
 
   submitRawTransaction(payload: RPCRequestPayload, respond: RPCRequestCallback, chain: Chain) {

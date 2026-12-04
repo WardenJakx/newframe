@@ -1,6 +1,8 @@
 import { randomBytes } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 
+import type { VaultLock } from '@newframe/schema/phoneExport'
+
 import { openFileDialog } from '../../../../core/desktop-ui/windows/dialog.ts'
 import {
   createOneResultCallbackBoundary,
@@ -35,8 +37,13 @@ export interface ProductionAccountOnboardingExternal {
       address: string,
       callback: OneResultCallback<{ type: string; value: string }>
     ): void
-    confirmPassword(confirmation: PasswordConfirmation, callback: OneResultCallback<boolean>): void
+    confirmPassword(
+      confirmation: PasswordConfirmation,
+      callback: OneResultCallback<boolean>,
+      reason?: string
+    ): void
     hasPassword(): boolean
+    phoneExportVault(): { key: string; lock: VaultLock }
     get(id: string): Signer | undefined
     newPhrase(callback: OneResultCallback<string>): void
     reload(id: string): void
@@ -65,8 +72,9 @@ export function createProductionAccountOnboardingAdapters(
   dispose(): void
   protectedOperations: {
     exportSecret(address: string): Promise<{ type: string; value: string }>
-    confirmPassword(confirmation: PasswordConfirmation): Promise<void>
+    confirmPassword(confirmation: PasswordConfirmation, reason?: string): Promise<void>
     hasPassword(): boolean
+    phoneExportVault(): { key: string; lock: VaultLock }
   }
   rabby: {
     importSigners<T>(
@@ -185,10 +193,11 @@ export function createProductionAccountOnboardingAdapters(
     protectedOperations: {
       exportSecret: (address) =>
         callbacks.run((done) => external.signers.exportAccountPrivateKey(address, done)),
-      confirmPassword: async (confirmation) => {
-        await callbacks.run<boolean>((done) => external.signers.confirmPassword(confirmation, done))
+      confirmPassword: async (confirmation, reason) => {
+        await callbacks.run<boolean>((done) => external.signers.confirmPassword(confirmation, done, reason))
       },
-      hasPassword: () => external.signers.hasPassword()
+      hasPassword: () => external.signers.hasPassword(),
+      phoneExportVault: () => external.signers.phoneExportVault()
     },
     secrets: {
       generateSeedPhrase: () => callbacks.run((done) => external.signers.newPhrase(done))

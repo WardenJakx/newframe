@@ -11,6 +11,7 @@ import {
   FLASH_WETH_ADDRESS
 } from '@newframe/flash/constants'
 import { phoneExportFrames, sealPhoneExport, type PhoneExport } from '@newframe/schema/phoneExport'
+import { lockedVault } from '@newframe/schema/phoneExport.test-support'
 import {
   Contract,
   HDNodeWallet,
@@ -68,9 +69,12 @@ export const exportPayload: PhoneExport = {
   )
 }
 
-/** The desktop's Move to phone code, built as the desktop builds it: sealed, gzipped, 200-byte fountain frames. */
+/**
+ * The desktop's Move to phone code, built as the desktop builds it: sealed with a vault key locked under the password,
+ * gzipped, 200-byte fountain frames.
+ */
 export async function exportFrames(secret = password) {
-  return phoneExportFrames(await sealPhoneExport(exportPayload, secret))
+  return phoneExportFrames(await sealPhoneExport(exportPayload, await lockedVault(secret)))
 }
 
 const erc20 = [

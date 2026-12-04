@@ -269,6 +269,7 @@ it('owns account creation and authorized hardware sessions while keeping all onb
       done(null, true)
     ),
     hasPassword: mock(() => true),
+    phoneExportVault: mock(),
     get: mock(() => undefined),
     newPhrase: mock((done: (error: unknown, value?: string) => void) => {
       phraseCallback = done

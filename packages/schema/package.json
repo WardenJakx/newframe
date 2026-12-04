@@ -19,12 +19,12 @@
     "test": "bun test"
   },
   "dependencies": {
-    "@metamask/browser-passworder": "catalog:",
     "@ngraveio/bc-ur": "catalog:",
     "fflate": "catalog:",
     "zod": "catalog:"
   },
   "devDependencies": {
+    "@types/node": "catalog:",
     "@types/bun": "catalog:",
     "typescript": "catalog:"
   }

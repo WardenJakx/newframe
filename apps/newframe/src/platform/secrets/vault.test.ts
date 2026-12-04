@@ -2,6 +2,10 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { rm } from 'fs/promises'
 import path from 'path'
 
+import { openPhoneExport, sealPhoneExport, type PhoneExport } from '@newframe/schema/phoneExport'
+import { nodeScrypt } from '@newframe/schema/phoneExport.test-support'
+import { gunzipSync, strFromU8 } from 'fflate'
+
 import { electronMock } from '../../../test/support/electron.mock.ts'
 
 const PASSWORD = 'fr@///3_password'
@@ -120,5 +124,18 @@ describe('Vault', () => {
     expect(() => {
       vault.changePassword(NEW_PASSWORD, 'weak')
     }).toThrow()
+  })
+
+  test('A Move to phone code sealed with the vault key opens with the password alone', async () => {
+    const payload: PhoneExport = {
+      version: 1,
+      accounts: [{ type: 'watch', address: `0x${'1'.repeat(40)}`, name: 'W' }],
+      addressBook: {}
+    }
+    const data = strFromU8(gunzipSync(await sealPhoneExport(payload, vault.exportLock())))
+    expect(await openPhoneExport(data, NEW_PASSWORD, nodeScrypt)).toEqual(payload)
+    expect(openPhoneExport(data, PASSWORD, nodeScrypt)).rejects.toThrow('Check your Newframe password')
+    vault.lock()
+    expect(() => vault.exportLock()).toThrow('Vault is locked')
   })
 })

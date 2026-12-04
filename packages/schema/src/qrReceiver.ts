@@ -43,7 +43,11 @@ function unzipEnvelope(bytes: Uint8Array, tooLarge: string) {
  * Reassembles an animated `ur:bytes` QR whose UR.cbor holds raw gzip bytes without a CBOR
  * byte-string wrapper, as Rabby Mobile Sync and Newframe Move to phone show it.
  */
-export function createQrReceiver(messages: QrReceiverMessages, isEnvelope: (envelope: unknown) => boolean) {
+export function createQrReceiver(
+  messages: QrReceiverMessages,
+  /** True for the expected envelope; false, or the refusal to show, for anything else. */
+  isEnvelope: (envelope: unknown) => boolean | string
+) {
   const decoder = new URDecoder()
   const seen = new Set<string>()
   let receivedCharacters = 0
@@ -84,13 +88,16 @@ export function createQrReceiver(messages: QrReceiverMessages, isEnvelope: (enve
         throw new Error(messages.tooLarge)
       }
       let data: string
+      let envelope: unknown
       try {
         data = unzipEnvelope(bytes, messages.tooLarge)
-        if (!isEnvelope(JSON.parse(data))) {
-          throw new Error(messages.invalidQr)
-        }
+        envelope = JSON.parse(data)
       } catch {
         throw new Error(messages.invalidExport)
+      }
+      const verdict = isEnvelope(envelope)
+      if (verdict !== true) {
+        throw new Error(verdict || messages.invalidExport)
       }
       return { complete: true, data }
     }

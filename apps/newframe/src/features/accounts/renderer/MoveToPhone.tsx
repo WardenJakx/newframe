@@ -11,10 +11,12 @@ import { useEffect, useRef, useState } from 'react'
 import { useWalletSelector } from '../../../platform/state-sync/renderer/useAppSelector.tsx'
 import { plural } from '../../../shared/domain/text.ts'
 import { AddressAvatar } from '../../../shared/renderer/ui/AddressAvatar.tsx'
+import { AppIcon } from '../../../shared/renderer/ui/appIcon.tsx'
 import { TrayOverlay } from '../../../shared/renderer/ui/TrayOverlay.tsx'
 import type { AccountsCapability } from './accountsCapability.ts'
 import { QrCodeSequence } from './airgap/QrCodeSequence.tsx'
 import { useAccountList } from './useAccountList.ts'
+import { useTouchId } from './useTouchId.ts'
 
 const phoneAbility = (displayType: string) => {
   const signerType = displayType.toLowerCase()
@@ -44,7 +46,7 @@ export function MoveToPhone({
   capability,
   onBack
 }: {
-  capability: Pick<AccountsCapability, 'exportForPhone'>
+  capability: Pick<AccountsCapability, 'exportForPhone' | 'getSecurityStatus'>
   onBack: () => void
 }) {
   const { projection, model } = useAccountList()
@@ -62,6 +64,8 @@ export function MoveToPhone({
   const request = useRef(0)
   const focused = useWindowFocus()
   const chosen = accounts.filter((account) => !excluded.has(account.id))
+  // Touch ID approves the code when it is set up, a fresh prompt each time; otherwise the password does.
+  const touchId = useTouchId(capability, hasPassword)
 
   useEffect(() => {
     if (!locked) {
@@ -76,7 +80,7 @@ export function MoveToPhone({
   }, [locked])
 
   async function showCode() {
-    if (!password || !chosen.length || busy) {
+    if ((!touchId && !password) || !chosen.length || busy) {
       return
     }
     const current = ++request.current
@@ -85,7 +89,7 @@ export function MoveToPhone({
     try {
       const result = await capability.exportForPhone({
         accountIds: chosen.map((account) => account.id),
-        password
+        confirmation: touchId ? { method: 'native' } : { method: 'password', password }
       })
       if (current !== request.current) {
         return
@@ -94,9 +98,10 @@ export function MoveToPhone({
       if (result.ok) {
         setFrames(result.frames)
       } else {
+        const refused = touchId ? 'Touch ID did not confirm.' : 'Wrong Newframe password.'
         setError(
           result.error === 'confirmation_failed'
-            ? 'Wrong Newframe password.'
+            ? refused
             : (result.message ?? 'Could not build the code. Try again.')
         )
       }
@@ -150,7 +155,9 @@ export function MoveToPhone({
       <Stack gap='medium'>
         {hasPassword ? (
           <Text tone='muted' variant='supporting'>
-            Enter your Newframe password and choose what to move.
+            {touchId
+              ? 'Choose what to move, then confirm with Touch ID. On the phone, you enter your Newframe password once.'
+              : 'Enter your Newframe password and choose what to move.'}
           </Text>
         ) : null}
         {!hasPassword ? (
@@ -160,7 +167,8 @@ export function MoveToPhone({
               as a recovery phrase or a private key.
             </Text>
           </Surface>
-        ) : (
+        ) : null}
+        {hasPassword && !touchId ? (
           <Field label='Newframe password' vertical>
             <Input
               disabled={busy}
@@ -172,7 +180,7 @@ export function MoveToPhone({
               value={password}
             />
           </Field>
-        )}
+        ) : null}
         <Text variant='label'>
           {plural(chosen.length, 'account')}, {plural(people, 'person', 'people')}
         </Text>
@@ -218,12 +226,13 @@ export function MoveToPhone({
         {!hasPassword ? null : (
           <Button
             appearance='primary'
-            disabled={busy || !password || !chosen.length}
+            disabled={busy || (!touchId && !password) || !chosen.length}
             onPress={() => void showCode()}
             size='large'
             width='full'
           >
             {busy ? <Spinner label='Building the code' /> : null}
+            {!busy && touchId ? <AppIcon name='fingerprint' size={13} /> : null}
             <Text variant='action'>Show QR code</Text>
           </Button>
         )}

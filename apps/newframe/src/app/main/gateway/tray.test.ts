@@ -430,7 +430,7 @@ describe('typed operation dispatcher', () => {
     authorizeTray.mockReturnValue(sideTrayContext)
     for (const query of [
       { type: 'account.private-key-export', accountId, confirmation },
-      { type: 'account.phone-export', accountIds: [accountId], password: 'harness password' }
+      { type: 'account.phone-export', accountIds: [accountId], confirmation }
     ] as const) {
       expect(dispatcher.dispatchQuery(event, query)).resolves.toEqual({ ok: false, error: 'unauthorized' })
     }
@@ -442,7 +442,7 @@ describe('typed operation dispatcher', () => {
       dispatcher.dispatchQuery(event, {
         type: 'account.phone-export',
         accountIds: [accountId],
-        password: 'anything'
+        confirmation: { method: 'password', password: 'anything' }
       })
     ).resolves.toEqual({ ok: false, error: 'no_password', message: 'Newframe has no password yet.' })
     accountOnboarding.exportForPhone.mockResolvedValueOnce(['ur:bytes/abc'])
@@ -450,9 +450,10 @@ describe('typed operation dispatcher', () => {
       dispatcher.dispatchQuery(event, {
         type: 'account.phone-export',
         accountIds: [accountId],
-        password: 'harness password'
+        confirmation: { method: 'native' }
       })
     ).resolves.toEqual({ ok: true, frames: ['ur:bytes/abc'] })
+    expect(accountOnboarding.exportForPhone).toHaveBeenLastCalledWith([accountId], { method: 'native' })
     expect(dispatcher.dispatchQuery(event, { type: 'seed.generate' })).resolves.toEqual({
       ok: true,
       phrase: 'one two three'

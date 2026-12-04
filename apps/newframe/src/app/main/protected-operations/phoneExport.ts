@@ -3,6 +3,7 @@ import { getAddress } from 'ethers'
 
 import { accountDisplayType } from '../../../features/accounts/domain/accountDisplayType.ts'
 import type { AirGapPublicAccount } from '../../../platform/signing/domain/airgap.ts'
+import type { PasswordConfirmation } from '../../contracts/operations.ts'
 import { exportProtectedPrivateKeys, lockedRefusal, SecretExportError, type SecretPorts } from './secrets.ts'
 
 type PhoneAccount = {
@@ -58,10 +59,15 @@ function airgapAccount(account: PhoneAccount, record: AirGapPublicAccount | unde
 }
 
 /**
- * Builds the Move to phone code: the chosen accounts of the active profile and its address book,
- * encrypted with the confirmed Newframe password, as fountain-coded `ur:bytes` frames.
+ * Builds the Move to phone code: the chosen accounts of the active profile and its address book, approved by Touch ID
+ * or the Newframe password, sealed with the vault key beside the vault's lock, as fountain-coded `ur:bytes` frames.
+ * The phone opens it with the password.
  */
-export async function exportForPhone(accountIds: string[], password: string, ports: PhoneExportPorts) {
+export async function exportForPhone(
+  accountIds: string[],
+  confirmation: PasswordConfirmation,
+  ports: PhoneExportPorts
+) {
   const before = ports.snapshot()
   if (new Set(accountIds).size !== accountIds.length) {
     throw new PhoneExportError('An account was chosen twice.')
@@ -88,8 +94,9 @@ export async function exportForPhone(accountIds: string[], password: string, por
   try {
     keys = await exportProtectedPrivateKeys(
       hot.map(({ accountId }) => accountId),
-      { method: 'password', password },
-      ports
+      confirmation,
+      ports,
+      'move accounts to your phone'
     )
   } catch (error) {
     if (error instanceof SecretExportError) {
@@ -118,7 +125,10 @@ export async function exportForPhone(accountIds: string[], password: string, por
       /^0x[0-9a-f]{40}$/i.test(address) ? [[address.toLowerCase(), name]] : []
     )
   )
-  const sealed = await sealPhoneExport({ version: 1, accounts: exported, addressBook }, password)
+  const sealed = await sealPhoneExport(
+    { version: 1, accounts: exported, addressBook },
+    ports.phoneExportVault()
+  )
   if (ports.snapshot().appLock.locked) {
     throw new Error('Newframe locked during the export.')
   }

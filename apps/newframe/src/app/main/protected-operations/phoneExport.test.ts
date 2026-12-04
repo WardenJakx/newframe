@@ -1,6 +1,7 @@
 import { expect, it } from 'bun:test'
 
 import { createPhoneExportReceiver, openPhoneExport } from '@newframe/schema/phoneExport'
+import { lockedVault, nodeScrypt } from '@newframe/schema/phoneExport.test-support'
 import { HDKey } from '@scure/bip32'
 import { getAddress, Wallet } from 'ethers'
 
@@ -22,6 +23,10 @@ const airgapRecord = {
   name: 'Vault'
 }
 const airgap = deriveAirGapAddresses(airgapRecord)[1].toLowerCase()
+// The desktop's vault, locked under its password 'pw'.
+const vault = await lockedVault('pw')
+const password = (password: string) => ({ method: 'password', password }) as const
+const touchId = { method: 'native' } as const
 
 const account = (address: string, lastSignerType: string, extra = {}) => ({
   address,
@@ -33,8 +38,10 @@ const account = (address: string, lastSignerType: string, extra = {}) => ({
   ...extra
 })
 
-function setup(options: { password?: string; hasPassword?: boolean; airgapRecord?: boolean } = {}) {
-  const calls = { confirm: 0, export: 0 }
+function setup(
+  options: { password?: string; hasPassword?: boolean; airgapRecord?: boolean; touchId?: boolean } = {}
+) {
+  const calls = { confirm: 0, export: 0, reasons: [] as (string | undefined)[] }
   const state = {
     currentProfile: 'profile',
     appLock: { locked: false },
@@ -60,12 +67,18 @@ function setup(options: { password?: string; hasPassword?: boolean; airgapRecord
     ports: {
       snapshot: () => state,
       hasPassword: () => options.hasPassword ?? true,
-      confirmPassword: async (confirmation: { method: string; password?: string }) => {
+      confirmPassword: async (confirmation: { method: string; password?: string }, reason?: string) => {
         calls.confirm++
-        if (confirmation.method !== 'password' || confirmation.password !== (options.password ?? 'pw')) {
+        calls.reasons.push(reason)
+        const confirmed =
+          confirmation.method === 'native'
+            ? options.touchId === true
+            : confirmation.password === (options.password ?? 'pw')
+        if (!confirmed) {
           throw new Error('Incorrect password')
         }
       },
+      phoneExportVault: () => vault,
       exportSecret: async () => {
         calls.export++
         return { type: 'privateKey', value: hot.privateKey.slice(2) }
@@ -87,8 +100,8 @@ function receive(frames: string[]) {
 
 it('moves the chosen accounts and the address book, keys only for hot accounts', async () => {
   const chosen = [hot.address.toLowerCase(), watch.toLowerCase(), safe, airgap]
-  const frames = await exportForPhone(chosen, 'pw', setup().ports)
-  const opened = await openPhoneExport(receive(frames ?? []), 'pw')
+  const frames = await exportForPhone(chosen, password('pw'), setup().ports)
+  const opened = await openPhoneExport(receive(frames ?? []), 'pw', nodeScrypt)
   expect(opened).toEqual({
     version: 1,
     accounts: [
@@ -123,31 +136,49 @@ it('moves the chosen accounts and the address book, keys only for hot accounts',
 
 it('refuses accounts outside the active profile and repeated accounts before anything else', async () => {
   const outside = setup()
-  expect(exportForPhone([watch.toLowerCase(), ledger], 'pw', outside.ports)).rejects.toThrow(
+  expect(exportForPhone([watch.toLowerCase(), ledger], password('pw'), outside.ports)).rejects.toThrow(
     new PhoneExportError('ledger account is not in the active profile.')
   )
-  expect(exportForPhone([safe, safe], 'pw', outside.ports)).rejects.toThrow('chosen twice')
+  expect(exportForPhone([safe, safe], password('pw'), outside.ports)).rejects.toThrow('chosen twice')
   outside.ports.snapshot().appLock.locked = true
-  expect(exportForPhone([watch.toLowerCase()], 'pw', outside.ports)).rejects.toThrow(lockedRefusal)
-  expect(outside.calls).toEqual({ confirm: 0, export: 0 })
+  expect(exportForPhone([watch.toLowerCase()], password('pw'), outside.ports)).rejects.toThrow(lockedRefusal)
+  expect(outside.calls).toEqual({ confirm: 0, export: 0, reasons: [] })
 })
 
 it('names an AirGap account whose device record is missing, before any key leaves the vault', async () => {
   const missing = setup({ airgapRecord: false })
-  expect(exportForPhone([hot.address.toLowerCase(), airgap], 'pw', missing.ports)).rejects.toThrow(
+  expect(exportForPhone([hot.address.toLowerCase(), airgap], password('pw'), missing.ports)).rejects.toThrow(
     'airgap account cannot move: reconnect its AirGap device first.'
   )
-  expect(missing.calls).toEqual({ confirm: 0, export: 0 })
+  expect(missing.calls).toEqual({ confirm: 0, export: 0, reasons: [] })
 })
 
 it('builds nothing without the Newframe password, or when there is none', async () => {
   const wrong = setup({ password: 'desktop password' })
-  expect(exportForPhone([watch.toLowerCase()], 'wrong', wrong.ports)).rejects.toThrow(
+  expect(exportForPhone([watch.toLowerCase()], password('wrong'), wrong.ports)).rejects.toThrow(
     PasswordConfirmationError
   )
   expect(wrong.calls.export).toBe(0)
   const none = setup({ hasPassword: false })
-  expect(exportForPhone([watch.toLowerCase()], 'anything', none.ports)).rejects.toThrow(NoPasswordError)
-  expect(none.calls).toEqual({ confirm: 0, export: 0 })
-  expect(await exportForPhone(['missing'], 'pw', setup().ports)).toBeUndefined()
+  expect(exportForPhone([watch.toLowerCase()], password('anything'), none.ports)).rejects.toThrow(
+    NoPasswordError
+  )
+  expect(none.calls).toEqual({ confirm: 0, export: 0, reasons: [] })
+  expect(await exportForPhone(['missing'], password('pw'), setup().ports)).toBeUndefined()
+})
+
+it('with Touch ID, builds a code the phone opens with the password alone, and nothing when Touch ID declines', async () => {
+  const approved = setup({ touchId: true })
+  const frames = await exportForPhone([hot.address.toLowerCase()], touchId, approved.ports)
+  expect(approved.calls.reasons).toEqual(['move accounts to your phone'])
+  const data = receive(frames ?? [])
+  expect((await openPhoneExport(data, 'pw', nodeScrypt)).accounts[0]).toMatchObject({
+    privateKey: hot.privateKey
+  })
+  expect(openPhoneExport(data, 'wrong', nodeScrypt)).rejects.toThrow('Check your Newframe password')
+  const declined = setup()
+  expect(exportForPhone([hot.address.toLowerCase()], touchId, declined.ports)).rejects.toThrow(
+    PasswordConfirmationError
+  )
+  expect(declined.calls.export).toBe(0)
 })

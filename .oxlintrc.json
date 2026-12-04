@@ -280,7 +280,7 @@
     },
     {
       "files": ["packages/schema/src/**/*.ts"],
-      "excludeFiles": ["packages/schema/src/**/*.test.ts"],
+      "excludeFiles": ["packages/schema/src/**/*.test.ts", "packages/schema/src/**/*.test-support.ts"],
       "rules": {
         "import/no-nodejs-modules": "error",
         "no-restricted-imports": [

@@ -2,6 +2,7 @@ import crypto from 'crypto'
 import fs from 'fs'
 import path from 'path'
 
+import { VaultLockSchema } from '@newframe/schema/phoneExport'
 import { app } from 'electron'
 import log from 'electron-log'
 
@@ -164,6 +165,25 @@ class Vault {
     }
 
     return vaultKey
+  }
+
+  /**
+   * The unlocked vault key and the lock vault.json keeps it under, for a Move to phone code: the phone opens the lock
+   * with the password, as this vault does.
+   */
+  exportLock() {
+    if (!this.key) {
+      throw new Error('Vault is locked')
+    }
+    const vault = this.read()
+    return {
+      key: this.key,
+      lock: VaultLockSchema.parse({
+        kdf: { algorithm: 'scrypt', salt: vault.salt, ...vault.kdf },
+        iv: vault.iv,
+        encryptedKey: vault.encryptedKey
+      })
+    }
   }
 
   lock() {

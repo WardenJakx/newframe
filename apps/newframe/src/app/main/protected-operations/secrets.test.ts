@@ -1,4 +1,4 @@
-import { expect, it } from 'bun:test'
+import { expect, it, mock } from 'bun:test'
 
 import { exportProtectedPrivateKey, PasswordConfirmationError } from './secrets.ts'
 
@@ -19,6 +19,7 @@ function ports(state: {
     ports: {
       snapshot: () => state,
       hasPassword: () => true,
+      phoneExportVault: mock(),
       confirmPassword: async () => {
         calls.confirm++
         if (!confirmed) {
@@ -78,6 +79,7 @@ it.each(['lock', 'profile', 'signer', 'account'] as const)(
     const result = exportProtectedPrivateKey('account', password, {
       snapshot: () => state,
       hasPassword: () => true,
+      phoneExportVault: mock(),
       confirmPassword: async () => {},
       exportSecret: () =>
         new Promise((resolve) => {

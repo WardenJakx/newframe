@@ -1,10 +1,15 @@
+import type { VaultLock } from '@newframe/schema/phoneExport'
+
 import type { PasswordConfirmation } from '../../contracts/operations.ts'
 
 type SecretAccount = { address: string; created: string; signer: string; profileId: string }
 export interface SecretPorts {
   exportSecret(address: string): Promise<{ type: string; value: string }>
-  confirmPassword(confirmation: PasswordConfirmation): Promise<void>
+  /** `reason` completes the Touch ID prompt: “Newframe is trying to …”. */
+  confirmPassword(confirmation: PasswordConfirmation, reason?: string): Promise<void>
   hasPassword(): boolean
+  /** The unlocked vault key and its lock; asked only after a confirmation. */
+  phoneExportVault(): { key: string; lock: VaultLock }
 }
 interface SecretExportPorts extends SecretPorts {
   snapshot(): {
@@ -32,7 +37,8 @@ export class SecretExportError extends Error {
 export async function exportProtectedPrivateKeys(
   accountIds: string[],
   confirmation: PasswordConfirmation,
-  ports: SecretExportPorts
+  ports: SecretExportPorts,
+  reason?: string
 ) {
   const before = ports.snapshot()
   const accounts = accountIds.map((accountId) => before.accounts[accountId])
@@ -52,7 +58,7 @@ export async function exportProtectedPrivateKeys(
     throw new NoPasswordError('Newframe has no password yet.')
   }
   try {
-    await ports.confirmPassword(confirmation)
+    await ports.confirmPassword(confirmation, reason)
   } catch {
     throw new PasswordConfirmationError('Password or Touch ID did not match.')
   }

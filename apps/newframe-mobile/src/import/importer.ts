@@ -1,4 +1,5 @@
-import { openPhoneExport, type PhoneExport } from '@newframe/schema/phoneExport'
+import { openPhoneExport, type PhoneExport, type PhoneExportScrypt } from '@newframe/schema/phoneExport'
+import { scrypt } from 'react-native-quick-crypto'
 
 import { ADDRESS_REFUSED, payableAddress } from '../address.ts'
 import { db, type AccountType } from '../db.ts'
@@ -8,10 +9,19 @@ import { verifyAccounts } from './verify.ts'
 /** An import refused for a reason this app words itself; anything else is shown as a plain failure. */
 export class ImportRefused extends Error {}
 
+/** The password's one scrypt, in native code: the desktop vault's cost, run in Hermes, would hold the phone for seconds. */
+const nativeScrypt: PhoneExportScrypt = (password, salt, { N, r, p }) =>
+  new Promise((resolve, reject) =>
+    // 128 · r · N bytes of work memory, over the library's 32 MiB default.
+    scrypt(password, salt, 32, { N, r, p, maxmem: 64 * 1024 * 1024 }, (error, key) =>
+      error || !key ? reject(error ?? new Error('scrypt failed')) : resolve(new Uint8Array(key))
+    )
+  )
+
 export async function openImport(data: string, password: string) {
   let payload: PhoneExport
   try {
-    payload = await openPhoneExport(data, password)
+    payload = await openPhoneExport(data, password, nativeScrypt)
   } catch {
     throw new ImportRefused('Could not open the code. Check your Newframe password.')
   }

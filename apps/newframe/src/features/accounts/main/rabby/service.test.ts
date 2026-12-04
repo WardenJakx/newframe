@@ -59,7 +59,10 @@ function setup(
         unlock: () => key!,
         unlockWithKey: () => key!,
         confirm: () => {},
-        confirmKey: () => {}
+        confirmKey: () => {},
+        exportLock: () => {
+          throw new Error('unused')
+        }
       }
     },
     [],
