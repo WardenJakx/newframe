@@ -26,12 +26,14 @@ export const wallet = (index: number) =>
 const minter = '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80'
 
 /**
- * The accounts the desktop moves to the phone (Main pays; Savings receives and pays back), and the people in the
- * desktop's address book. None are desktop harness accounts.
+ * The accounts with keys the desktop moves to the phone (Main pays; Savings receives; Spending holds only ether, no
+ * stablecoin), the watched address, and the people in the desktop's address book. None are desktop harness accounts.
  */
 export const main = wallet(10)
 export const savings = wallet(11)
-export const accounts = { Main: main, Savings: savings }
+export const spending = wallet(15)
+export const accounts = { Main: main, Savings: savings, Spending: spending }
+export const watched = wallet(14)
 export const people = {
   Maya: wallet(20),
   Theo: wallet(21),
@@ -71,7 +73,8 @@ const paymentTokens = [
 
 /**
  * Mobile harness only, after the shared seed (which stays exactly as the desktop harness has it): the phone's euro,
- * bitcoin and gold with the settlement's liquidity, a payer with dollars and ether, and savings with some of each.
+ * bitcoin and gold with the settlement's liquidity, a payer with dollars and ether, savings with some of each, and an
+ * account with ether alone.
  */
 export async function fundPayer(rpcUrl: string, contractsDir: string) {
   const provider = anvil(rpcUrl)
@@ -96,6 +99,7 @@ export async function fundPayer(rpcUrl: string, contractsDir: string) {
     await provider.send('anvil_setBalance', [address, toQuantity(parseUnits('10', 18))])
   }
   await provider.send('anvil_setBalance', [savings.address, toQuantity(parseUnits('1', 18))])
+  await provider.send('anvil_setBalance', [spending.address, toQuantity(parseUnits('2', 18))])
   await mined(usdc.getFunction('mint')(main.address, parseUnits('1962.10', 6)))
   await mined(usdc.getFunction('mint')(savings.address, parseUnits('500', 6)))
   await mined(usdc.getFunction('mint')(people.Maya.address, parseUnits('100', 6)))

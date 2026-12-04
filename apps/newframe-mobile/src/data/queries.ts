@@ -32,6 +32,20 @@ export function useSelectedAccount(): Account | undefined {
   return accounts.find((account) => account.address === chosen) ?? accounts.find(canSend) ?? accounts[0]
 }
 
+/** The selected account's payments: each account has its own activity, as it has its own balance. */
+export function useAccountActivity() {
+  const account = useSelectedAccount()
+  const rows = useActivity().data ?? []
+  return account ? rows.filter((row) => row.account === account.address) : []
+}
+
+/** Names for addresses: the people in the address book and this phone's own accounts. */
+export function useNames() {
+  const people = usePeople().data ?? []
+  const accounts = useAccounts().data ?? []
+  return [...accounts.map(({ address, name }) => ({ address, name })), ...people]
+}
+
 export function useHoldings(account: string | undefined) {
   return useQuery({
     queryKey: ['holdings', account],

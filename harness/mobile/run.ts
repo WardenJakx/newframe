@@ -4,6 +4,7 @@
 //   bun run visual:harness:mobile -- --device <udid> [--no-build] [--stage <name>]… [--host <address>] [--inject-scan]
 //   bun run dev:mobile -- --device <udid> [--no-build] [--stage import]   (the dev loop: stays up until Ctrl-C)
 import { execFileSync, spawnSync } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
 import { readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { networkInterfaces, tmpdir } from 'node:os'
 import path from 'node:path'
@@ -82,6 +83,7 @@ const { anvilRpcUrl, rootDir } = await import('../newframe/core/config.ts')
 const { runVisualHarness } = await import('../newframe/visual-harness.ts')
 const { CameraBridge } = await import('./bridge.ts')
 const { DesktopControl } = await import('./control.ts')
+const { DesktopWatch } = await import('./watch.ts')
 const { MobileDriver } = await import('./driver.ts')
 const { asVisualStage, desktopSetup, mobileStages, phoneSetup } = await import('./stages/stages.ts')
 const { default: appConfig } = await import('../../apps/newframe-mobile/app.config.ts')
@@ -146,12 +148,6 @@ const target = {
   device,
   isSimulator,
   appPath: path.join(appDir, 'build', build, 'Newframe.app'),
-  listenHost,
-  phoneHost,
-  macHost,
-  anvilPort,
-  tradePort,
-  bridgePort,
   feedOnPhone: isSimulator || values['inject-scan'],
   phoneRunner: isSimulator ? undefined : buildPhoneRunner()
 }
@@ -160,27 +156,37 @@ const named = values.stage ?? (values.loop ? [] : mobileStages.map((stage) => st
 const chosen = mobileStages.filter((stage) => named.includes(stage.name))
 // A loop's state, for the loop's command line (harness/mobile/cli.ts) to find.
 const loopFile = path.join(rootDir, 'node_modules/.newframe-mobile-loop.json')
+// Required on every bridge and desktop-control route: only this run, and who reads the loop file, can feed the phone.
+const token = randomBytes(16).toString('hex')
+const bridgeUrl = `http://${macHost}:${bridgePort}/${token}`
 
-/** The dev loop: the phone app open on the camera bridge, then up until Ctrl-C, its state in `loopFile`. */
+/**
+ * The dev loop: the desktop dev app in view and rebuilt on every source change, the phone app open on the camera
+ * bridge, then up until Ctrl-C, its state in `loopFile`.
+ */
 const loopStage: VisualStage<MobileContext> = {
   name: 'dev loop',
-  async run({ phone, launchArguments, runtime, services, tray }) {
+  async run(context) {
+    const { driver, phone, launchArguments, runtime, services } = context
+    // A person keeps the tray open while using the phone.
+    await driver.executeCommand(driver.tray, { type: 'settings.update', setting: 'autohide', value: false })
     await phone.launch(launchArguments)
-    const desktop = await services.start(new DesktopControl(tray))
+    const desktop = await services.start(new DesktopControl(() => context, token))
+    await services.start(new DesktopWatch(context, log))
     const state = {
       device,
+      pid: process.pid,
       agentDevice: phone.options,
       launchArguments,
-      bridge: `http://${macHost}:${bridgePort}`,
+      bridge: bridgeUrl,
       desktop,
       anvil: anvilRpcUrl,
       flash: `http://${macHost}:${tradePort}/v1`,
-      screenshots: runtime.screenshotDir,
-      pid: process.pid
+      screenshots: runtime.screenshotDir
     }
     await services.start({
       name: 'dev loop state',
-      start: async () => writeFileSync(loopFile, `${JSON.stringify(state, null, 2)}\n`),
+      start: async () => writeFileSync(loopFile, `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600 }),
       stop: async () => rmSync(loopFile, { force: true })
     })
     log(`dev loop up (${loopFile}):\n${JSON.stringify(state, null, 2)}\nCtrl-C stops everything.`)
@@ -188,28 +194,37 @@ const loopStage: VisualStage<MobileContext> = {
   }
 }
 
+if (values.loop) {
+  // The loop does not hold the checkout's harness lock for its life, so the desktop harnesses here still run; its
+  // builds take the lock while they write.
+  process.env.NEWFRAME_HARNESS_BUILD_LOCK = path.join(rootDir, 'node_modules/.visual-harness.lock')
+}
+
 await runVisualHarness({
+  visible: values.loop,
   stages: [
     ...desktopSetup,
     ...[...phoneSetup, ...chosen].map(asVisualStage),
     ...(values.loop ? [loopStage] : [])
   ],
   context: (desktop) => {
-    const phone = new MobileDriver(device, desktop.runtime.screenshotDir, log, target.phoneRunner)
-    const bridge = new CameraBridge(listenHost, bridgePort, () => desktop.app.windows())
-    return {
+    const context: MobileContext = {
       ...desktop,
       target,
-      phone,
-      bridge,
+      phone: new MobileDriver(device, desktop.runtime.screenshotDir, log, target.phoneRunner),
+      // The windows of the app the context names now: a rebuild launches a new one.
+      bridge: new CameraBridge(listenHost, bridgePort, token, () => context.app.windows()),
+      bridgeUrl,
       anvilRpcUrl,
       flashUrl: `http://${macHost}:${tradePort}/v1`,
       isSimulator,
+      moved: [],
       launchArguments: {
         rpcUrl: `http://${urlHost}:${anvilPort}`,
         flashUrl: `http://${urlHost}:${tradePort}/v1`,
-        ...(target.feedOnPhone ? { scanFeed: `http://${urlHost}:${bridgePort}` } : {})
+        ...(target.feedOnPhone ? { scanFeed: `http://${urlHost}:${bridgePort}/${token}` } : {})
       }
     }
+    return context
   }
 })

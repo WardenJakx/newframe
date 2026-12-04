@@ -1,6 +1,7 @@
 // The desktop dev app's side of the phone suite, driven as a person drives it: through its tray's roles and labels.
 import type { HDNodeWallet } from 'ethers'
 
+import { accountDisplayType } from '../../apps/newframe/src/features/accounts/domain/accountDisplayType.ts'
 import { anvilChainId, readHarnessPassword } from '../newframe/core/config.ts'
 import { waitForAnimations } from '../newframe/visual/stages/helpers.ts'
 import type { MobileContext } from './types.ts'
@@ -36,6 +37,76 @@ export async function importKey({ driver }: MobileContext, name: string, wallet:
   if (operation?.status === 'failed') {
     driver.fail(operation.error?.message ?? `${name} did not import on the desktop`)
   }
+}
+
+/** An account the phone takes, and what the phone makes of it. */
+export type MovedAccount = { name: string; type: 'hot' | 'airgap' | 'ledger' | 'safe' | 'watch' }
+
+/** The desktop's own word for each account kind the phone keeps as receive-only. */
+const RECEIVE_ONLY = { airgap: 'airgap', ledger: 'ledger', safe: 'safe', address: 'watch' } as const
+
+/** Waits for an operation the desktop runs, and fails with its own message. */
+async function operation({ driver }: MobileContext, operationId: string, what: string) {
+  const state = await driver.waitForState(
+    (candidate) =>
+      ['succeeded', 'failed'].includes(candidate.operations?.[operationId]?.operation?.status ?? ''),
+    30_000,
+    `${what} did not finish on the desktop`
+  )
+  const result = state.operations?.[operationId]?.operation
+  if (result?.status === 'failed') {
+    driver.fail(result.error?.message ?? `${what} failed on the desktop`)
+  }
+}
+
+/**
+ * One account of every kind the phone takes as receive-only, from the desktop's active profile: AirGap and Ledger as
+ * the developer's profile has them (a device made them; the desktop suite needs them too), a watched address and the
+ * local Safe added here when the profile has none.
+ */
+export async function receiveOnlyAccounts(context: MobileContext, watched: string): Promise<MovedAccount[]> {
+  const { driver, safeSeed } = context
+  const ofType = async (type: MovedAccount['type']) => {
+    const state = await driver.getAppState()
+    const account = Object.values(state.main?.accounts ?? {}).find(
+      (candidate) =>
+        candidate.profileId === state.main?.currentProfile &&
+        RECEIVE_ONLY[accountDisplayType(candidate).toLowerCase() as keyof typeof RECEIVE_ONLY] === type
+    )
+    return account?.name
+  }
+  if (!(await ofType('watch'))) {
+    const operationId = crypto.randomUUID()
+    await driver.executeCommand(driver.tray, {
+      type: 'account.create',
+      operationId,
+      source: 'watch',
+      addressOrName: watched,
+      name: 'Watched'
+    })
+    await operation(context, operationId, 'Adding the watched address')
+  }
+  if (!(await ofType('safe'))) {
+    const operationId = crypto.randomUUID()
+    await driver.executeCommand(driver.tray, {
+      type: 'account.create',
+      operationId,
+      source: 'safe',
+      address: safeSeed.safe,
+      chainId: safeSeed.chainId
+    })
+    await operation(context, operationId, 'Adding the local Safe')
+  }
+  const moved: MovedAccount[] = []
+  for (const type of ['airgap', 'ledger', 'safe', 'watch'] as const) {
+    const name =
+      (await ofType(type)) ??
+      driver.fail(
+        `The desktop profile has no ${type} account to move; the developer's Newframe dev profile needs one`
+      )
+    moved.push({ name, type })
+  }
+  return moved
 }
 
 /** Settings, Move to phone, with only the named accounts chosen; returns the screen once its moving code shows. */

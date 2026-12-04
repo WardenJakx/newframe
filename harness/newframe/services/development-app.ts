@@ -22,12 +22,60 @@ const ignoredDirectories = new Set([
   '.cache'
 ])
 
+/** The app's build, as `bun run dev` runs it. */
+export const APP_BUILD = ['build:inputs', 'compile:main', 'bundle:renderer'] as const
+
+/**
+ * One build step of the app. With `NEWFRAME_HARNESS_BUILD_LOCK` set (the phone dev loop, which does not hold the
+ * checkout's harness lock for its life) it takes that lock while it writes the build output.
+ */
+export function appBuildStep(script: (typeof APP_BUILD)[number]) {
+  const lock = process.env.NEWFRAME_HARNESS_BUILD_LOCK
+  const command = lock
+    ? [path.join(rootDir, 'scripts/with-lock.sh'), lock, 'bun', 'run', script]
+    : ['bun', 'run', script]
+  return new ProcessService({
+    name: script,
+    command: command[0],
+    args: command.slice(1),
+    spawn: { cwd: appDir, stdio: 'inherit' }
+  })
+}
+
+/**
+ * Watches the app, the shared UI and the assets, and calls `changed` (debounced) when a source changes; build output
+ * never counts. Returns the watchers to close.
+ */
+export function watchAppSources(changed: () => void, failed: (error: unknown) => void) {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  return [appDir, path.join(rootDir, 'packages/ui'), path.join(rootDir, 'assets')].map((directory) => {
+    const isSource = sourceChanges(directory, ignoredDirectories)
+    const watcher = watch(directory, { recursive: true }, (_event, filename) => {
+      if (!filename) {
+        return
+      }
+      const parts = filename.split(path.sep)
+      if (parts.some((part) => ignoredDirectories.has(part) || part.startsWith('.'))) {
+        return
+      }
+      if (filename.endsWith('.tsbuildinfo') || !isSource(filename)) {
+        return
+      }
+      if (timer) {
+        clearTimeout(timer)
+      }
+      timer = setTimeout(changed, 250)
+    })
+    watcher.on('error', failed)
+    return watcher
+  })
+}
+
 export class DevelopmentAppService implements HarnessService<{ exited: Promise<number> }> {
   readonly name = 'Newframe development app'
   private readonly completion = Promise.withResolvers<number>()
-  private readonly watchers: FSWatcher[] = []
+  private watchers: FSWatcher[] = []
   private current?: ProcessService
-  private timer?: ReturnType<typeof setTimeout>
   private rebuilding = false
   private pending = false
   private stopping = false
@@ -44,33 +92,13 @@ export class DevelopmentAppService implements HarnessService<{ exited: Promise<n
 
   async start() {
     this.completion.promise.catch(() => undefined)
-    for (const directory of [appDir, path.join(rootDir, 'packages/ui'), path.join(rootDir, 'assets')]) {
-      const changed = sourceChanges(directory, ignoredDirectories)
-      const watcher = watch(directory, { recursive: true }, (_event, filename) => {
-        if (!filename) {
-          return
-        }
-        const parts = filename.split(path.sep)
-        if (parts.some((part) => ignoredDirectories.has(part) || part.startsWith('.'))) {
-          return
-        }
-        if (filename.endsWith('.tsbuildinfo')) {
-          return
-        }
-        if (!changed(filename)) {
-          return
-        }
+    this.watchers = watchAppSources(
+      () => {
         this.pending = true
-        if (this.timer) {
-          clearTimeout(this.timer)
-        }
-        this.timer = setTimeout(() => {
-          void this.rebuild().catch((error: unknown) => this.completion.reject(error))
-        }, 250)
-      })
-      watcher.on('error', (error) => this.completion.reject(error))
-      this.watchers.push(watcher)
-    }
+        void this.rebuild().catch((error: unknown) => this.completion.reject(error))
+      },
+      (error) => this.completion.reject(error)
+    )
     this.pending = true
     await this.rebuild()
     return { exited: this.completion.promise }
@@ -93,16 +121,11 @@ export class DevelopmentAppService implements HarnessService<{ exited: Promise<n
 
         console.log('[dev] Building shared UI and app…')
         try {
-          for (const script of ['build:inputs', 'compile:main', 'bundle:renderer']) {
+          for (const script of APP_BUILD) {
             if (this.isStopping()) {
               return
             }
-            const build = new ProcessService({
-              name: script,
-              command: 'bun',
-              args: ['run', script],
-              spawn: { cwd: appDir, stdio: 'inherit' }
-            })
+            const build = appBuildStep(script)
             this.current = build
             await expectSuccessfulExit(await build.start(), script)
           }
@@ -146,9 +169,6 @@ export class DevelopmentAppService implements HarnessService<{ exited: Promise<n
 
   async stop() {
     this.stopping = true
-    if (this.timer) {
-      clearTimeout(this.timer)
-    }
     this.watchers.forEach((watcher) => watcher.close())
     await this.current?.stop()
     this.completion.resolve(0)

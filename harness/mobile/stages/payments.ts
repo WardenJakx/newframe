@@ -18,7 +18,6 @@ import {
 } from '../fixtures.ts'
 import type { MobileContext, MobileStage } from '../types.ts'
 import {
-  MOVED,
   balances,
   control,
   expect,
@@ -28,6 +27,7 @@ import {
   latestOrder,
   line,
   mainOrders,
+  movedNames,
   orderHashOf,
   orderTypedData,
   pay,
@@ -608,7 +608,7 @@ export const screensStage: MobileStage = {
     await phone.step('scan')
 
     // One frame of the desktop's moving code, held still: the import starts and cannot finish.
-    await showMoveToPhone(context, MOVED, 'move-to-phone-one-frame')
+    await showMoveToPhone(context, movedNames(context), 'move-to-phone-one-frame')
     const frame = await context.bridge.waitForDesktop()
     await closeMoveToPhone(context)
     expect(frame !== undefined, 'The camera bridge read no code from the desktop')

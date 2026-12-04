@@ -40,20 +40,35 @@ xcrun devicectl device install app --device <iPhone UDID> build/device/Newframe.
 
 ### The dev loop: both apps, driven by hand
 
-Simulator: iPhone 16 `4F53E0E8-CA74-4CD3-8443-4FD2D1FB6DC1` (leave other simulators alone). Once per checkout:
+Use one Simulator of your own (`xcrun simctl list devices`; leave other people's alone). Once per checkout:
 `bun install`, `bun run newframe rebuild:natives`, `forge soldeer install` in `newframe-contracts`, and the root
 `.env`. An agent's sandbox must be off for these commands: Electron's renderers and the Simulator need it.
 
 ```sh
-bun run dev:mobile -- --device 4F53E0E8-CA74-4CD3-8443-4FD2D1FB6DC1    # add --no-build to reuse the last build
+bun run dev:mobile -- --device <Simulator UDID>    # add --no-build to reuse the last phone build
 ```
 
 It builds both apps, starts Anvil (seeded), the local Safe and Flash stand-ins and the camera bridge on free ports,
-funds Main and Savings, adds them and the people to a throwaway copy of the desktop dev profile, opens the desktop dev
-app (offscreen) and installs this app fresh on the Simulator, open on Welcome with nothing imported
-(`--stage import` and other stage names run those first). It prints, and keeps in `node_modules/.newframe-mobile-loop.json`,
-every URL and the agent-device options. Ctrl-C stops everything. The loop holds the checkout's harness lock, so the
-visual harnesses of this checkout wait for it.
+adds the accounts below and the people to a throwaway copy of the desktop dev profile, opens the desktop dev app in a
+real window, and installs this app fresh on the Simulator, open on Welcome with nothing imported (`--stage import`
+and other stage names run those first). It prints, and keeps in `node_modules/.newframe-mobile-loop.json` (with the
+run's token, required on the bridge and desktop routes), every URL and the agent-device options. Ctrl-C stops
+everything. The loop takes the checkout's harness lock only while it builds, so `visual:harness:newframe` and
+`:extension` still run beside it (their own ports and profile).
+
+| Account (desktop name)                         | Address (Anvil default mnemonic)                                         | Holds                 | On the phone |
+| ---------------------------------------------- | ------------------------------------------------------------------------ | --------------------- | ------------ |
+| Main                                           | index 10                                                                 | 1,962.10 USDC, 10 ETH | Can send     |
+| Savings                                        | index 11                                                                 | 500 USDC, 1 ETH       | Can send     |
+| Spending                                       | index 15                                                                 | 2 ETH, no stablecoin  | Can send     |
+| Watched                                        | index 14 (if the profile has no watched address)                         | nothing               | Receive only |
+| the profile's AirGap, Ledger and Safe accounts | from the developer's Newframe dev profile; the local Safe if it has none |                       | Receive only |
+
+People: Maya (100 USDC, 10 ETH), Theo, Priya, Sam, Lena, Corner Coffee. Prices from the stand-in: $2,400 an ether.
+
+**Edits.** A desktop source edit (the app, `packages/ui`, `assets`) rebuilds the desktop app and launches it again on
+the same profile, unlocked, as `bun run dev` does; the phone, the services and the bridge stay up. A phone edit:
+`bun run mobile reload` rebuilds the Simulator app and installs it over the old one, keeping what it imported.
 
 Drive it with `bun run mobile` (repo root, `harness/mobile/cli.ts`):
 
@@ -62,12 +77,13 @@ Drive it with `bun run mobile` (repo root, `harness/mobile/cli.ts`):
 | state and what the camera sees | `bun run mobile status`                                                                                                   |
 | read the phone                 | `bun run mobile phone snapshot` / `bun run mobile phone screenshot /tmp/p.png`                                            |
 | tap, type on the phone         | `bun run mobile phone press 'role=button label="Send"' --settle`, `bun run mobile phone fill 'id=who-input' 0x… --settle` |
-| start the phone app again      | `bun run mobile launch` (keeps the loop's launch arguments)                                                               |
+| start the phone app again      | `bun run mobile launch` (keeps the loop's launch arguments); `bun run mobile reload` after a phone edit                   |
 | read the desktop               | `bun run mobile desktop shot /tmp/d.png` / `bun run mobile desktop aria`                                                  |
 | click, type on the desktop     | `bun run mobile desktop click button "Main menu"`, `bun run mobile desktop fill "Newframe password" …`                    |
 | hold a code up to the phone    | `bun run mobile show '<code>'` (several: a moving code); `bun run mobile putdown`                                         |
 
-Playwright owns the desktop app's DevTools connection, so `desktop …` goes through the loop (`harness/mobile/control.ts`).
+Playwright owns the desktop app's DevTools connection, so `desktop …` goes through the loop (`harness/mobile/control.ts`),
+which brings the window to the front first, as a person's click does (the Move to phone code hides in the background).
 
 **The camera bridge** (`harness/mobile/bridge.ts`). The Simulator has no camera and Xcode offers no way to feed one
 (Xcode 26 and 27: no capture devices, no `simctl` camera command; the third-party tools inject a library into the app).

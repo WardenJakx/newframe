@@ -4,11 +4,12 @@ import { readHarnessPassword } from '../../newframe/core/config.ts'
 import { closeMoveToPhone, showMoveToPhone } from '../desktop.ts'
 import { people } from '../fixtures.ts'
 import type { MobileContext, MobileStage } from '../types.ts'
-import { MOVED, expect, scanDesktopCode } from './helpers.ts'
+import { expect, movedNames, scanDesktopCode } from './helpers.ts'
 
 /**
  * AS1: the desktop dev app's Move to phone, read off its window by the camera bridge, opened with the password; a
- * wrong password imports nothing.
+ * wrong password imports nothing. Every kind of account crosses (keys, AirGap, Ledger, Safe, watched) with the people,
+ * and each is what the phone says it can do.
  */
 export const importStage: MobileStage = {
   name: 'import from the desktop',
@@ -17,10 +18,10 @@ export const importStage: MobileStage = {
     await phone.launch(launchArguments)
     await phone.waitForText(/Send money/)
     await phone.step('welcome')
-    await showMoveToPhone(context, MOVED, 'move-to-phone')
+    await showMoveToPhone(context, movedNames(context), 'move-to-phone')
     if (!target.feedOnPhone) {
       // A real phone's camera reads the code redrawn on this Mac's screen: the desktop's own window is offscreen.
-      execFile('open', [`http://127.0.0.1:${target.bridgePort}/screen`])
+      execFile('open', [`${context.bridgeUrl}/screen`])
     }
     try {
       await scanDesktopCode(context)
@@ -42,19 +43,26 @@ export const importStage: MobileStage = {
       await phone.fill('id=import-password', readHarnessPassword())
       await phone.tap('Unlock')
       const check = await phone.waitForText(/Ready to import/)
-      for (const name of MOVED) {
+      for (const name of movedNames(context)) {
         expect(check.includes(name), `Ready to import does not list ${name}`)
       }
       await phone.step('import-check')
-      await phone.tap(`Import ${MOVED.length} accounts`)
+      await phone.tap(`Import ${context.moved.length} accounts`)
       await phone.waitForText(/Pay with Face ID/, 60_000)
       await phone.step('import-face-id')
       phone.tell('Look at the phone to turn on Face ID')
       await phone.tap('Turn on Face ID')
       await phone.waitForText(/Balance/, phone.isPhone ? 120_000 : 20_000)
       await phone.step('home-after-import')
+      await phone.tap('Accounts')
+      const sheet = await phone.waitForText(/Import from Newframe/)
+      await phone.step('accounts-after-import')
+      for (const { name, type } of context.moved) {
+        const can = type === 'hot' ? 'Can send' : 'Receive only'
+        expect(sheet.includes(`"${name}, ${can}`), `Accounts does not list ${name} as ${can}:\n${sheet}`)
+      }
       return {
-        accounts: MOVED,
+        accounts: context.moved,
         people: Object.keys(people),
         framesReadFromDesktop: bridge.status().framesRead
       }

@@ -15,12 +15,14 @@ function safeJson(text: string): unknown {
   }
 }
 
-function activityName(row: ActivityRow, people: Person[]) {
+type Name = Pick<Person, 'address' | 'name'>
+
+function activityName(row: ActivityRow, names: Name[]) {
   if (!row.counterparty) {
     return 'Someone'
   }
   return (
-    people.find((person) => person.address === row.counterparty.toLowerCase())?.name ??
+    names.find((named) => named.address === row.counterparty.toLowerCase())?.name ??
     shortAddress(row.counterparty)
   )
 }
@@ -33,16 +35,17 @@ const tones = { sent: 'muted', sending: 'accent', failed: 'warning' } as const
  */
 export function ActivityRows({
   rows,
-  people,
+  names,
   when = (row) => relativeDay(row.createdAt)
 }: {
   rows: ActivityRow[]
-  people: Person[]
+  /** Who an address is: people and this phone's own accounts. */
+  names: Name[]
   when?: (row: ActivityRow) => string | undefined
 }) {
   const router = useRouter()
   return rows.map((row, index) => {
-    const name = activityName(row, people)
+    const name = activityName(row, names)
     const detail = flashObject(safeJson(row.detail))
     const delivered = typeof detail.delivered === 'string' ? detail.delivered : row.amount
     const amount = formatMoney(Number(delivered), row.currency)

@@ -9,7 +9,7 @@ import { Updater } from '../../core/desktop-ui/app-update/index.ts'
 import * as launch from '../../core/desktop-ui/launch.ts'
 import menu from '../../core/desktop-ui/menu.ts'
 import { getErrorCode } from '../../core/desktop-ui/runtime/errors.ts'
-import { isVisualHarness } from '../../core/desktop-ui/runtime/visualHarness.ts'
+import { isHiddenHarness } from '../../core/desktop-ui/runtime/visualHarness.ts'
 import { lockWithSystem } from '../../core/desktop-ui/systemLock.ts'
 import { showUnhandledExceptionDialog } from '../../core/desktop-ui/windows/dialog.ts'
 import windows from '../../core/desktop-ui/windows/index.ts'
@@ -296,7 +296,7 @@ void app.whenReady().then(async () => {
   menu()
   windows.init(trayAuthorization, store)
   // Hiding the Dock icon would relax the harness's stricter 'prohibited' activation policy.
-  if (app.dock && !isVisualHarness) {
+  if (app.dock && !isHiddenHarness) {
     app.dock.hide()
   }
   if (isDev) {

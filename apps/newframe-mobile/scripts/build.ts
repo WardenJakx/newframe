@@ -26,17 +26,26 @@ const { sdk, destination, harness } = targets[target]
 const appDir = path.resolve(import.meta.dirname, '..')
 
 // Xcode's output is shared by every checkout: one DerivedData per target, and one module cache, where Xcode keeps its
-// own. A build takes the target's lock, so checkouts building the same target wait for each other.
+// own. A build holds two locks: this checkout's, since every kind regenerates the same ios/ project here, and the
+// target's, so checkouts building the same target wait for each other.
 const shared = path.join(homedir(), 'Library/Developer/Xcode/DerivedData')
 const derivedData = path.join(shared, `newframe-${target}`)
 if (!process.argv.includes('--locked')) {
   mkdirSync(shared, { recursive: true })
+  mkdirSync(path.join(appDir, 'build'), { recursive: true })
+  const withLock = path.resolve(appDir, '../../scripts/with-lock.sh')
   const locked = spawnSync(
-    'lockf',
-    ['-k', `${derivedData}.lock`, 'bun', import.meta.filename, target, '--locked'],
-    {
-      stdio: 'inherit'
-    }
+    withLock,
+    [
+      path.join(appDir, 'build/.lock'),
+      withLock,
+      `${derivedData}.lock`,
+      'bun',
+      import.meta.filename,
+      target,
+      '--locked'
+    ],
+    { stdio: 'inherit' }
   )
   process.exit(locked.status ?? 1)
 }
@@ -91,6 +100,16 @@ const built = path.join(derivedData, 'Build', 'Products', `Release-${sdk}`, 'New
 const bundle = readFileSync(path.join(built, 'main.jsbundle'))
 if (bundle.includes(HARNESS_SENTINEL) !== harness) {
   throw new Error(`${target}: the bundle ${harness ? 'lacks' : 'carries'} the harness seam`)
+}
+// The app is the kind asked for: a harness build never installs as the real app, nor the release as the harness.
+const identifier = spawnSync(
+  'plutil',
+  ['-extract', 'CFBundleIdentifier', 'raw', '-o', '-', path.join(built, 'Info.plist')],
+  { encoding: 'utf8' }
+).stdout.trim()
+const expected = harness ? 'sh.newframe.mobile.harness' : 'sh.newframe.mobile'
+if (identifier !== expected) {
+  throw new Error(`${target}: built ${identifier || 'no bundle identifier'}, not ${expected}`)
 }
 // This checkout's own copy, taken under the lock: the shared product is the last checkout's to build.
 const app = path.join(appDir, 'build', target, 'Newframe.app')

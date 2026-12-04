@@ -1,7 +1,7 @@
 import { useRouter } from 'expo-router'
 import { ScrollView, StyleSheet, View } from 'react-native'
 
-import { useActivity, usePeople } from '../data/queries.ts'
+import { useAccountActivity, useNames } from '../data/queries.ts'
 import { useCatchingUp } from '../data/received.ts'
 import { relativeDay } from '../format.ts'
 import { ActivityRows } from '../ui/ActivityList.tsx'
@@ -21,11 +21,11 @@ function group(time: number, now = new Date()) {
   })
 }
 
-/** Payments only, from the day of import. */
+/** The selected account's payments only, from the day of import. */
 export default function Activity() {
   const router = useRouter()
-  const rows = useActivity().data ?? []
-  const people = usePeople().data ?? []
+  const rows = useAccountActivity()
+  const names = useNames()
   const catchingUp = useCatchingUp((state) => state.behind.length > 0)
   const groups = [...new Set(rows.map((row) => group(row.createdAt)))]
   return (
@@ -44,7 +44,7 @@ export default function Activity() {
             </Text>
             <ActivityRows
               rows={rows.filter((row) => group(row.createdAt) === name)}
-              people={people}
+              names={names}
               when={(row) => (name === 'Today' ? undefined : relativeDay(row.createdAt))}
             />
           </View>

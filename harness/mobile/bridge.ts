@@ -1,6 +1,7 @@
 // The phone's camera, virtualized: a harness build given `-scanFeed <url>` reads codes from here instead of its
 // camera (apps/newframe-mobile/src/ui/Scanner.tsx). What it reads is whatever the desktop app's windows show, decoded
 // from their rendered pixels, or a code the harness holds up.
+// Every route is under /<token>, the run's random token (in the loop file):
 //   GET  /frame    the code in view now (text), or 204: the phone reads it ten times a second
 //   POST /show     hold up codes (one per line; several play as a moving code, a frame every 100 ms)
 //   DELETE /show   put them down: the camera sees the desktop again
@@ -44,10 +45,12 @@ export class CameraBridge implements HarnessService<string> {
   private readonly port: number
   /** The desktop app's windows. */
   private readonly windows: () => Page[]
+  private readonly token: string
 
-  constructor(host: string, port: number, windows: () => Page[]) {
+  constructor(host: string, port: number, token: string, windows: () => Page[]) {
     this.host = host
     this.port = port
+    this.token = token
     this.windows = windows
   }
 
@@ -119,54 +122,73 @@ export class CameraBridge implements HarnessService<string> {
     }
   }
 
+  private answer(route: string, method: string, body: string): [status: number, type: string, text: string] {
+    const json = (): [number, string, string] => [200, 'application/json', JSON.stringify(this.status())]
+    if (route === '/frame' && method === 'GET') {
+      this.lookedAt = Date.now()
+      const frame = this.frame()
+      return [frame ? 200 : 204, 'text/plain', frame ?? '']
+    }
+    if (route === '/show' && method === 'POST') {
+      this.show(body.split('\n').map((line) => line.trim()))
+      return json()
+    }
+    if (route === '/show' && method === 'DELETE') {
+      this.putDown()
+      return json()
+    }
+    if (route === '/status') {
+      return json()
+    }
+    if (route === '/screen') {
+      return [
+        200,
+        'text/html',
+        `<!doctype html><body style="background:#fff;display:grid;place-items:center;height:100vh;margin:0"><img id="q" width="600"><script>setInterval(()=>{q.src='frame.svg?'+Date.now()},${MOVING_CODE_MS})</script>`
+      ]
+    }
+    return [404, 'text/plain', '']
+  }
+
+  /** The code in view drawn again, for a real phone's camera. Only a UR code is upper-cased (its QR alphanumeric mode). */
+  private async svg() {
+    this.lookedAt = Date.now()
+    const frame = this.frame()
+    return frame
+      ? QRCode.toString(/^ur:/i.test(frame) ? frame.toUpperCase() : frame, {
+          type: 'svg',
+          errorCorrectionLevel: 'L'
+        })
+      : undefined
+  }
+
   async start() {
     this.server = createServer((request, response) => {
       const url = new URL(request.url ?? '/', 'http://bridge')
-      if (url.pathname === '/frame' && request.method === 'GET') {
-        this.lookedAt = Date.now()
-        const frame = this.frame()
-        response.writeHead(frame ? 200 : 204, { 'content-type': 'text/plain' }).end(frame ?? '')
+      // Every route sits under the run's token: nothing else on this computer or its network can feed the phone.
+      if (!url.pathname.startsWith(`/${this.token}/`)) {
+        response.writeHead(404).end()
         return
       }
-      if (url.pathname === '/show' && request.method === 'POST') {
-        let body = ''
-        request.on('data', (chunk: Buffer) => (body += chunk.toString()))
-        request.on('end', () => {
-          this.show(body.split('\n').map((line) => line.trim()))
-          response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(this.status()))
-        })
-        return
-      }
-      if (url.pathname === '/show' && request.method === 'DELETE') {
-        this.putDown()
-        response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(this.status()))
-        return
-      }
-      if (url.pathname === '/status') {
-        response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(this.status()))
-        return
-      }
-      if (url.pathname === '/frame.svg') {
-        this.lookedAt = Date.now()
-        const frame = this.frame()
-        if (!frame) {
-          response.writeHead(204).end()
-          return
-        }
-        void QRCode.toString(frame.toUpperCase(), { type: 'svg', errorCorrectionLevel: 'L' }).then((svg) =>
-          response.writeHead(200, { 'content-type': 'image/svg+xml', 'cache-control': 'no-store' }).end(svg)
+      const route = url.pathname.slice(this.token.length + 1)
+      if (route === '/frame.svg') {
+        this.svg().then(
+          (svg) =>
+            svg
+              ? response
+                  .writeHead(200, { 'content-type': 'image/svg+xml', 'cache-control': 'no-store' })
+                  .end(svg)
+              : response.writeHead(204).end(),
+          () => response.writeHead(500).end()
         )
         return
       }
-      if (url.pathname === '/screen') {
-        response
-          .writeHead(200, { 'content-type': 'text/html' })
-          .end(
-            `<!doctype html><body style="background:#fff;display:grid;place-items:center;height:100vh;margin:0"><img id="q" width="600"><script>setInterval(()=>{q.src='/frame.svg?'+Date.now()},${MOVING_CODE_MS})</script>`
-          )
-        return
-      }
-      response.writeHead(404).end()
+      let body = ''
+      request.on('data', (chunk: Buffer) => (body += chunk.toString()))
+      request.on('end', () => {
+        const [status, type, text] = this.answer(route, request.method ?? 'GET', body)
+        response.writeHead(status, { 'content-type': type }).end(text)
+      })
     })
     const server = this.server
     await new Promise<void>((resolve, reject) => {
@@ -176,7 +198,7 @@ export class CameraBridge implements HarnessService<string> {
     this.running = true
     this.capture = this.look()
     const host = this.host.includes(':') ? `[${this.host}]` : this.host
-    return `http://${host}:${this.port}`
+    return `http://${host}:${this.port}/${this.token}`
   }
 
   async stop() {

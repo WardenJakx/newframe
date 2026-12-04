@@ -3,7 +3,7 @@ import { formatUnits, getAddress, id, zeroPadValue } from 'ethers'
 import { create } from 'zustand'
 
 import { CURRENCIES, currencyOfToken, tokenFor } from '../currencies.ts'
-import { getSetting, saveActivity, setSetting, type Account } from '../db.ts'
+import { getSetting, listActivity, saveActivity, setSetting, type Account } from '../db.ts'
 import { networks, type Network } from '../networks.ts'
 import { nodeProvider } from './node.ts'
 import { refreshLocal } from './queries.ts'
@@ -16,6 +16,35 @@ const CHUNKS_PER_SCAN = 5
 
 /** Networks still reading blocks from before the last scan: the phone is catching up after a long absence. */
 export const useCatchingUp = create<{ behind: number[] }>(() => ({ behind: [] }))
+
+/**
+ * Who paid a transfer received from `from`. A conversion is delivered by Flash's order contract, not by the payer: when
+ * one of this phone's accounts paid it (a payment it sent to this account in this currency, at or before the delivery),
+ * the payer is that account; otherwise the phone does not know who paid, and names no one.
+ */
+function payerOf(
+  network: Network,
+  from: string,
+  to: string,
+  currency: string,
+  amount: string,
+  paidAt: number
+) {
+  if (!network.flashContract || from.toLowerCase() !== network.flashContract.toLowerCase()) {
+    return from
+  }
+  const ours = listActivity().find(
+    (row) =>
+      row.kind === 'sent' &&
+      row.status !== 'failed' &&
+      row.counterparty === to.toLowerCase() &&
+      row.currency === currency &&
+      row.chainId === network.chainId &&
+      row.createdAt <= paidAt &&
+      Number(row.amount) <= Number(amount)
+  )
+  return ours?.account ?? ''
+}
 
 /**
  * One network: transfer logs of the currency tokens to any of the accounts, one call per chunk for all tokens and
@@ -52,19 +81,29 @@ async function scanNetwork(network: Network, accounts: Account[]) {
         // A zero-value transfer is noise anyone can send; it is not a payment.
         if (currency && BigInt(log.data) > 0n) {
           found += 1
+          const account = getAddress(`0x${log.topics[2].slice(26)}`)
+          const amount = formatUnits(BigInt(log.data), tokenFor(currency, network.chainId).decimals)
+          // When it was paid, not when this phone noticed.
+          const createdAt = await blockTime(log.blockNumber)
           saveActivity({
             id: `${log.transactionHash}:${log.index}`,
             kind: 'received',
-            account: getAddress(`0x${log.topics[2].slice(26)}`),
-            counterparty: getAddress(`0x${log.topics[1].slice(26)}`),
-            amount: formatUnits(BigInt(log.data), tokenFor(currency, network.chainId).decimals),
+            account,
+            counterparty: payerOf(
+              network,
+              getAddress(`0x${log.topics[1].slice(26)}`),
+              account,
+              currency,
+              amount,
+              createdAt
+            ),
+            amount,
             currency,
             chainId: network.chainId,
             note: '',
             status: 'sent',
             detail: JSON.stringify({ hash: log.transactionHash }),
-            // When it was paid, not when this phone noticed.
-            createdAt: await blockTime(log.blockNumber)
+            createdAt
           })
         }
       }

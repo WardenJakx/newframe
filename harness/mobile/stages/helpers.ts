@@ -3,7 +3,7 @@ import { TypedDataEncoder, formatUnits } from 'ethers'
 
 import { readHarnessPassword } from '../../newframe/core/config.ts'
 import { closeMoveToPhone, showMoveToPhone } from '../desktop.ts'
-import { accounts, main, tokenBalance } from '../fixtures.ts'
+import { main, tokenBalance } from '../fixtures.ts'
 import type { MobileContext } from '../types.ts'
 
 /** The stand-in read through the client the app uses, so its answers are checked against the real wire schema. */
@@ -39,7 +39,7 @@ export const control = (context: MobileContext, name: string, body: Record<strin
   })
 
 /** The accounts the desktop moves to the phone, by their names there. */
-export const MOVED = Object.keys(accounts)
+export const movedNames = (context: MobileContext) => context.moved.map((account) => account.name)
 
 /**
  * Scans the desktop's moving code with the phone: Import from Newframe (on Welcome, or from Accounts) reads it through
@@ -59,13 +59,13 @@ export async function scanDesktopCode({ phone, target, bridge }: MobileContext) 
 /** The accounts moved from the desktop without the import stage's checks, so any stage can run on a fresh install. */
 export async function importFromDesktop(context: MobileContext) {
   const { phone } = context
-  await showMoveToPhone(context, MOVED, 'move-to-phone-again')
+  await showMoveToPhone(context, movedNames(context), 'move-to-phone-again')
   try {
     await scanDesktopCode(context)
     await phone.fill('id=import-password', readHarnessPassword())
     await phone.tap('Unlock')
     await phone.waitForText(/Ready to import/)
-    await phone.tap(`Import ${MOVED.length} accounts`)
+    await phone.tap(`Import ${context.moved.length} accounts`)
     await phone.waitForText(/Pay with Face ID/, 60_000)
     phone.tell('Look at the phone to turn on Face ID')
     await phone.tap('Turn on Face ID')

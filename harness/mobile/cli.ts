@@ -2,6 +2,7 @@
 //   bun run mobile status                        the loop's state and what the phone's camera sees
 //   bun run mobile phone <agent-device args…>    any agent-device command on the loop's phone and session
 //   bun run mobile launch                        start the phone app again with the loop's launch arguments
+//   bun run mobile reload                        rebuild the phone app, install it over the old one (its data kept), launch
 //   bun run mobile desktop shot <file.png>       screenshot the desktop tray (`desktop aria` prints its ARIA snapshot)
 //   bun run mobile desktop click <role> <name>   press a control in the desktop tray by its role and name
 //   bun run mobile desktop fill <label> <text>   type into a desktop tray field by its label
@@ -13,6 +14,8 @@ import path from 'node:path'
 import { agentDevice, APP_ID, launchArgs } from './driver.ts'
 
 type LoopState = {
+  device: string
+  pid: number
   agentDevice: string[]
   launchArguments: Record<string, string>
   bridge: string
@@ -20,13 +23,20 @@ type LoopState = {
 }
 
 const loopFile = path.resolve(import.meta.dirname, '../../node_modules/.newframe-mobile-loop.json')
+const noLoop = 'No dev loop is running in this checkout: start one with bun run dev:mobile'
 const state = (() => {
   try {
     return JSON.parse(readFileSync(loopFile, 'utf8')) as LoopState
   } catch {
-    throw new Error(`No dev loop is running in this checkout: start one with bun run dev:mobile`)
+    throw new Error(noLoop)
   }
 })()
+// A loop killed before it cleaned up leaves its file behind.
+try {
+  process.kill(state.pid, 0)
+} catch {
+  throw new Error(`${noLoop} (the loop file names process ${state.pid}, which has ended)`)
+}
 const [command, ...rest] = process.argv.slice(2)
 
 function phone(...args: string[]) {
@@ -65,6 +75,24 @@ if (command === 'status') {
   phone(...rest)
 } else if (command === 'launch') {
   phone('open', APP_ID, '--relaunch', ...launchArgs(state.launchArguments))
+} else if (command === 'reload') {
+  // A Simulator build: the app's data stays, so a phone edit is tried on the accounts already imported.
+  const appDir = path.resolve(import.meta.dirname, '../../apps/newframe-mobile')
+  const built = spawnSync('bun', ['./scripts/build.ts', 'simulator'], { cwd: appDir, stdio: 'inherit' })
+  const installed =
+    built.status === 0 &&
+    spawnSync(
+      'xcrun',
+      ['simctl', 'install', state.device, path.join(appDir, 'build/simulator/Newframe.app')],
+      {
+        stdio: 'inherit'
+      }
+    ).status === 0
+  if (installed) {
+    phone('open', APP_ID, '--relaunch', ...launchArgs(state.launchArguments))
+  } else {
+    process.exitCode = 1
+  }
 } else if (command === 'desktop') {
   await desktop(rest[0], rest.slice(1))
 } else if (command === 'show') {
