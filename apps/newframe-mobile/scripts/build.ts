@@ -2,9 +2,11 @@
 //   simulator        harness build for the iOS Simulator (sh.newframe.mobile.harness)
 //   device-harness   harness build for a connected iPhone, for the phone run with a person present
 //   device           release build with the real configuration: live Flash and public network nodes
+// The app lands in build/<target>/Newframe.app.
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
 import path from 'node:path'
 
 /** Only harness code carries this string; a release bundle that contains it fails the build. */
@@ -22,6 +24,22 @@ if (!(target in targets)) {
 }
 const { sdk, destination, harness } = targets[target]
 const appDir = path.resolve(import.meta.dirname, '..')
+
+// Xcode's output is shared by every checkout: one DerivedData per target, and one module cache, where Xcode keeps its
+// own. A build takes the target's lock, so checkouts building the same target wait for each other.
+const shared = path.join(homedir(), 'Library/Developer/Xcode/DerivedData')
+const derivedData = path.join(shared, `newframe-${target}`)
+if (!process.argv.includes('--locked')) {
+  mkdirSync(shared, { recursive: true })
+  const locked = spawnSync(
+    'lockf',
+    ['-k', `${derivedData}.lock`, 'bun', import.meta.filename, target, '--locked'],
+    {
+      stdio: 'inherit'
+    }
+  )
+  process.exit(locked.status ?? 1)
+}
 const env = { ...process.env, EXPO_PUBLIC_NEWFRAME_HARNESS: harness ? '1' : '0' }
 
 function run(command: string, args: string[], cwd: string) {
@@ -45,7 +63,6 @@ if (!existsSync(stampFile) || readFileSync(stampFile, 'utf8') !== stamp) {
   writeFileSync(stampFile, stamp)
 }
 
-const derivedData = path.join(appDir, 'build', target)
 run(
   'xcodebuild',
   [
@@ -61,6 +78,7 @@ run(
     destination,
     '-derivedDataPath',
     derivedData,
+    `MODULE_CACHE_DIR=${path.join(shared, 'ModuleCache.noindex')}`,
     ...(sdk === 'iphoneos'
       ? ['-allowProvisioningUpdates', 'CODE_SIGN_STYLE=Automatic', 'DEVELOPMENT_TEAM=ZTPJ98SJ2Z']
       : []),
@@ -69,9 +87,14 @@ run(
   appDir
 )
 
-const app = path.join(derivedData, 'Build', 'Products', `Release-${sdk}`, 'Newframe.app')
-const bundle = readFileSync(path.join(app, 'main.jsbundle'))
+const built = path.join(derivedData, 'Build', 'Products', `Release-${sdk}`, 'Newframe.app')
+const bundle = readFileSync(path.join(built, 'main.jsbundle'))
 if (bundle.includes(HARNESS_SENTINEL) !== harness) {
   throw new Error(`${target}: the bundle ${harness ? 'lacks' : 'carries'} the harness seam`)
 }
+// This checkout's own copy, taken under the lock: the shared product is the last checkout's to build.
+const app = path.join(appDir, 'build', target, 'Newframe.app')
+rmSync(path.dirname(app), { recursive: true, force: true })
+mkdirSync(path.dirname(app), { recursive: true })
+cpSync(built, app, { recursive: true, verbatimSymlinks: true })
 console.log(app)

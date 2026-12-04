@@ -145,14 +145,7 @@ if (!values['no-build']) {
 const target = {
   device,
   isSimulator,
-  appPath: path.join(
-    appDir,
-    'build',
-    build,
-    'Build/Products',
-    isSimulator ? 'Release-iphonesimulator' : 'Release-iphoneos',
-    'Newframe.app'
-  ),
+  appPath: path.join(appDir, 'build', build, 'Newframe.app'),
   listenHost,
   phoneHost,
   macHost,

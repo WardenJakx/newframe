@@ -7,7 +7,9 @@ lint refuses literal colours and sizes, imports from other apps, and Keychain ac
 ## Builds
 
 Each build embeds its JavaScript bundle. The native project (`ios/`, not committed) is regenerated when
-`app.config.ts`, `package.json` or the build kind changes.
+`app.config.ts`, `package.json` or the build kind changes. Xcode's output is shared by every checkout, one folder per
+build kind (`~/Library/Developer/Xcode/DerivedData/newframe-<kind>`, a lock per kind so checkouts take turns); each
+build copies its app to this checkout's `build/<kind>/Newframe.app` (not committed).
 
 | Command (from this folder)     | What                                                             | Identity                                |
 | ------------------------------ | ---------------------------------------------------------------- | --------------------------------------- |
@@ -23,7 +25,7 @@ Install the release build on a connected iPhone:
 
 ```sh
 bun run build:device
-xcrun devicectl device install app --device <iPhone UDID> build/device/Build/Products/Release-iphoneos/Newframe.app
+xcrun devicectl device install app --device <iPhone UDID> build/device/Newframe.app
 ```
 
 ## Tests

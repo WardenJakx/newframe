@@ -148,6 +148,13 @@ export class MobileDriver implements HarnessService<void> {
     return this.command('press', this.selector(target), '--settle')
   }
 
+  /** Taps a list row by its title: a row's label reads its title, then its details (`Savings, Can send, $2,908.30`). */
+  async tapRow(title: string) {
+    const row = new RegExp(`(@e\\d+)\\S* \\[button\\] "${title}(, [^"]*)?"`)
+    const ref = row.exec(await this.waitForText(row))?.[1] ?? ''
+    return this.command('press', ref, '--settle')
+  }
+
   /**
    * Taps something that opens a screen and waits for it. If the screen did not change and the target is still there,
    * the press was lost: it is pressed once more.

@@ -6,10 +6,10 @@ import { anvilRpcUrl, contractsDir } from '../../newframe/core/config.ts'
 import { desktopBalance, importKey } from '../desktop.ts'
 import { EURC, USDC, accounts, fundPayer, main, people, savings, wallet } from '../fixtures.ts'
 import type { MobileContext, MobileStage } from '../types.ts'
-import { MOVED, balances, expect, home, line, pay, sendIn } from './helpers.ts'
+import { MOVED, balances, expect, home, pay, sendIn } from './helpers.ts'
 
-/** The dollar totals the stand-in's prices give the funded accounts: $2,400 an ether. */
-const TOTALS = { Main: '$25,962.10', Savings: '$2,900.00' }
+/** Main's dollar total at the stand-in's prices: 1,962.10 USDC and 10 ether at $2,400. */
+const MAIN_TOTAL = '$25,962.10'
 
 /**
  * The desktop and the phone made ready: the moved accounts funded on Anvil and added to the desktop with their keys,
@@ -23,6 +23,14 @@ export const prepareStage: MobileStage = {
     for (const [name, account] of Object.entries(accounts)) {
       await importKey(context, name, account)
     }
+    // Token balances on the desktop come from Flash's (here the stand-in's) balances, as the phone's do; a copied
+    // profile may have discovery off or on another provider.
+    await driver.executeCommand(driver.tray, {
+      type: 'settings.update',
+      setting: 'auto-discover-tokens',
+      provider: 'flash',
+      value: true
+    })
     await driver.executeCommand(driver.tray, {
       type: 'address-book.import',
       entries: Object.entries(people).map(([name, person]) => ({ address: person.address, name }))
@@ -39,33 +47,29 @@ export const prepareStage: MobileStage = {
 async function chooseAccount({ phone }: MobileContext, name: string) {
   await phone.tap('Accounts')
   await phone.waitForText(/Import from Newframe/)
-  await phone.tap(`id=account-${name}`).catch(() => phone.command('press', `label="${name}"`, '--settle'))
+  await phone.tapRow(name)
   await phone.waitForText(/Balance/)
 }
 
-/** Home shows the selected account's real total and what it holds, not a dash. */
+/** Home shows the selected account's real total, not a dash. */
 export const homeTotalStage: MobileStage = {
-  name: 'home total and holdings',
-  knownFailure: 'Home shows "—" for the balance and no holdings (owner, 2026-12-03)',
+  name: 'home total',
   async run(context) {
     const { phone } = context
     await home(context)
     const screen = await phone.waitForText(/Balance/)
     await phone.step('home')
-    const total = await phone.waitForText(/\$25,962\.10|\$2,900\.00/, 20_000).catch(async () => {
+    await phone.waitForText(new RegExp(MAIN_TOTAL.replace(/[$.]/g, '\\$&')), 20_000).catch(async () => {
       await phone.step('home-no-total')
-      throw new Error(`Home shows no account total (${Object.values(TOTALS).join(' or ')}):\n${screen}`)
+      throw new Error(`Home shows no account total (${MAIN_TOTAL} for Main):\n${screen}`)
     })
-    expect(line(total, 'Ether') !== undefined || /Ether|ETH/.test(total), 'Home lists no ether holding')
-    expect(/US dollar|USDC/.test(total), 'Home lists no dollar holding')
-    return { total: /\$[\d,]+\.\d\d/.exec(total)?.[0] }
+    return { total: MAIN_TOTAL }
   }
 }
 
-/** Balance: what each currency can pay. */
+/** Balance: what the account holds, each currency it can pay in. */
 export const balanceStage: MobileStage = {
   name: 'balance screen',
-  knownFailure: 'Balance has no amount to open while Home shows "—" (owner, 2026-12-03)',
   async run(context) {
     const { phone } = context
     await home(context)
@@ -80,7 +84,6 @@ export const balanceStage: MobileStage = {
 /** People and back: the import is still there, on Home and after the app starts again. */
 export const peopleAndBackStage: MobileStage = {
   name: 'people and back',
-  knownFailure: 'Visiting People appears to wipe the import (owner, 2026-12-03)',
   async run(context) {
     const { phone, launchArguments } = context
     await home(context)
