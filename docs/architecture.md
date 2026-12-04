@@ -294,13 +294,4 @@ Most of the endgame is restructuring. These change what Newframe does:
 | `features/accounts/main/index.ts` (2,600 lines: accounts, requests, signing, fees, history)                                                                               | `core/services/accounts` plus pieces to gateway, vault, transactions |
 | `core/state/store` (one store, about 100 mutators open to every holder)                                                                                                   | `core/state`, with each piece owned as above                         |
 | `app/renderer`, every `features/*/renderer`, `shared/renderer`                                                                                                            | `trays`                                                              |
-| `scripts/check-architecture.ts`                                                                                                                                           | Deleted as each rule becomes a compile error                         |
-
-## Names in the code today
-
-The code predates the glossary. Counts are occurrences outside tests.
-
-| Glossary term   | Code says                                       | Occurrences |
-| --------------- | ----------------------------------------------- | ----------- |
-| Tray, main tray | `renderer` in folder, tsconfig and script names | About 450   |
-| Request source  | `origin` for any request source, not just dapps | About 1,200 |
+| `apps/newframe/scripts/check-architecture.ts`                                                                                                                             | Deleted as each rule becomes a compile error                         |

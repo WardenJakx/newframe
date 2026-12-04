@@ -35,3 +35,6 @@ apps/newframe-extension/.cache
 .env
 packages/desktop-api/dist
 packages/network/dist
+
+# Component preview fixtures (bun run newframe preview:component)
+apps/newframe/.component-preview

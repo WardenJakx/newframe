@@ -332,10 +332,44 @@ const preferNativeElement = {
   }
 }
 
+// Harness automation drives trays as a person would: by role and accessible name.
+// A control it cannot reach that way gets an accessible name in the tray instead.
+const CLASS_SELECTOR = /(?:^|[\s>+~,(])\.[_a-zA-Z-]|\[class[~*^$|]?=/
+
+const noClassSelectorLocator = {
+  meta: {
+    type: 'problem',
+    docs: { description: 'Locate tray controls by role and name, not CSS classes.' },
+    schema: [],
+    messages: {
+      classSelector:
+        'Locate by role and accessible name (getByRole); give the control an accessible name in the tray instead of selecting its class.'
+    }
+  },
+  create(context) {
+    return {
+      CallExpression(node) {
+        const [selector] = node.arguments
+        if (node.callee.type !== 'MemberExpression' || node.callee.property.name !== 'locator' || !selector) {
+          return
+        }
+        let text = selector.type === 'Literal' ? selector.value : undefined
+        if (selector.type === 'TemplateLiteral') {
+          text = selector.quasis.map((quasi) => quasi.value.cooked).join('')
+        }
+        if (typeof text === 'string' && CLASS_SELECTOR.test(text)) {
+          context.report({ node: selector, messageId: 'classSelector' })
+        }
+      }
+    }
+  }
+}
+
 export default {
   meta: { name: 'newframe', version: '0.0.0' },
   rules: {
     'ime-safe-key-handler': imeSafeKeyHandler,
+    'no-class-selector-locator': noClassSelectorLocator,
     'no-component-root-margin': noComponentRootMargin,
     'prefer-native-element': preferNativeElement
   }

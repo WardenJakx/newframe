@@ -86,27 +86,9 @@ Load `apps/newframe-extension/dist` as an unpacked extension in Chrome, Brave, o
 
 To enable wallet portfolio discovery, enable token auto-discovery with Flash in Newframe settings, or add a Zerion API key and enable it with Zerion. Only one provider is active at a time.
 
-### Shared dependencies
-
-Shared third-party versions live in `workspaces.catalog` in the root `package.json`.
-Use `"catalog:"` for these dependencies in workspace manifests, including development
-and peer dependencies. Keep internal packages on `"workspace:*"`.
-Update a shared version in the catalog, then run `bun install` to refresh `bun.lock`.
-Use `bun add <package> --catalog` from a workspace to add a catalog dependency.
-
 ### Development checks
 
-Run `bun run verify` after installing dependencies in a clean checkout. It checks
-formatting, generates shared UI declarations and styles during typechecking, then
-runs typed lint, Knip, and tests.
-
-Run `bun run typecheck` and `bun run test`.
-Standalone `bun run lint` needs current build/typecheck artifacts, so run
-`bun run typecheck` first when those are missing or stale. Lint shows warnings and
-reports unused suppression comments as errors. `bun run lint:warn` is an alias for
-`bun run lint`; `bun run lint:fix` applies fixes.
-`bun fmt` handles formatting with `bun run format`;
-`bun run format:check` checks formatting without writing files.
+`bun run verify` runs every check: formatting, typecheck, lint, Knip, and tests. Git hooks run them on commit and push.
 
 ## Project surfaces
 
@@ -114,10 +96,3 @@ reports unused suppression comments as errors. `bun run lint:warn` is an alias f
 - [`apps/newframe-extension`](apps/newframe-extension/README.md) - browser extension that injects a Newframe-connected provider.
 - [`skills/newframe`](skills/README.md) - installable Newframe CLI skill for Codex and Claude Code.
 - `packages` - shared libraries used by the app surfaces.
-
-The Newframe harness also deploys Safe 1.5.0 contracts on Anvil and starts a local
-Safe service on port 8423. It supports queue inspection and owner confirmations for
-existing fixture proposals. Deployment receipts supply the watched address;
-no Safe backend containers or user keys are needed. `NEWFRAME_LOCAL_SAFE_PORT`
-overrides that port. The visual harness imports the Safe, refreshes its paginated
-queue, inspects a proposal, then removes the account and restores the selection.

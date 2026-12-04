@@ -163,48 +163,6 @@ Install the [Newframe skill](../../skills/README.md) for Codex or Claude Code. I
 
 To enable wallet portfolio discovery, enable token auto-discovery with Flash in Newframe settings, or add a Zerion API key and enable it with Zerion. Only one provider is active at a time.
 
-## Architecture boundaries
-
-Newframe uses one typed operation catalog in `src/app/contracts/operations.ts`. A command expresses an
-intent and returns only the generic `CommandResult` acknowledgement. If a tray needs data, it
-must issue a typed query with a query-specific result, or observe canonical projected state. Do not
-add command-specific result maps, generic tray RPC channels, or tray-owned mirrors of
-main-process truth.
-
-Transaction requests retain their original intent in main-owned canonical state. Fee edits and fee
-notice dismissal live in the existing request view provider until that view unmounts. Final
-`request.approve` carries only explicit fee or nonce adjustments; main validates the complete candidate
-before one canonical update and the existing signing flow. Warning confirmation resumes the accepted
-canonical candidate. Fee presets persist independently through `settings.update`, without editing a
-request. Automatic fee updates remain visible until the user starts a local fee draft.
-
-Main-process handlers validate and authorize input, then delegate to a focused feature service.
-Feature services own policy and canonical mutation through narrow ports. Callback APIs, filesystem
-access, Electron APIs, RPC clients, and other runtime details belong under `src/platform`; any
-callback-to-Promise bridge must settle once and reject pending work during shutdown. The removed
-`walletWorkflows` facade and generic `src/platform/operations/workflows.ts` or
-`src/platform/operations/sideTrayTransactions.ts` helpers must not be recreated or imported; cohesive
-orchestration belongs to its feature service or infrastructure adapter.
-
-For example, `chain.remove` is a generic-acknowledgement command handled by the chain service,
-while `token.lookup` is a typed query handled by the token service and its provider adapter. The
-visual reset harness may retain `chain.remove` and `origin.remove` commands because those are
-real state-changing intents, not private reset shortcuts. Provider account requests depend on the
-`AccountRequestPort` interface supplied by composition; they do not use a deferred global port.
-
-Tray dependencies flow one way from `src/app/renderer` composition into feature trays.
-Feature trays never import app tray state, notification contexts, or other app modules.
-App composition constructs focused feature capabilities around the typed host; feature controllers
-receive those capabilities and pass plain models, named events, and narrowly scoped clipboard or
-image capabilities to prop-driven views. Presentational components do not import the raw tray
-IPC link. Tray entry points retain document-event wiring and create each window's state
-connection, while platform composition retains host-specific adapters such as updater responses.
-
-Each tray root creates its own Zustand store with `createTrayStateStore` and supplies it via
-`TrayStateProvider`. Stores and clients are scoped instances, not resettable module singletons.
-Canonical main-process projections remain the source of shared state; tray-local UI stores own
-only transient interaction state such as an open menu or selected section.
-
 ## Related
 
 - [Root project README](../../README.md) - overall Newframe overview and monorepo map.

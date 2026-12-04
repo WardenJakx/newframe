@@ -106,16 +106,7 @@ Like every other test here, a unit test replaces none of our own parts.
 
 ## Code checks
 
-Rules about how code is written are enforced on the source, not by tests.
-
-| Check              | Enforces                                                                                                                                                            |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Types              | Message and state shapes agree on both sides of every boundary                                                                                                      |
-| Package boundaries | The allowed imports in [architecture.md](architecture.md#layout): trays never import the core, only the gateway reaches the vault, features never import each other |
-| Lint               | Trays use the shared design system: no hard-coded colours, spacing or one-off components. General correctness rules                                                 |
-| Unused code        | Nothing is exported or kept only for a test                                                                                                                         |
-| Formatting         | One style                                                                                                                                                           |
-| Build output       | No test code or virtual service ships in the desktop app or extension                                                                                               |
+Rules about how code is written are enforced on the source, not by tests: types, `apps/newframe/scripts/check-architecture.ts`, lint (including the custom rules in `apps/newframe/scripts/oxlint-plugin-newframe.mjs`), Knip, formatting, and the build-output check.
 
 ## What a change needs
 
@@ -129,10 +120,3 @@ Rules about how code is written are enforced on the source, not by tests.
 | A new hash, encoding or decoding            | Unit tests                                                                            |
 | A change to how a tray looks                | Nothing new; review the screenshots                                                   |
 | A bug fix                                   | A case in the boundary suite that should have caught it, or an integration test step  |
-
-## When they run
-
-- **Every change:** code checks, boundary tests, unit tests.
-- **Every change that can affect the desktop app:** the visual harness.
-
-Today the first set runs from hooks on the developer's computer before a commit or push, and the visual harness is started by hand. No shared runner checks a change after it is pushed.

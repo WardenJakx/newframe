@@ -1,6 +1,6 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
 
@@ -9,10 +9,51 @@ import { chromium, type Browser, type Page } from 'playwright-core'
 import { browserPolyfills } from './browser-polyfills.ts'
 
 const appDir = resolve(import.meta.dir, '..')
+const repositoryRoot = resolve(appDir, '../..')
+const fixtureDirectory = join(appDir, '.component-preview')
 const usage = `Usage: bun run newframe preview:component /absolute/fixture.tsx
   [--screenshot /absolute/output.png] [--check /absolute/check.ts]
   [--width 420] [--height 900] [--browser /absolute/chromium]
-Without --screenshot, serves until Ctrl-C. --check requires --screenshot.`
+The fixture default-exports a component and lives in ${fixtureDirectory} (gitignored),
+so it typechecks against this checkout. Without --screenshot, serves until Ctrl-C.
+--check default-exports async (page: Page) => void and requires --screenshot; await async
+state with Playwright locators. Look at the PNG before reporting it: it is evidence for the
+fixture's rendering only, not for wallet services, Electron, or live accounts.`
+
+/** Rules the type checker cannot see. Each returns a message for an offending fixture. */
+export function fixtureViolations(source: string): string[] {
+  const rules: [RegExp, string][] = [
+    [
+      /\bas\s+(?:never|any)\b|:\s*any\b/,
+      'Fixtures build real props with `satisfies`; no `any` or `as never` fakes.'
+    ],
+    [
+      /from\s+['"][^'"]*styled-system\/(?:css|jsx|patterns|recipes)['"]/,
+      'Panda does not scan fixtures, so their Panda styles render unstyled. Use inline styles.'
+    ]
+  ]
+  return rules.filter(([pattern]) => pattern.test(source)).map(([, message]) => message)
+}
+
+async function typecheckFixture(fixture: string, directory: string) {
+  const config = join(directory, 'tsconfig.json')
+  await writeFile(
+    config,
+    JSON.stringify({
+      extends: join(appDir, 'tsconfig.renderer.json'),
+      include: [join(appDir, 'src/types/**/*.d.ts'), join(appDir, 'generated/**/*.ts')],
+      files: [fixture]
+    })
+  )
+  const check = Bun.spawn([process.execPath, 'check', '-p', config, '--no-pretty'], {
+    cwd: repositoryRoot,
+    stdout: 'inherit',
+    stderr: 'inherit'
+  })
+  if ((await check.exited) !== 0) {
+    throw new Error('Fixture has type errors. A screenshot is not type evidence; fix them first.')
+  }
+}
 
 async function main() {
   const { values, positionals } = parseArgs({
@@ -66,6 +107,13 @@ async function main() {
       throw new Error(`File not found: ${path}`)
     }
   }
+  if (!resolve(fixture).startsWith(fixtureDirectory + sep)) {
+    throw new Error(`Put the fixture in ${fixtureDirectory} so it builds against this checkout.`)
+  }
+  const violations = fixtureViolations(await Bun.file(fixture).text())
+  if (violations.length) {
+    throw new Error(`Fixture rejected:\n${violations.join('\n')}`)
+  }
 
   const directory = await mkdtemp(join(tmpdir(), 'newframe-component-preview-'))
   const stopped = new AbortController()
@@ -81,6 +129,7 @@ async function main() {
   process.once('SIGINT', stop)
   process.once('SIGTERM', stop)
   try {
+    await typecheckFixture(fixture, directory)
     for (const script of ['ui:build', 'styles:generate']) {
       stopped.signal.throwIfAborted()
       child = Bun.spawn([process.execPath, 'run', script], {
@@ -133,6 +182,11 @@ createRoot(document.getElementById('preview')).render(<Preview />)
         {
           name: 'preview-imports',
           setup(build) {
+            build.onResolve({ filter: /^bun:test$/ }, ({ importer }) => {
+              throw new Error(
+                `${importer} imports bun:test, which cannot run in a browser. Build the fixture from production modules, not test fakes.`
+              )
+            })
             build.onResolve({ filter: /^[^./]/ }, ({ path, importer }) => {
               if (isAbsolute(path) || path.includes(':')) {
                 return
