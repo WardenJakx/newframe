@@ -165,10 +165,18 @@ export class MobileDriver implements HarnessService<void> {
     await this.command('wait', 'stable', '500', '10000')
   }
 
+  /**
+   * A press as agent-device settles it, for at most 2 s: what follows waits for what it needs, and the next tap for a
+   * settled screen, so a screen that never goes quiet (the scanner, a quote counting down) need not hold it for 10 s.
+   */
+  private press(selector: string) {
+    return this.command('press', selector, '--settle', '--timeout', '2000')
+  }
+
   /** Taps by accessibility label, or by `id=` for a testID, once the target is present and the screen settled. */
   async tap(target: string) {
     await this.settledOn(target)
-    return this.command('press', this.selector(target), '--settle')
+    return this.press(this.selector(target))
   }
 
   /** Taps a list row by its title: a row's label reads its title, then its details (`Savings, Can send, $2,908.30`). */
@@ -180,7 +188,7 @@ export class MobileDriver implements HarnessService<void> {
       await this.command('wait', 'stable', '1000', '15000')
       const label = row.exec(await this.snapshot())?.[1] ?? title
       try {
-        return await this.command('press', `role=button label="${label}"`, '--settle')
+        return await this.press(`role=button label="${label}"`)
       } catch (error) {
         if (attempt === 3) {
           throw error
@@ -244,7 +252,7 @@ export class MobileDriver implements HarnessService<void> {
       await this.settledOn(amount[0])
     }
     for (const key of amount) {
-      await this.command('press', this.selector(key), '--settle')
+      await this.press(this.selector(key))
     }
   }
 

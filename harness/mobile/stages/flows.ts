@@ -129,7 +129,7 @@ export const peopleAndBackStage: MobileStage = {
     await home(context)
     await phone.step('home-before-people')
     await phone.tap('id=tab-people')
-    const list = await phone.waitForText(/Maya|New person/)
+    const list = await phone.waitForText(/\[button\] "New person"/)
     await phone.step('people')
     for (const name of Object.keys(people)) {
       expect(list.includes(name), `People does not list ${name}, from the desktop's address book`)
@@ -240,7 +240,7 @@ export const convertToOwnAccountStage: MobileStage = {
     await phone.tap('Next: pay with')
     await phone.waitForText(/\$3\./, 30_000)
     await phone.tap('id=pay-with-USDC')
-    const review = await phone.waitForText(/receives at least/)
+    const review = await phone.waitForText(/"receives at least"/)
     await phone.step('review-convert-to-savings')
     const youPay = field(review, 'You pay')
     await pay(context)

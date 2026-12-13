@@ -18,6 +18,7 @@ import {
 } from '../fixtures.ts'
 import type { MobileContext, MobileStage } from '../types.ts'
 import {
+  allowCamera,
   balances,
   control,
   expect,
@@ -112,7 +113,7 @@ export const payConversionStage: MobileStage = {
     await phone.waitForText(/\$22\./, 30_000)
     await phone.step('pay-with')
     await phone.tap('id=pay-with-USDC')
-    const review = await phone.waitForText(/receives at least/)
+    const review = await phone.waitForText(/"receives at least"/)
     await phone.step('review-converting')
     // Review shows who and how much; the order's fields are only behind Details.
     const reviewSheet = review.slice(review.indexOf('review-name') > 0 ? review.indexOf('review-name') : 0)
@@ -227,7 +228,7 @@ export const submitAnswerLostStage: MobileStage = {
     await phone.tap('Next: pay with')
     await phone.waitForText(/\$2\./, 30_000)
     await phone.tap('id=pay-with-USDC')
-    await phone.waitForText(/receives at least/)
+    await phone.waitForText(/"receives at least"/)
     await control(context, 'lose-submit-answer')
     await pay(context)
     await phone.waitForText(/Theo received/, 90_000)
@@ -407,7 +408,7 @@ export const receiveStage: MobileStage = {
     const { phone } = context
     await home(context)
     await phone.tap('Activity')
-    await phone.waitForText(/Activity/)
+    await phone.waitForText(/\[text\] "Activity"/)
     const sent = Date.now()
     await payMain(context.anvilRpcUrl, people.Maya, '25')
     const activity = await phone.waitForText(/\+\$25\.00/, 15_000)
@@ -448,7 +449,7 @@ export const belowFloorStage: MobileStage = {
       await phone.tap('Next: pay with')
       await phone.waitForText(/\$11\./, 30_000)
       await phone.tap('id=pay-with-USDC')
-      await phone.waitForText(/receives at least/)
+      await phone.waitForText(/"receives at least"/)
       await pay(context)
       await phone.waitForText(/did not go through/, 90_000)
       await phone.step('could-not-send')
@@ -489,7 +490,7 @@ export const belowFloorStage: MobileStage = {
       await phone.tap('Next: pay with')
       await phone.waitForText(/Ξ0\./, 30_000)
       await phone.tap('id=pay-with-ETH')
-      await phone.waitForText(/receives at least/)
+      await phone.waitForText(/"receives at least"/)
       await pay(context)
       // Wrap and approval run first: leave the Sending screen, and Recent shows the payment as Sending.
       await phone.waitForText(/Sending to Sam/, 10_000)
@@ -573,7 +574,7 @@ export const screensStage: MobileStage = {
       await phone.tap('Next: pay with')
       await phone.waitForText(/\$1\./, 30_000)
       await phone.tap('id=pay-with-USDC')
-      await phone.waitForText(/receives at least/)
+      await phone.waitForText(/"receives at least"/)
       await pay(context)
       await phone.waitForText(/Sending to Theo/, 10_000)
       await phone.tap('Close')
@@ -603,7 +604,7 @@ export const screensStage: MobileStage = {
 
     await home(context)
     await phone.tap('Scan')
-    await phone.acceptAlert()
+    await allowCamera(context)
     await phone.waitForText(/Point at a Newframe or wallet code/)
     await phone.step('scan')
 

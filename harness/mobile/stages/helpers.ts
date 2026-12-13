@@ -41,15 +41,23 @@ export const control = (context: MobileContext, name: string, body: Record<strin
 /** The accounts the desktop moves to the phone, by their names there. */
 export const movedNames = (context: MobileContext) => context.moved.map((account) => account.name)
 
+/** Answers the camera permission when one can be up: only the phone's own camera asks, never the camera bridge's feed. */
+export async function allowCamera({ phone, target }: MobileContext) {
+  if (!target.feedOnPhone) {
+    await phone.acceptAlert()
+  }
+}
+
 /**
  * Scans the desktop's moving code with the phone: Import from Newframe (on Welcome, or from Accounts) reads it through
  * the camera bridge, from the desktop window's pixels. Waits for the password screen.
  */
-export async function scanDesktopCode({ phone, target, bridge }: MobileContext) {
+export async function scanDesktopCode(context: MobileContext) {
+  const { phone, target, bridge } = context
   bridge.putDown()
   await phone.tap('Import from Newframe')
   // The camera permission, asked the first time when the phone's own camera reads the code.
-  await phone.acceptAlert()
+  await allowCamera(context)
   if (!target.feedOnPhone) {
     phone.tell('Hold the phone up to this Mac’s screen so its camera reads the moving code')
   }
