@@ -5,7 +5,7 @@
 // The app lands in build/<target>/Newframe.app.
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -27,16 +27,17 @@ if (!(target in targets)) {
 }
 const { sdk, destination, harness } = targets[target]
 const appDir = path.resolve(import.meta.dirname, '..')
+const repoDir = path.resolve(appDir, '../..')
 
 // Xcode's output is shared by every checkout: one DerivedData per target, and one module cache, where Xcode keeps its
-// own. A build holds two locks: this checkout's, since every kind regenerates the same ios/ project here, and the
+// own. A build holds two locks: this checkout's, since every kind builds from this checkout's ios/ project, and the
 // target's, so checkouts building the same target wait for each other.
 const shared = path.join(homedir(), 'Library/Developer/Xcode/DerivedData')
 const derivedData = path.join(shared, `newframe-${target}`)
 if (!process.argv.includes('--locked')) {
   mkdirSync(shared, { recursive: true })
   mkdirSync(path.join(appDir, 'build'), { recursive: true })
-  const withLock = path.resolve(appDir, '../../scripts/with-lock.sh')
+  const withLock = path.join(repoDir, 'scripts/with-lock.sh')
   const locked = spawnSync(
     withLock,
     [
@@ -52,7 +53,9 @@ if (!process.argv.includes('--locked')) {
   )
   process.exit(locked.status ?? 1)
 }
-const env = { ...process.env, EXPO_PUBLIC_NEWFRAME_HARNESS: harness ? '1' : '0' }
+// CI keeps Metro's transform cache: React Native's bundle step asks for a reset on every build, which Expo skips on CI.
+// Expo keys a cached transform by the EXPO_PUBLIC_ values it inlined, so harness and release code never mix.
+const env = { ...process.env, CI: '1', EXPO_PUBLIC_NEWFRAME_HARNESS: harness ? '1' : '0' }
 
 function run(command: string, args: string[], cwd: string) {
   const result = spawnSync(command, args, { cwd, env, stdio: 'inherit' })
@@ -77,15 +80,28 @@ for (let at = 0; at < icon.data.length; at += 4) {
 }
 writeFileSync(path.join(appDir, 'build', 'app-icon.png'), PNG.sync.write(icon))
 
-// The native project is generated from the config, the native dependencies and the icon; regenerate it when any of
-// them, or the harness/release identity, changed since it was last made.
-const stampFile = path.join(appDir, 'ios', '.newframe-prebuild')
-const stamp = createHash('sha256')
-  .update(String(harness))
+// The native project is generated from the config, the native dependencies and the icon, and regenerated when any of
+// them changed since. Harness and release each keep their own: the other's waits in build/ios-<identity> and moves back
+// into ios/ untouched, so Xcode finds its files as it left them instead of rebuilding everything.
+const identity = harness ? 'harness' : 'release'
+const ios = path.join(appDir, 'ios')
+const stampFile = path.join(ios, '.newframe-prebuild')
+const stamp = `${identity} ${createHash('sha256')
   .update(brandIcon)
   .update(readFileSync(path.join(appDir, 'app.config.ts')))
   .update(readFileSync(path.join(appDir, 'package.json')))
-  .digest('hex')
+  .digest('hex')}`
+const parked = (kind: string) => path.join(appDir, 'build', `ios-${kind}`)
+const other = harness ? 'release' : 'harness'
+const madeFor = existsSync(stampFile) ? readFileSync(stampFile, 'utf8').split(' ')[0] : undefined
+if (madeFor === other) {
+  rmSync(parked(other), { recursive: true, force: true })
+  renameSync(ios, parked(other))
+}
+if (madeFor !== identity && existsSync(parked(identity))) {
+  rmSync(ios, { recursive: true, force: true })
+  renameSync(parked(identity), ios)
+}
 if (!existsSync(stampFile) || readFileSync(stampFile, 'utf8') !== stamp) {
   run('bun', ['expo', 'prebuild', '--platform', 'ios', '--clean', '--no-install'], appDir)
   run('pod', ['install'], path.join(appDir, 'ios'))
@@ -108,6 +124,16 @@ run(
     '-derivedDataPath',
     derivedData,
     `MODULE_CACHE_DIR=${path.join(shared, 'ModuleCache.noindex')}`,
+    // Apple silicon Simulators and iPhones are arm64 only; a generic Simulator destination would add x86_64.
+    'ARCHS=arm64',
+    // Compilations are cached by content in one store for every checkout and kind, with the repository's path mapped
+    // out of the keys, so a new checkout, or a project regenerated in place, replays them instead of compiling.
+    'COMPILATION_CACHE_ENABLE_CACHING=YES',
+    `COMPILATION_CACHE_CAS_PATH=${path.join(shared, 'CompilationCache.noindex')}`,
+    'CLANG_ENABLE_PREFIX_MAPPING=YES',
+    'SWIFT_ENABLE_PREFIX_MAPPING=YES',
+    `CLANG_OTHER_PREFIX_MAPPINGS=${repoDir}=/^repo`,
+    `SWIFT_OTHER_PREFIX_MAPPINGS=${repoDir}=/^repo`,
     ...(sdk === 'iphoneos'
       ? ['-allowProvisioningUpdates', 'CODE_SIGN_STYLE=Automatic', 'DEVELOPMENT_TEAM=ZTPJ98SJ2Z']
       : []),

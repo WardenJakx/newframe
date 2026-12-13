@@ -7,9 +7,12 @@ lint refuses literal colours and sizes, imports from other apps, and Keychain ac
 ## Builds
 
 Each build embeds its JavaScript bundle. The native project (`ios/`, not committed) is regenerated when
-`app.config.ts`, `package.json` or the build kind changes. Xcode's output is shared by every checkout, one folder per
-build kind (`~/Library/Developer/Xcode/DerivedData/newframe-<kind>`, a lock per kind so checkouts take turns); each
-build copies its app to this checkout's `build/<kind>/Newframe.app` (not committed).
+`app.config.ts` or `package.json` changes; harness and release builds each have their own, the other's waiting in
+`build/ios-<harness|release>`, so switching kinds rebuilds nothing. Xcode's output is shared by every checkout, one
+folder per build kind (`~/Library/Developer/Xcode/DerivedData/newframe-<kind>`, a lock per kind so checkouts take
+turns), and its compilations are cached by content for every checkout and kind (`CompilationCache.noindex` beside
+them), so a new checkout replays them instead of compiling; Metro keeps its cache between builds. Each build copies its
+app to this checkout's `build/<kind>/Newframe.app` (not committed).
 
 | Command (from this folder)     | What                                                             | Identity                                |
 | ------------------------------ | ---------------------------------------------------------------- | --------------------------------------- |
