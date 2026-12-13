@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router'
-import { StyleSheet, View } from 'react-native'
+import { useState } from 'react'
 
 import { parseAmount } from '../../address.ts'
 import { currencyInfo } from '../../currencies.ts'
@@ -9,13 +9,13 @@ import { formatMoney, groupTyped, shortAddress } from '../../format.ts'
 import { useDraft } from '../../pay/draft.ts'
 import { heldAmount, heldBalance } from '../../pay/plan.ts'
 import { transferReview } from '../../pay/review.ts'
+import { AmountEntry } from '../../ui/AmountEntry.tsx'
 import { Blockie, CurrencyIcon } from '../../ui/Avatar.tsx'
 import { Button } from '../../ui/Button.tsx'
-import { Input, Pill, TopBar } from '../../ui/Controls.tsx'
-import { Keypad, editAmount } from '../../ui/Keypad.tsx'
+import { Pill, TopBar } from '../../ui/Controls.tsx'
+import { editAmount } from '../../ui/Keypad.tsx'
 import { Screen } from '../../ui/Screen.tsx'
 import { Text } from '../../ui/Text.tsx'
-import { space } from '../../ui/theme.ts'
 
 /** How much: the typed number is what the other person receives, in the currency being sent. */
 export default function HowMuch() {
@@ -30,6 +30,7 @@ export default function HowMuch() {
   // What is being paid is priced, for the value under the amount and the first quote of a conversion.
   usePriced([draft.currency])
   const info = currencyInfo[draft.currency]
+  const [noting, setNoting] = useState(false)
   const recipient = draft.recipient
   if (!recipient || !account) {
     return null
@@ -76,13 +77,15 @@ export default function HowMuch() {
   return (
     <Screen
       footer={
-        <Button
-          label={holding || amount === 0 ? 'Review' : 'Next: pay with'}
-          onPress={next}
-          // Not for an account that only receives, and not before the balances are in.
-          disabled={amount === 0 || !canSend(account) || loading}
-          testID='amount-next'
-        />
+        noting ? undefined : (
+          <Button
+            label={holding || amount === 0 ? 'Review' : 'Next: pay with'}
+            onPress={next}
+            // Not for an account that only receives, and not before the balances are in.
+            disabled={amount === 0 || !canSend(account) || loading}
+            testID='amount-next'
+          />
+        )
       }
     >
       <TopBar
@@ -95,33 +98,31 @@ export default function HowMuch() {
           />
         }
       />
-      <View style={styles.amount}>
-        <Text
-          variant='amount'
-          testID='typed-amount'
-        >{`${info.sign}${groupTyped(draft.amount || '0')}${info.suffix}`}</Text>
-        <Pill
-          testID='send-currency'
-          label={info.name}
-          leading={<CurrencyIcon currency={draft.currency} avatar='avatar-small' />}
-          caret
-          onPress={() => router.push('/send/currency')}
-        />
-        <Text variant='supporting' tone='secondary'>
-          {line}
-        </Text>
-      </View>
-      <Input
-        value={draft.note}
-        onChangeText={(note) => useDraft.setState({ note })}
-        placeholder='Add a note'
-        accessibilityLabel='Add a note'
+      <AmountEntry
+        amount={
+          <>
+            <Text
+              variant='amount'
+              testID='typed-amount'
+            >{`${info.sign}${groupTyped(draft.amount || '0')}${info.suffix}`}</Text>
+            <Pill
+              testID='send-currency'
+              label={info.name}
+              leading={<CurrencyIcon currency={draft.currency} avatar='avatar-small' />}
+              caret
+              onPress={() => router.push('/send/currency')}
+            />
+            <Text variant='supporting' tone='secondary'>
+              {line}
+            </Text>
+          </>
+        }
+        note={draft.note}
+        onNote={(note) => useDraft.setState({ note })}
+        onKey={(key) => useDraft.setState({ amount: editAmount(draft.amount, key, info.places) })}
+        noting={noting}
+        onNoting={setNoting}
       />
-      <Keypad onKey={(key) => useDraft.setState({ amount: editAmount(draft.amount, key, info.places) })} />
     </Screen>
   )
 }
-
-const styles = StyleSheet.create({
-  amount: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: space[6] }
-})

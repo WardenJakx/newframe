@@ -8,12 +8,13 @@ import { OFFERED_CURRENCIES, currencyInfo, type Currency } from '../currencies.t
 import { useSelectedAccount, useYourCurrency, useYourName } from '../data/queries.ts'
 import { groupTyped } from '../format.ts'
 import { Amount } from '../ui/Amount.tsx'
+import { AmountEntry } from '../ui/AmountEntry.tsx'
 import { CurrencyIcon } from '../ui/Avatar.tsx'
 import { Button } from '../ui/Button.tsx'
-import { Input, Pill, TopBar } from '../ui/Controls.tsx'
+import { Pill, TopBar } from '../ui/Controls.tsx'
 import { ReceiveCurrencySheet } from '../ui/CurrencySheet.tsx'
 import { Icon } from '../ui/Icon.tsx'
-import { Keypad, editAmount } from '../ui/Keypad.tsx'
+import { editAmount } from '../ui/Keypad.tsx'
 import { QrCode } from '../ui/QrCode.tsx'
 import { Screen } from '../ui/Screen.tsx'
 import { Text } from '../ui/Text.tsx'
@@ -33,6 +34,7 @@ export default function Request() {
   const [amount, setAmount] = useState('')
   const [note, setNote] = useState('')
   const [editing, setEditing] = useState(true)
+  const [noting, setNoting] = useState(false)
   if (!account) {
     return null
   }
@@ -49,30 +51,36 @@ export default function Request() {
   if (editing) {
     return (
       <Screen
-        footer={<Button label='Show code' onPress={() => setEditing(false)} disabled={!Number(amount)} />}
+        footer={
+          noting ? undefined : (
+            <Button label='Show code' onPress={() => setEditing(false)} disabled={!Number(amount)} />
+          )
+        }
       >
         <TopBar title='Request' leading='close' onLeading={() => router.back()} />
-        <View style={styles.middle}>
-          <Text variant='supporting' tone='secondary'>
-            You receive
-          </Text>
-          <Text variant='amount'>{`${currencyInfo[currency].sign}${groupTyped(amount || '0')}${currencyInfo[currency].suffix}`}</Text>
-          <Pill
-            testID='request-currency'
-            label={currencyInfo[currency].name}
-            leading={<CurrencyIcon currency={currency} avatar='avatar-small' />}
-            caret
-            onPress={() => setChoosing(true)}
-          />
-        </View>
-        <Input
-          value={note}
-          onChangeText={setNote}
-          placeholder='Add a note'
-          accessibilityLabel='Add a note'
-          testID='request-note'
+        <AmountEntry
+          amount={
+            <>
+              <Text variant='supporting' tone='secondary'>
+                You receive
+              </Text>
+              <Text variant='amount'>{`${currencyInfo[currency].sign}${groupTyped(amount || '0')}${currencyInfo[currency].suffix}`}</Text>
+              <Pill
+                testID='request-currency'
+                label={currencyInfo[currency].name}
+                leading={<CurrencyIcon currency={currency} avatar='avatar-small' />}
+                caret
+                onPress={() => setChoosing(true)}
+              />
+            </>
+          }
+          note={note}
+          onNote={setNote}
+          onKey={(key) => setAmount(editAmount(amount, key, currencyInfo[currency].places))}
+          noting={noting}
+          onNoting={setNoting}
+          noteTestID='request-note'
         />
-        <Keypad onKey={(key) => setAmount(editAmount(amount, key, currencyInfo[currency].places))} />
         {choosing ? (
           <ReceiveCurrencySheet
             overlay

@@ -562,7 +562,12 @@ export const screensStage: MobileStage = {
     await phone.step('receive')
     await phone.tap('Set amount')
     await phone.keypad('20')
+    await phone.step('request-editing')
     await phone.fill('id=request-note', 'Dinner')
+    // Typing the note shows only the note: no amount, keypad or Show code behind the keyboard.
+    await phone.waitForText((snapshot) => !/Show code|"Delete"/.test(snapshot))
+    await phone.step('request-note')
+    await phone.endEditing()
     await phone.tap('Show code')
     await phone.waitForText(/Share/)
     await phone.step('request')
