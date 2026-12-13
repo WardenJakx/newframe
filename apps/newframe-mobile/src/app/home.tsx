@@ -5,7 +5,13 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 
 import { currencyInfo } from '../currencies.ts'
 import { totalOf, useSideValue } from '../data/money.ts'
-import { useAccountActivity, useHoldings, useNames, usePeople, useSelectedAccount } from '../data/queries.ts'
+import {
+  useAccountActivity,
+  useShownHoldings,
+  useNames,
+  usePeople,
+  useSelectedAccount
+} from '../data/queries.ts'
 import { ActivityRows } from '../ui/ActivityList.tsx'
 import { Amount } from '../ui/Amount.tsx'
 import { Blockie, CurrencyIcon } from '../ui/Avatar.tsx'
@@ -19,7 +25,7 @@ import { size, space } from '../ui/theme.ts'
 export default function Home() {
   const router = useRouter()
   const account = useSelectedAccount()
-  const holdings = useHoldings(account?.address)
+  const holdings = useShownHoldings(account?.address)
   // Only a pull shows the spinner; a refresh in the background never moves Home down.
   const [pulling, setPulling] = useState(false)
   const people = usePeople().data ?? []

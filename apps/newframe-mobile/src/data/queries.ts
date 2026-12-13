@@ -2,7 +2,7 @@ import { QueryClient, useQuery } from '@tanstack/react-query'
 
 import { OFFERED_CURRENCIES, type Currency } from '../currencies.ts'
 import { getSetting, listAccounts, listActivity, listPeople, setSetting, type Account } from '../db.ts'
-import { loadHoldings } from './flash.ts'
+import { loadHoldings, type Holding } from './flash.ts'
 import { usePrices } from './prices.ts'
 import { priceCurrencies } from './pricing.ts'
 
@@ -65,16 +65,35 @@ export function useNames() {
   return [...accounts.map(({ address, name }) => ({ address, name, own: true })), ...people]
 }
 
-/** One account's holdings, read and priced the same wherever they show: Home, Balance, Accounts. */
+const savedHoldings = (account: string) => {
+  const saved = getSetting(`holdings:${account}`)
+  return saved ? (JSON.parse(saved) as Holding[]) : undefined
+}
+
+/**
+ * One account's holdings, read and priced the same wherever they show: Home, Balance, Accounts. Each read is saved, as
+ * the desktop keeps its balances, and shown at once on the next launch while Flash is read again.
+ */
 export const holdingsQuery = (account: string) => ({
   queryKey: ['holdings', account],
   queryFn: async () => {
     const holdings = await loadHoldings(account)
+    setSetting(`holdings:${account}`, JSON.stringify(holdings))
     void priceCurrencies(account, holdings, { yours: savedCurrency() })
     return holdings
-  }
+  },
+  initialData: () => savedHoldings(account),
+  // A saved read is as old as a read can be: Flash is asked again at once.
+  initialDataUpdatedAt: 0
 })
 
-export function useHoldings(account: string | undefined) {
+/** Holdings to show: the saved read until Flash answers. */
+export function useShownHoldings(account: string | undefined) {
   return useQuery({ ...holdingsQuery(account ?? ''), enabled: Boolean(account) })
+}
+
+/** Holdings to pay from: only what Flash said since launch, never a saved read. */
+export function useHoldings(account: string | undefined) {
+  const query = useShownHoldings(account)
+  return query.dataUpdatedAt > 0 ? query : { ...query, data: undefined }
 }

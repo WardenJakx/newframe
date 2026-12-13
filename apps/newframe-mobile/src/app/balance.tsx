@@ -5,7 +5,7 @@ import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native'
 
 import type { Holding } from '../data/flash.ts'
 import { totalOf, useSideValue } from '../data/money.ts'
-import { useHoldings, useSelectedAccount } from '../data/queries.ts'
+import { useShownHoldings, useSelectedAccount } from '../data/queries.ts'
 import { networks } from '../networks.ts'
 import { Amount } from '../ui/Amount.tsx'
 import { TopBar } from '../ui/Controls.tsx'
@@ -23,7 +23,7 @@ const valued = (holding: Holding) => ({ holding, totalValue: holding.usd, hasPri
  */
 export default function Balance() {
   const router = useRouter()
-  const holdings = useHoldings(useSelectedAccount()?.address)
+  const holdings = useShownHoldings(useSelectedAccount()?.address)
   const [pulling, setPulling] = useState(false)
   const [open, setOpen] = useState({ secondary: false, dust: false })
   const side = useSideValue()
