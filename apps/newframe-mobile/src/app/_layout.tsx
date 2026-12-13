@@ -37,7 +37,14 @@ export default function Layout() {
     <QueryClientProvider client={queryClient}>
       <StatusBar style='light' />
       <Watchers />
-      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: color['bg-primary'] } }}>
+      {/* One screen whose content changes in place: nothing slides in. Sheets fade in over it. */}
+      <Stack
+        screenOptions={{
+          headerShown: false,
+          animation: 'none',
+          contentStyle: { backgroundColor: color['bg-primary'] }
+        }}
+      >
         <Stack.Screen name='currency' options={sheet} />
         <Stack.Screen name='accounts' options={sheet} />
         <Stack.Screen name='send/currency' options={sheet} />

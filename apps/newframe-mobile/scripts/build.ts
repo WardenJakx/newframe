@@ -8,6 +8,9 @@ import { createHash } from 'node:crypto'
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+import { PNG } from 'pngjs'
 
 /** Only harness code carries this string; a release bundle that contains it fails the build. */
 export const HARNESS_SENTINEL = 'newframe-harness-seam'
@@ -58,11 +61,28 @@ function run(command: string, args: string[], cwd: string) {
   }
 }
 
-// The native project is generated from the config and the native dependencies; regenerate it when either,
-// or the harness/release identity, changed since it was last made.
+// The app icon is the desktop app's. iOS rounds the corners itself and Expo fills transparent pixels with white, so the
+// icon's transparent corners take its own background, the colour at the middle of its top edge.
+const brandIcon = readFileSync(fileURLToPath(import.meta.resolve('@newframe/brand/app-icon.png')))
+const icon = PNG.sync.read(brandIcon)
+const edge = (icon.width / 2) * 4
+for (let at = 0; at < icon.data.length; at += 4) {
+  const alpha = icon.data[at + 3] / 255
+  for (let channel = 0; channel < 3; channel++) {
+    icon.data[at + channel] = Math.round(
+      icon.data[at + channel] * alpha + icon.data[edge + channel] * (1 - alpha)
+    )
+  }
+  icon.data[at + 3] = 255
+}
+writeFileSync(path.join(appDir, 'build', 'app-icon.png'), PNG.sync.write(icon))
+
+// The native project is generated from the config, the native dependencies and the icon; regenerate it when any of
+// them, or the harness/release identity, changed since it was last made.
 const stampFile = path.join(appDir, 'ios', '.newframe-prebuild')
 const stamp = createHash('sha256')
   .update(String(harness))
+  .update(brandIcon)
   .update(readFileSync(path.join(appDir, 'app.config.ts')))
   .update(readFileSync(path.join(appDir, 'package.json')))
   .digest('hex')

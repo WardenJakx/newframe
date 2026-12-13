@@ -42,7 +42,8 @@ const config: ExpoConfig = {
   scheme: harness ? 'newframe-harness' : 'newframe',
   version: '0.1.0',
   orientation: 'portrait',
-  ...(harness ? { icon: './assets/harness-icon.png' } : {}),
+  // The real app wears the desktop app's icon, which scripts/build.ts lays on its own background.
+  icon: harness ? './assets/harness-icon.png' : './build/app-icon.png',
   userInterfaceStyle: 'dark',
   ios: {
     bundleIdentifier: harness ? 'sh.newframe.mobile.harness' : 'sh.newframe.mobile',

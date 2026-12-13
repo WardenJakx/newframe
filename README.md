@@ -1,6 +1,6 @@
 <h2 align="center">
   <br>
-  <img src="assets/brand/newframe/app-icon.png" alt="Newframe" width="150" />
+  <img src="packages/brand/assets/app-icon.png" alt="Newframe" width="150" />
   <br>
   <br>
   N E W F R A M E

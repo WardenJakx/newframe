@@ -12,6 +12,7 @@
     "typecheck": "bun check"
   },
   "dependencies": {
+    "@newframe/brand": "workspace:*",
     "@newframe/flash": "workspace:*",
     "@newframe/schema": "workspace:*",
     "@newframe/ui": "workspace:*",
@@ -42,8 +43,10 @@
   },
   "devDependencies": {
     "@types/bun": "catalog:",
+    "@types/pngjs": "6.0.5",
     "@types/qrcode": "catalog:",
     "@types/react": "~19.3.0",
+    "pngjs": "7.0.0",
     "typescript": "catalog:"
   },
   "expo": {

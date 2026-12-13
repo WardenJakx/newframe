@@ -14,7 +14,7 @@ if (!Number.isInteger(localApiPort) || localApiPort <= 0 || localApiPort > 65_53
   throw new Error(`Invalid NEWFRAME_LOCAL_API_PORT: ${process.env.NEWFRAME_LOCAL_API_PORT}`)
 }
 const repoRoot = path.resolve(root, '../..')
-const brandAssets = path.join(repoRoot, 'assets/brand/newframe')
+const brandAssets = path.join(repoRoot, 'packages/brand/assets')
 const statusAssets = path.join(brandAssets, 'status')
 const eip6963Icon = path.join(brandAssets, 'app-icon.png')
 

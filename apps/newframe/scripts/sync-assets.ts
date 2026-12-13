@@ -3,7 +3,7 @@ import { dirname, join, resolve } from 'path'
 
 const appRoot = resolve(dirname(process.argv[1]), '..')
 const repoRoot = resolve(appRoot, '../..')
-const brandAssets = join(repoRoot, 'assets/brand/newframe')
+const brandAssets = join(repoRoot, 'packages/brand/assets')
 
 const copies: Array<[string, string]> = [
   ['tray-icon.png', 'compiled/src/core/desktop-ui/windows/Icon.png'],
