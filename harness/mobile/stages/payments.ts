@@ -587,6 +587,14 @@ export const screensStage: MobileStage = {
       await delay(1_000)
     }
 
+    // The desktop shows its moving code beside screens that read no code, and the bridge keeps one frame of it.
+    const desktopFrame = (async () => {
+      await showMoveToPhone(context, movedNames(context), 'move-to-phone-one-frame')
+      const read = await context.bridge.waitForDesktop()
+      await closeMoveToPhone(context)
+      return read
+    })()
+    desktopFrame.catch(() => undefined)
     await home(context)
     // The tap waits for the amount itself, which is there only once balances load.
     await phone.tap('id=balance')
@@ -604,17 +612,17 @@ export const screensStage: MobileStage = {
     await phone.waitForText(/No single balance covers/, 30_000)
     await phone.step('pay-with-nothing-covers')
 
+    // One frame of the desktop's moving code, read before the phone scans: no code reaches the Scan screen.
+    const frame = await desktopFrame
+    expect(frame !== undefined, 'The camera bridge read no code from the desktop')
+
     await home(context)
     await phone.tap('Scan')
     await allowCamera(context)
     await phone.waitForText(/Point at a Newframe or wallet code/)
     await phone.step('scan')
 
-    // One frame of the desktop's moving code, held still: the import starts and cannot finish.
-    await showMoveToPhone(context, movedNames(context), 'move-to-phone-one-frame')
-    const frame = await context.bridge.waitForDesktop()
-    await closeMoveToPhone(context)
-    expect(frame !== undefined, 'The camera bridge read no code from the desktop')
+    // The frame held still: the import starts and cannot finish.
     await home(context)
     await holdingUp(context, frame, async () => {
       await phone.tap('Accounts')

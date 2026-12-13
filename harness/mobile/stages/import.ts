@@ -15,10 +15,13 @@ export const importStage: MobileStage = {
   name: 'import from the desktop',
   async run(context: MobileContext) {
     const { phone, launchArguments, target, bridge } = context
+    // The desktop shows its code while the phone opens on Welcome, which reads no code.
+    const shown = showMoveToPhone(context, movedNames(context), 'move-to-phone')
+    shown.catch(() => undefined)
     await phone.launch(launchArguments)
     await phone.waitForText(/Send money/)
     await phone.step('welcome')
-    await showMoveToPhone(context, movedNames(context), 'move-to-phone')
+    await shown
     if (!target.feedOnPhone) {
       // A real phone's camera reads the code redrawn on this Mac's screen: the desktop's own window is offscreen.
       execFile('open', [`${context.bridgeUrl}/screen`])

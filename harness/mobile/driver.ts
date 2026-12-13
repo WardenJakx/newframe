@@ -13,6 +13,8 @@ export const APP_ID = 'sh.newframe.mobile.harness'
 
 /** Commands that change nothing when repeated, so one that timed out can go out again. */
 const REPEATABLE = new Set(['open', 'settings', 'screenshot', 'snapshot', 'wait', 'close', 'clipboard'])
+/** Commands that only read the phone: the last snapshot still shows the screen after them. */
+const READS = new Set(['snapshot', 'screenshot'])
 
 /** Launch arguments as agent-device's `open` takes them: `-name value`, which the app reads as user defaults. */
 export const launchArgs = (values: Record<string, string>) =>
@@ -32,6 +34,8 @@ export class MobileDriver implements HarnessService<void> {
   private readonly log: (message: string) => void
   /** On an iPhone: the UI-test runner built and signed for it. A Simulator uses agent-device's own. */
   private readonly phoneRunner?: { xctestrun: string; derivedData: string }
+  /** The last snapshot, until a command acts on the phone. */
+  private latest?: string
 
   constructor(
     device: string,
@@ -67,6 +71,9 @@ export class MobileDriver implements HarnessService<void> {
    * one safe to repeat, goes out again, up to three times. A press or a fill that may have landed is not repeated.
    */
   async command(...args: string[]): Promise<string> {
+    if (!READS.has(args[0])) {
+      this.latest = undefined
+    }
     for (let attempt = 1; ; attempt += 1) {
       try {
         const { stdout } = await run(agentDevice, [...args, ...this.options], {
@@ -141,8 +148,9 @@ export class MobileDriver implements HarnessService<void> {
     )
   }
 
-  snapshot() {
-    return this.command('snapshot')
+  async snapshot() {
+    this.latest = await this.command('snapshot')
+    return this.latest
   }
 
   /** Waits for text on screen (or a snapshot that passes a check) and returns the snapshot that showed it. */
@@ -281,7 +289,8 @@ export class MobileDriver implements HarnessService<void> {
     const base = path.join(this.outputDir, `phone-${String(this.steps).padStart(2, '0')}-${name}`)
     // Only a Simulator takes a pixel density; an iPhone captures at its own.
     await this.command('screenshot', `${base}.png`, ...(this.isPhone ? [] : ['--pixel-density', '3']))
-    await fsp.writeFile(`${base}.txt`, await this.snapshot())
+    // The snapshot a wait just read, when nothing has acted on the phone since.
+    await fsp.writeFile(`${base}.txt`, this.latest ?? (await this.snapshot()))
     this.log(`step ${path.basename(base)}`)
     return base
   }
