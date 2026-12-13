@@ -658,7 +658,7 @@ const AccountPrivateKeyExportResultSchema = z.discriminatedUnion('ok', [
 const AccountPhoneExportQuerySchema = z.strictObject({
   type: z.literal('account.phone-export'),
   accountIds: z.array(AddressSchema).min(1).max(1000),
-  password: BoundedPasswordSchema.min(1)
+  confirmation: PasswordConfirmationSchema
 })
 export type AccountPhoneExportQuery = z.infer<typeof AccountPhoneExportQuerySchema>
 

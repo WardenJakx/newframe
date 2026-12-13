@@ -30,6 +30,9 @@
     "apps/newframe-extension/dist/**/*",
     "apps/newframe-extension/.cache/**/*",
     "packages/ui/dist/**/*",
+    "apps/newframe-mobile/ios/**/*",
+    "apps/newframe-mobile/build/**/*",
+    "apps/newframe-mobile/.expo/**/*",
     "packages/ui/src/styled-system/**/*",
     "apps/newframe-extension/src/styled-system/**/*",
     "skills/newframe/scripts/newframe.js"
@@ -141,6 +144,7 @@
         "packages/ui/scripts/**/*.ts",
         "packages/ui/test/**/*.{ts,tsx}",
         "apps/newframe/*.{js,mjs,ts}",
+        "apps/newframe-mobile/*.js",
         "apps/newframe/scripts/**/*.ts",
         "apps/newframe/src/**/*.{js,ts}",
         "apps/newframe/build/**/*.{js,ts}",
@@ -170,7 +174,12 @@
             "checkTypeImports": true,
             "js": "never",
             "jsx": "never",
-            "pathGroupOverrides": [{ "pattern": "**/styled-system/**", "action": "ignore" }]
+            "pathGroupOverrides": [
+              {
+                "pattern": "**/styled-system/**",
+                "action": "ignore"
+              }
+            ]
           }
         ],
         "constructor-super": "off",
@@ -277,10 +286,74 @@
         "no-restricted-imports": [
           "error",
           {
-            "paths": [{ "name": "electron", "message": "packages/schema must also run in React Native." }]
+            "paths": [
+              {
+                "name": "electron",
+                "message": "packages/schema must also run in React Native."
+              }
+            ]
           }
         ]
       }
+    },
+    {
+      "files": ["apps/newframe-mobile/**/*.{ts,tsx}"],
+      "rules": {
+        "oxc/no-barrel-file": [
+          "error",
+          {
+            "threshold": 0
+          }
+        ],
+        "newframe/mobile-import-boundary": "error",
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "react-native-keychain",
+                "message": "Only src/keys/keychain.ts touches the Keychain."
+              }
+            ],
+            "patterns": [
+              {
+                "regex": "^react-native-keychain/",
+                "message": "Only src/keys/keychain.ts touches the Keychain."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "apps/newframe-mobile/src/keys/keychain.ts",
+        "apps/newframe-mobile/src/keys/keychainOptions.ts",
+        "apps/newframe-mobile/src/keys/keychainOptions.test.ts",
+        "apps/newframe-mobile/src/types/keychain-enums.d.ts"
+      ],
+      "rules": {
+        "no-restricted-imports": "off"
+      }
+    },
+    {
+      "files": ["apps/newframe-mobile/src/**/*.{ts,tsx}"],
+      "excludeFiles": ["apps/newframe-mobile/src/ui/theme.ts", "apps/newframe-mobile/src/**/*.test.ts"],
+      "rules": {
+        "newframe/mobile-style-tokens": "error"
+      }
+    },
+    {
+      "files": ["apps/newframe-mobile/src/**/*.tsx"],
+      "rules": {
+        "react/jsx-key": "error",
+        "react/no-array-index-key": "error",
+        "react/rules-of-hooks": "error",
+        "react/exhaustive-deps": "error",
+        "react/no-unstable-nested-components": "error",
+        "react/jsx-no-constructed-context-values": "error"
+      },
+      "plugins": ["react"]
     },
     {
       "files": ["packages/ui/src/**/*.{ts,tsx}"],
@@ -359,13 +432,17 @@
         "jsx-a11y/no-distracting-elements": "error",
         "jsx-a11y/no-noninteractive-element-interactions": [
           "error",
-          { "handlers": ["onClick", "onMouseDown", "onMouseUp"] }
+          {
+            "handlers": ["onClick", "onMouseDown", "onMouseUp"]
+          }
         ],
         "jsx-a11y/no-noninteractive-tabindex": "error",
         "jsx-a11y/no-redundant-roles": "error",
         "jsx-a11y/no-static-element-interactions": [
           "error",
-          { "handlers": ["onClick", "onMouseDown", "onMouseUp"] }
+          {
+            "handlers": ["onClick", "onMouseDown", "onMouseUp"]
+          }
         ],
         "jsx-a11y/role-has-required-aria-props": "error",
         "jsx-a11y/role-supports-aria-props": "error",

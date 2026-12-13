@@ -131,7 +131,7 @@ it('derives cross-chain provider fields and every execution chain from the spent
     })
   ).toMatchObject({
     accountAddress: '0x1111111111111111111111111111111111111111',
-    recipientAddress: '0x1111111111111111111111111111111111111111',
+    recipientAddress: '0x2222222222222222222222222222222222222222',
     targetChain: 'ethereum',
     contraChain: 'base',
     bridgeQuoteId: 'bridge-1',

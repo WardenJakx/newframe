@@ -70,6 +70,22 @@ export async function waitForAnvil(timeoutMs = 15_000) {
   )
 }
 
+/**
+ * Mines each transaction as it is sent while `work` runs, then goes back to a block every `anvilBlockTimeSeconds`:
+ * seeding sends its transactions one after another, and each would otherwise wait for the next block.
+ */
+export async function withInstantMining<T>(
+  provider: { send(method: string, params: unknown[]): Promise<unknown> },
+  work: () => Promise<T>
+) {
+  await provider.send('evm_setAutomine', [true])
+  try {
+    return await work()
+  } finally {
+    await provider.send('evm_setIntervalMining', [anvilBlockTimeSeconds])
+  }
+}
+
 export function createAnvilService(options: AnvilServiceOptions = {}) {
   return new ProcessService({
     name: 'anvil',

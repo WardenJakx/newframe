@@ -1,6 +1,12 @@
 import { z } from 'zod'
 
-import { FlashAssetSchema, FlashOrderTypeSchema, FlashQuoteSchema, FlashTradeSideSchema } from './schemas.ts'
+import {
+  FlashAddressSchema,
+  FlashAssetSchema,
+  FlashOrderTypeSchema,
+  FlashQuoteSchema,
+  FlashTradeSideSchema
+} from './schemas.ts'
 
 const NumberOrStringSchema = z.union([z.number(), z.string()])
 const FlashPriceTriggerInputSchema = z.object({
@@ -15,7 +21,7 @@ const FlashChainInputSchema = z.union([
 
 export const FlashQuoteRequestSchema = z.object({
   accountAddress: z.string().optional(),
-  recipientAddress: z.string().optional(),
+  recipientAddress: FlashAddressSchema.optional(),
   targetChain: FlashChainInputSchema.optional(),
   contraChain: FlashChainInputSchema.optional(),
   chainId: NumberOrStringSchema.optional(),
@@ -36,7 +42,9 @@ export const FlashQuoteRequestSchema = z.object({
   takeProfitNotionalPrice: NumberOrStringSchema.optional(),
   triggerNotionalPrice: NumberOrStringSchema.optional(),
   triggers: z.array(FlashPriceTriggerInputSchema).optional(),
-  twapBucketCount: NumberOrStringSchema.optional()
+  twapBucketCount: NumberOrStringSchema.optional(),
+  /** Set only by callers that want EVM approvals straight to the settlement contract; omitted otherwise. */
+  evmUsePermit2: z.boolean().optional()
 })
 
 export const FlashBoundQuoteRequestSchema = FlashQuoteRequestSchema.extend({

@@ -42,12 +42,14 @@ export const anvilBlockTimeSeconds = positiveInteger(
   1,
   'Anvil block time'
 )
+// A device harness binds the local services to the address an iPhone reaches the computer on.
+const urlHost = (host: string) => (host.includes(':') ? `[${host}]` : host)
 export const anvilRpcUrl =
   process.env.NEWFRAME_HARNESS_ANVIL_RPC_URL ??
   process.env.ANVIL_RPC_URL ??
-  `http://${anvilHost}:${ports.anvil}`
+  `http://${urlHost(anvilHost)}:${ports.anvil}`
 export const newframeRpcUrl = `http://127.0.0.1:${ports.visualRpc}`
-export const localTradeServiceUrl = `http://127.0.0.1:${ports.localTrade}`
+export const localTradeServiceUrl = `http://${urlHost(process.env.FLASH_LOCAL_TRADE_HOST ?? '127.0.0.1')}:${ports.localTrade}`
 export const localTradeServiceHealthUrl = `${localTradeServiceUrl}/health`
 export const localSafeServiceUrl = `http://127.0.0.1:${ports.localSafe}`
 export const passwordEnvKeys = ['NEWFRAME_HARNESS_PASSWORD', 'FRAME_HARNESS_PASSWORD'] as const

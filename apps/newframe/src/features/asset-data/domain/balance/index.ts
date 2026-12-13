@@ -1,3 +1,5 @@
+import { isLowValue } from '@newframe/flash/portfolio'
+
 import { formatUnits, toBigInt } from '../../../../shared/domain/units.ts'
 import { NATIVE_CURRENCY } from '../../../tokens/domain/constants.ts'
 import { tokenFromBalance, tokenImageSource, toTokenId } from '../../../tokens/domain/index.ts'
@@ -318,19 +320,11 @@ function getNativeCurrencyIcon(nativeCurrency: {
   return persistedImageSource(nativeCurrency.image)
 }
 
-export function isLowValueTokenBalance(balance: { totalValue: number; hasPrice?: boolean }) {
-  if (balance.hasPrice === false) {
-    return false
-  }
-
-  return formatUsdRate(balance.totalValue, 2) === '0.00'
-}
-
 export function formatBalanceNotionalValue(balance: { totalValue: number; hasPrice?: boolean }) {
   if (balance.hasPrice === false) {
     return '—'
   }
-  if (isLowValueTokenBalance(balance)) {
+  if (isLowValue(balance)) {
     return '<$0.01'
   }
 

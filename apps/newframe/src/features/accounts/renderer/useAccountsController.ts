@@ -1,11 +1,12 @@
 import type { DragEvent } from 'react'
-import { useEffect, useReducer, useRef, useState } from 'react'
+import { useEffect, useReducer, useRef } from 'react'
 
 import type { PasswordConfirmation } from '../../../app/contracts/operations.ts'
 import type { OperationRecord } from '../../../platform/operations/operation.ts'
 import { type AccountsCapability, selectAccountAndClose } from './accountsCapability.ts'
 import type { AccountListItem, AccountProjection } from './accountsModel.ts'
 import { accountsReducer, createAccountsState } from './accountsReducer.ts'
+import { useTouchId } from './useTouchId.ts'
 
 function errorMessage(error: unknown, fallback: string) {
   if (typeof error === 'object' && error !== null && 'message' in error) {
@@ -47,31 +48,8 @@ export function useAccountsController(input: {
   const invalidateExportRequest = () => {
     exportRequestRef.current = ''
   }
-  const [touchId, setTouchId] = useState(false)
   const exportPanelOpen = state.panel.kind === 'export'
-
-  useEffect(() => {
-    if (!exportPanelOpen) {
-      return
-    }
-    let active = true
-    input.capability.getSecurityStatus().then(
-      (status) => {
-        if (active) {
-          setTouchId(
-            status.ok &&
-              status.biometrics.enabled &&
-              status.biometrics.method === 'native' &&
-              status.biometrics.nativeAvailable
-          )
-        }
-      },
-      () => {}
-    )
-    return () => {
-      active = false
-    }
-  }, [exportPanelOpen, input.capability])
+  const touchId = useTouchId(input.capability, exportPanelOpen)
 
   useEffect(
     () => () => {

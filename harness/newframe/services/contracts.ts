@@ -16,7 +16,7 @@ import {
 import { anvilChainId, anvilRpcUrl, contractsDir } from '../core/config.ts'
 import { expectSuccessfulExit, ProcessService } from '../core/process-service.ts'
 import { TaskService } from '../core/task-service.ts'
-import { waitForAnvil } from './anvil.ts'
+import { waitForAnvil, withInstantMining } from './anvil.ts'
 import { seedSafe } from './safe-contracts.ts'
 
 type ContractArtifact = {
@@ -220,46 +220,48 @@ async function seedAnvil(signal: AbortSignal, harnessAccountAddress: string) {
   const { provider } = managed
 
   try {
-    await provider.send('anvil_setBalance', [harnessAccountAddress, toQuantity(harnessEthBalance)])
-    await Promise.all([
-      provider.send('anvil_setCode', [usdcAddress, usdcArtifact.bytecode]),
-      provider.send('anvil_setCode', [wethAddress, wethArtifact.bytecode]),
-      provider.send('anvil_setCode', [mockFlashSettlementAddress, settlementArtifact.bytecode]),
-      provider.send('anvil_setCode', [testContractAddress, testContractArtifact.bytecode])
-    ])
+    return await withInstantMining(provider, async () => {
+      await provider.send('anvil_setBalance', [harnessAccountAddress, toQuantity(harnessEthBalance)])
+      await Promise.all([
+        provider.send('anvil_setCode', [usdcAddress, usdcArtifact.bytecode]),
+        provider.send('anvil_setCode', [wethAddress, wethArtifact.bytecode]),
+        provider.send('anvil_setCode', [mockFlashSettlementAddress, settlementArtifact.bytecode]),
+        provider.send('anvil_setCode', [testContractAddress, testContractArtifact.bytecode])
+      ])
 
-    const signer = new NonceManager(new Wallet(anvilDeployerPrivateKey, provider))
-    await deployMulticall3(provider, signer)
+      const signer = new NonceManager(new Wallet(anvilDeployerPrivateKey, provider))
+      await deployMulticall3(provider, signer)
 
-    const usdc = new Contract(usdcAddress, usdcArtifact.interface, signer)
-    const weth = new Contract(wethAddress, wethArtifact.interface, signer)
+      const usdc = new Contract(usdcAddress, usdcArtifact.interface, signer)
+      const weth = new Contract(wethAddress, wethArtifact.interface, signer)
 
-    await waitForTransaction(
-      usdc.getFunction('mint').send(harnessAccountAddress, harnessUsdcBalance),
-      'harness USDC mint'
-    )
-    await waitForTransaction(
-      usdc.getFunction('mint').send(mockFlashSettlementAddress, settlementUsdcLiquidity),
-      'settlement USDC mint'
-    )
-    await waitForTransaction(
-      weth.getFunction('deposit').send({ value: harnessWethBalance }),
-      'harness WETH deposit'
-    )
-    await waitForTransaction(
-      weth.getFunction('transfer').send(harnessAccountAddress, harnessWethBalance),
-      'harness WETH transfer'
-    )
-    await waitForTransaction(
-      weth.getFunction('deposit').send({ value: settlementWethLiquidity }),
-      'settlement WETH deposit'
-    )
-    await waitForTransaction(
-      weth.getFunction('transfer').send(mockFlashSettlementAddress, settlementWethLiquidity),
-      'settlement WETH transfer'
-    )
-    await assertSeeded(provider, usdc, weth, harnessAccountAddress)
-    return await seedSafe(provider, signer, anvilChainId, harnessAccountAddress)
+      await waitForTransaction(
+        usdc.getFunction('mint').send(harnessAccountAddress, harnessUsdcBalance),
+        'harness USDC mint'
+      )
+      await waitForTransaction(
+        usdc.getFunction('mint').send(mockFlashSettlementAddress, settlementUsdcLiquidity),
+        'settlement USDC mint'
+      )
+      await waitForTransaction(
+        weth.getFunction('deposit').send({ value: harnessWethBalance }),
+        'harness WETH deposit'
+      )
+      await waitForTransaction(
+        weth.getFunction('transfer').send(harnessAccountAddress, harnessWethBalance),
+        'harness WETH transfer'
+      )
+      await waitForTransaction(
+        weth.getFunction('deposit').send({ value: settlementWethLiquidity }),
+        'settlement WETH deposit'
+      )
+      await waitForTransaction(
+        weth.getFunction('transfer').send(mockFlashSettlementAddress, settlementWethLiquidity),
+        'settlement WETH transfer'
+      )
+      await assertSeeded(provider, usdc, weth, harnessAccountAddress)
+      return await seedSafe(provider, signer, anvilChainId, harnessAccountAddress)
+    })
   } finally {
     managed.close()
   }

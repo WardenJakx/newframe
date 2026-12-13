@@ -2,3 +2,11 @@
 - For changes that can affect the app, run the visual harness (`bun run visual:harness:newframe`) as part of testing. It is the end-to-end visual check of the live development desktop app: it exercises user flows and captures screenshots of the resulting UI states.
 - For changes that can affect the browser extension or the extension ↔ desktop boundary, also run `bun run visual:harness:extension`. It drives the built extension in Chromium, a scripted dapp, and the desktop app together.
 - Secrets are defined at the root `.env` and are picked up by bun by default. there is no need to validate that they exist.
+- For changes to the iPhone app (`apps/newframe-mobile`) or Move to phone, keep the mobile dev loop running (`bun run dev:mobile`, see [the app's README](apps/newframe-mobile/README.md#the-dev-loop-both-apps-driven-by-hand)) and test once at the end:
+  - JavaScript or UI change: fast refresh shows it on the Simulator; run typecheck, lint on the changed files and the unit tests, and take a phone screenshot (`bun run mobile phone screenshot <file>`) as evidence.
+  - Change to a flow: `bun run mobile stage <name>` runs that stage against the running loop.
+  - Native or config change: `bun run mobile reload` rebuilds the app.
+  - Once before pushing: stop the loop and run the full phone suite, `bun run visual:harness:mobile`, alone on the machine.
+  - The release device build (`build:device`) only when it is going onto the phone.
+  - Never run two phone suites or two Simulators at once.
+  - When you are done, stop the loop (`bun run mobile stop`) and shut down any Simulator you booted; the suite and the loop shut down the Simulator they booted.

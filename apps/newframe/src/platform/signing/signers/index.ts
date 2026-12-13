@@ -324,13 +324,14 @@ export class Signers {
 
   confirmPassword(
     confirmation: { method: 'password'; password: string } | { method: 'native' },
-    cb: Callback<boolean>
+    cb: Callback<boolean>,
+    reason = 'reveal a private key'
   ) {
     const { biometrics, vault } = this.dependencies
     const confirmed =
       confirmation.method === 'password'
         ? Promise.resolve().then(() => vault.confirm(confirmation.password))
-        : biometrics.unlock(confirmation, 'reveal a private key').then((key) => vault.confirmKey(key))
+        : biometrics.unlock(confirmation, reason).then((key) => vault.confirmKey(key))
     confirmed.then(
       () => cb(null, true),
       (error: unknown) => cb(error as Error, undefined)

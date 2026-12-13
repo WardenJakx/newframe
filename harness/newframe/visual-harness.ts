@@ -3,10 +3,17 @@ import process from 'node:process'
 
 import { _electron as electron, type ElectronApplication } from 'playwright-core'
 
-import { appDir, electronExecutable, harnessAccountAddress, readHarnessPassword } from './core/config.ts'
+import {
+  appDir,
+  electronExecutable,
+  harnessAccountAddress,
+  readHarnessPassword,
+  rootDir
+} from './core/config.ts'
 import { expectSuccessfulExit, ProcessService } from './core/process-service.ts'
 import { ensureCommand, runCommand } from './core/process.ts'
 import { HarnessRuntime, installSignalHandlers } from './core/service.ts'
+import { elapsed } from './core/utils.ts'
 import { createAnvilService } from './services/anvil.ts'
 import { createSeedAnvilService } from './services/contracts.ts'
 import { ElectronApplicationService } from './services/electron.ts'
@@ -24,10 +31,13 @@ import type { VisualHarnessContext, VisualSuite } from './visual/types.ts'
 const isLinux = process.platform === 'linux'
 
 function buildCommand(name: string, args: string[], cwd: string) {
+  // Without the checkout's harness lock held for the run (the phone dev loop), a build takes it while it writes.
+  const lock = process.env.NEWFRAME_HARNESS_BUILD_LOCK
+  const command = lock ? [path.join(rootDir, 'scripts/with-lock.sh'), lock, ...args] : args
   return new ProcessService({
     name,
-    command: args[0],
-    args: args.slice(1),
+    command: command[0],
+    args: command.slice(1),
     spawn: {
       cwd,
       env: process.env,
@@ -38,8 +48,8 @@ function buildCommand(name: string, args: string[], cwd: string) {
 }
 
 async function bootstrap(services: HarnessRuntime, visual: VisualHarnessRuntime) {
-  visual.currentStage = 'preflight'
-  visual.log(`preflight; artifacts: ${visual.outputDir}`)
+  visual.phase('preflight')
+  visual.log(`artifacts: ${visual.outputDir}`)
   await visual.prepareOutput()
   electronExecutable()
 
@@ -56,13 +66,14 @@ async function bootstrap(services: HarnessRuntime, visual: VisualHarnessRuntime)
     ...(isLinux ? [ensureCommand('Xvfb', ['-help'])] : [])
   ])
 
-  visual.currentStage = 'bootstrap build and anvil'
-  visual.log('bootstrap build and anvil')
+  visual.phase('bootstrap build and anvil')
   await services.start(createAnvilService())
 
   const runBuild = async (script: string) => {
+    const startedAt = Date.now()
     const build = await services.start(buildCommand(`newframe ${script}`, ['bun', 'run', script], appDir))
     await expectSuccessfulExit(build, `newframe ${script}`)
+    visual.log(`built newframe ${script} (${elapsed(startedAt)})`)
   }
   // Main and renderer builds share their inputs but not their outputs, so they build side by side.
   const build = async () => {
@@ -70,14 +81,18 @@ async function bootstrap(services: HarnessRuntime, visual: VisualHarnessRuntime)
     await Promise.all([runBuild('compile:main'), runBuild('bundle:renderer')])
   }
 
+  const seedStartedAt = Date.now()
   const seed = await services.start(createSeedAnvilService(harnessAccountAddress))
+  void seed.completed.then(
+    () => visual.log(`seeded anvil (${elapsed(seedStartedAt)})`),
+    () => undefined
+  )
   await services.watch(Promise.all([seed.completed, build()]))
 
   const safeSeed = await seed.completed
   await services.watch(services.start(createLocalSafeService(safeSeed)))
 
-  visual.currentStage = 'local Flash service'
-  visual.log('local Flash service')
+  visual.phase('local Flash service')
   await services.watch(services.start(createLocalTradeService()))
   const rabby = await services.start(new RabbyEmulatorService(visual.outputDir, safeSeed))
   return { safeSeed, rabby }
@@ -88,10 +103,10 @@ async function createContext(
   services: HarnessRuntime,
   runtime: VisualHarnessRuntime,
   safeSeed: SafeSeedManifest,
-  rabby: RabbyEmulator
+  rabby: RabbyEmulator,
+  launch: () => Promise<ElectronApplication>
 ): Promise<VisualHarnessContext> {
-  runtime.currentStage = 'wait for tray'
-  runtime.log('wait for tray')
+  runtime.phase('wait for tray')
   const tray = await waitForElectronPage(app, 'bundle/tray.html', runtime)
 
   const anvil = new AnvilClient()
@@ -103,7 +118,16 @@ async function createContext(
     driver: new NewframeDriver(app, tray, runtime, anvil),
     runtime,
     services,
-    tray
+    tray,
+    async relaunch() {
+      const next = await launch()
+      const nextTray = await waitForElectronPage(next, 'bundle/tray.html', runtime)
+      Object.assign(this, {
+        app: next,
+        tray: nextTray,
+        driver: new NewframeDriver(next, nextTray, runtime, anvil)
+      })
+    }
   }
 }
 
@@ -116,25 +140,31 @@ export async function runVisualHarness<C extends VisualHarnessContext>(suite: Vi
   try {
     const { safeSeed, rabby } = await bootstrap(services, visual)
 
-    visual.currentStage = 'launch electron'
-    visual.log('launch electron')
+    visual.phase('launch electron')
     const profileDirectory = await services.start(new HarnessProfileService())
     const display = isLinux ? await services.watch(services.start(new XvfbService())) : undefined
-    app = await services.watch(
-      services.start(
-        new ElectronApplicationService(
-          electron,
-          profileDirectory,
-          visual.uiTimeoutMs,
-          display,
-          rabby.cameraFile
-        )
+    let electronService: ElectronApplicationService | undefined
+    // The app on the same profile: first at startup, again when a suite rebuilds it (the phone dev loop's watch).
+    const launch = async () => {
+      await electronService?.stop()
+      electronService = new ElectronApplicationService(
+        electron,
+        profileDirectory,
+        visual.uiTimeoutMs,
+        display,
+        rabby.cameraFile,
+        suite.visible
       )
-    )
-    visual.monitorElectron(app)
+      app = await services.watch(services.start(electronService))
+      visual.monitorElectron(app)
+      return app
+    }
+    app = await launch()
     await visual.startTrace(app)
 
-    const context = suite.context(await services.watch(createContext(app, services, visual, safeSeed, rabby)))
+    const context = suite.context(
+      await services.watch(createContext(app, services, visual, safeSeed, rabby, launch))
+    )
     visual.assertNoUnexpectedPageErrors()
     for (const stage of suite.stages) {
       await services.watch(visual.runStage(context, stage))
@@ -155,7 +185,9 @@ export async function runVisualHarness<C extends VisualHarnessContext>(suite: Vi
     throw err
   } finally {
     removeSignalHandlers()
+    visual.phase('teardown')
     await services.stop()
+    visual.logTimings()
     await visual.writeSummary().catch(() => undefined)
   }
 

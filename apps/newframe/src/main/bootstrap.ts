@@ -3,7 +3,7 @@ import path from 'node:path'
 import { app } from 'electron'
 
 import { prepareDevelopmentProfile } from '../core/desktop-ui/runtime/developmentProfile.ts'
-import { isVisualHarness } from '../core/desktop-ui/runtime/visualHarness.ts'
+import { isHiddenHarness, isVisualHarness } from '../core/desktop-ui/runtime/visualHarness.ts'
 
 process.env.BUNDLE_LOCATION =
   process.env.BUNDLE_LOCATION || path.resolve(import.meta.dirname, '../../..', 'bundle')
@@ -18,13 +18,14 @@ const profileAppName = isDevApp ? devAppName : appName
 app.setName(profileAppName)
 
 if (isVisualHarness) {
-  // The harness owns a throwaway profile copy and must stay out of the Dock, app switcher, and Keychain.
+  // The harness owns a throwaway profile copy and stays out of the Keychain; a hidden one also out of the Dock and
+  // app switcher.
   const profileDirectory = process.env.NEWFRAME_HARNESS_PROFILE_DIR
   if (!profileDirectory || !path.isAbsolute(profileDirectory)) {
     throw new Error('Visual harness requires an absolute NEWFRAME_HARNESS_PROFILE_DIR')
   }
   app.setPath('userData', profileDirectory)
-  if (process.platform === 'darwin') {
+  if (isHiddenHarness && process.platform === 'darwin') {
     app.setActivationPolicy('prohibited')
   }
   app.commandLine.appendSwitch('use-mock-keychain')

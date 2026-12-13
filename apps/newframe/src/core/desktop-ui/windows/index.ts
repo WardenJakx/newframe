@@ -11,7 +11,7 @@ import { hexToInt, roundGwei } from '../../../shared/domain/hex.ts'
 import type { TrayAuthorizationRegistry } from '../../entry/tray/authorization.ts'
 import type canonicalStore from '../../state/store/index.ts'
 import { registerShortcut } from '../keyboardShortcuts.ts'
-import { isVisualHarness } from '../runtime/visualHarness.ts'
+import { isHiddenHarness } from '../runtime/visualHarness.ts'
 import { installCameraPermissions } from './cameraPermissions.ts'
 import { closeTrayWindow } from './close.ts'
 import SideTrayManager from './side-tray/index.ts'
@@ -99,7 +99,7 @@ const getDisplaySummonShortcut = () =>
 
 const detectMouse = () => {
   // The host's cursor must not reveal an invisible harness tray.
-  if (isVisualHarness) {
+  if (isHiddenHarness) {
     return
   }
   const m1 = screen.getCursorScreenPoint()
@@ -223,7 +223,7 @@ function initTrayWindow(trayReady: () => void) {
     }
   })
 
-  if (!isVisualHarness) {
+  if (!isHiddenHarness) {
     setTimeout(() => {
       screen.on('display-added', () => tray.hide())
       screen.on('display-removed', () => tray.hide())
@@ -276,7 +276,7 @@ class Tray {
       }
       this.ready = true
       // The harness must not add a second icon to the host's menu bar.
-      if (!isVisualHarness) {
+      if (!isHiddenHarness) {
         systemTray.init(currentWindow)
       }
       systemTray.setContextMenu('hide', { displaySummonShortcut: getDisplaySummonShortcut() })

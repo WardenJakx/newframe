@@ -1,6 +1,7 @@
+import { portfolioGroups } from '@newframe/flash/portfolio'
+
 import { matchFilter } from '../../../shared/domain/text.ts'
-import { isLowValueTokenBalance, type BalanceSummary } from '../../asset-data/domain/balance/index.ts'
-const PORTFOLIO_IMPORTANCE_THRESHOLD = 0.01
+import type { BalanceSummary } from '../../asset-data/domain/balance/index.ts'
 
 export interface PositionGroups {
   dust: BalanceSummary[]
@@ -27,19 +28,5 @@ export function createPositionGroups({
     const chainName = chains[balance.chainId]?.name ?? ''
     return matchFilter(query, [chainName, balance.name, balance.symbol])
   })
-  const matchedTotal = matched.reduce((sum, balance) => sum + balance.totalValue, 0)
-  const importanceCutoff = matchedTotal * PORTFOLIO_IMPORTANCE_THRESHOLD
-  const visible = matched.filter((balance) => !isLowValueTokenBalance(balance))
-  const important = matchedTotal
-    ? visible.filter((balance) => balance.totalValue > importanceCutoff)
-    : visible
-  const secondary = matchedTotal ? visible.filter((balance) => balance.totalValue <= importanceCutoff) : []
-  const dust = matched.filter(isLowValueTokenBalance)
-
-  return {
-    dust,
-    important,
-    secondary,
-    secondaryValue: secondary.reduce((sum, balance) => sum + balance.totalValue, 0)
-  }
+  return portfolioGroups(matched)
 }

@@ -190,6 +190,8 @@ export type VisualHarnessContext = {
   services: HarnessRuntime
   tray: Page
   accounts?: HarnessAccounts
+  /** Launches the app again on the same profile (after a rebuild); `app`, `tray` and `driver` then name the new one. */
+  relaunch(): Promise<void>
 }
 
 export type VisualStage<C extends VisualHarnessContext = VisualHarnessContext> = {
@@ -201,4 +203,6 @@ export type VisualStage<C extends VisualHarnessContext = VisualHarnessContext> =
 export type VisualSuite<C extends VisualHarnessContext> = {
   stages: VisualStage<C>[]
   context(desktop: VisualHarnessContext): C
+  /** The app's windows are real windows a person sees and uses (the phone dev loop); hidden otherwise. */
+  visible?: boolean
 }

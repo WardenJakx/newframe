@@ -199,7 +199,7 @@ and [Rabby Mobile's receiver](https://github.com/RabbyHub/rabby-mobile/blob/793c
 The visual harness writes `summary.json` to a new temporary directory per run, printed at preflight
 (`NEWFRAME_HARNESS_OUTPUT_DIR` overrides it). The summary records overall duration,
 per-stage duration, screenshots, contract evidence such as transaction/order/request identifiers, and
-page diagnostics. Each screenshot has a sibling `<name>.aria.yml` with the page's ARIA snapshot, a
+page diagnostics. The run's output ends with how long each phase took, setup and teardown included. Each screenshot has a sibling `<name>.aria.yml` with the page's ARIA snapshot, a
 text view of the same state that diffs cleanly and is cheaper than reading the image. Failed runs also
 write a Playwright `trace.zip` (DOM snapshots, actions, console, and network up to the failure); open it
 with `bunx playwright-core show-trace <path>/trace.zip`. Unexpected `console.error`, uncaught page
@@ -249,6 +249,19 @@ whose effects are checked on Anvil. Run it for changes that can affect the exten
   selects another one, as `GLOSSARY.md` defines the extension account.
 
 Both suites write the checkout's build output, so they share one lock and queue behind each other.
+
+### Phone suite and dev loop
+
+`bun run visual:harness:mobile -- --device <udid>` runs the iPhone app (`apps/newframe-mobile`) against this
+harness's desktop app as a suite of it (`harness/mobile/`): the desktop setup stages above (unlock, harness accounts,
+Anvil added), then phone stages. The phone imports from the desktop's real Move to phone code: the camera bridge
+(`harness/mobile/bridge.ts`) screenshots the desktop windows, decodes their QR codes, and the harness build's scanner
+reads them in place of its camera. `bun run dev:mobile -- --device <udid>` sets the same up and stays up for a person
+or agent to drive both apps. There the desktop app shows real windows (`NEWFRAME_HARNESS_VISIBLE=true`: the harness
+profile and state getter stay, offscreen rendering and click-through go), a source edit rebuilds and relaunches it
+on the same profile (`DesktopWatch`, sharing `bun run dev`'s watcher), and its builds take the checkout's lock only
+while they write. How to drive it:
+[the app's README](../../apps/newframe-mobile/README.md#the-dev-loop-both-apps-driven-by-hand).
 
 ### Add a visual surface
 

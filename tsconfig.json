@@ -5,6 +5,7 @@
     { "path": "./apps/newframe" },
     { "path": "./apps/newframe-cli" },
     { "path": "./apps/newframe-extension" },
+    { "path": "./apps/newframe-mobile" },
     { "path": "./harness" },
     { "path": "./packages/desktop-api" },
     { "path": "./packages/flash" },

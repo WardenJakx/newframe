@@ -17,7 +17,8 @@ function createAdapters(): ProductionCapabilityAdapters {
       protectedOperations: {
         exportSecret: async () => ({ type: 'privateKey', value: 'test' }),
         confirmPassword: async () => {},
-        hasPassword: () => true
+        hasPassword: () => true,
+        phoneExportVault: mock()
       },
       dispose: mock(),
       hardware: {} as never,

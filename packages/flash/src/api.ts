@@ -29,7 +29,9 @@ const OrderIdSchema = z.string().min(1)
 const SignatureSchema = z.string().min(1)
 const ListOptionsSchema = z.object({
   status: z.union([z.string(), z.array(z.string())]).optional(),
-  pageSize: z.number().int().positive().optional()
+  pageSize: z.number().int().positive().optional(),
+  /** Flash's `nextPageToken` from the page before. */
+  pageToken: z.string().min(1).optional()
 })
 const QuoteFunction = z.function({
   input: [FlashBoundQuoteRequestSchema],
@@ -65,11 +67,10 @@ export function flashBaseUrl(runtime: FlashRuntime = flashRuntimeFromEnv()): str
   return runtime.isDev ? (process.env.NEWFRAME_FLASH_URL ?? FLASH_DEV_BASE_URL) : FLASH_PROD_BASE_URL
 }
 
-export function flashWebSocketUrl(runtime: FlashRuntime = flashRuntimeFromEnv()) {
-  const url = new URL(flashBaseUrl(runtime))
-  url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
-  url.pathname = `${url.pathname.replace(/\/$/, '')}/ws`
-  return url.toString()
+/** The phone passes its base URL; the desktop reads it from the environment. */
+export function flashWebSocketUrl(runtime?: FlashRuntime, baseUrl = flashBaseUrl(runtime)) {
+  const url = new URL(baseUrl)
+  return `${url.protocol === 'https:' ? 'wss:' : 'ws:'}//${url.host}${url.pathname.replace(/\/$/, '')}/ws${url.search}${url.hash}`
 }
 
 export function flashHeaders(runtime: FlashRuntime = flashRuntimeFromEnv(), baseUrl = flashBaseUrl(runtime)) {
@@ -172,6 +173,9 @@ export function createFlashApi(options: FlashApiOptions = {}) {
       }
       if (options.pageSize) {
         query.set('pageSize', String(Math.min(200, options.pageSize)))
+      }
+      if (options.pageToken) {
+        query.set('pageToken', options.pageToken)
       }
       return FlashListOrdersResponseSchema.parse(await request(`/orders?${query}`))
     }),

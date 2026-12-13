@@ -136,7 +136,10 @@ it('maps every semantic account query to its exact catalog payload', async () =>
   const capability = createAccountsCapability(host)
 
   await capability.exportAccountPrivateKey({ accountId: firstAddress, confirmation: { method: 'native' } })
-  await capability.exportForPhone({ accountIds: [firstAddress], password: 'pw' })
+  await capability.exportForPhone({
+    accountIds: [firstAddress],
+    confirmation: { method: 'password', password: 'pw' }
+  })
   await capability.listMovableProfileAccounts()
   await capability.inspectAddressChainUsage({ addresses: [firstAddress, secondAddress] })
   await capability.getSecurityStatus()
@@ -148,7 +151,11 @@ it('maps every semantic account query to its exact catalog payload', async () =>
   expect(host.executeQuery.mock.calls).toEqual(
     [
       { type: 'account.private-key-export', accountId: firstAddress, confirmation: { method: 'native' } },
-      { type: 'account.phone-export', accountIds: [firstAddress], password: 'pw' },
+      {
+        type: 'account.phone-export',
+        accountIds: [firstAddress],
+        confirmation: { method: 'password', password: 'pw' }
+      },
       { type: 'profile.movable-accounts' },
       { type: 'address.chain-usage', addresses: [firstAddress, secondAddress] },
       { type: 'security.status' },

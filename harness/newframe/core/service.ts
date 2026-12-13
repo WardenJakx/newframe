@@ -1,3 +1,5 @@
+import { elapsed } from './utils.ts'
+
 export interface HarnessService<T> {
   readonly name: string
   readonly failure?: Promise<never>
@@ -19,11 +21,12 @@ export class HarnessRuntime {
   async start<T>(service: HarnessService<T>) {
     this.log(`starting ${service.name}`)
     this.services.push(service)
+    const startedAt = Date.now()
 
     try {
       const value = await service.start()
       service.failure?.catch(() => undefined)
-      this.log(`started ${service.name}`)
+      this.log(`started ${service.name} (${elapsed(startedAt)})`)
       return value
     } catch (err) {
       await service.stop().catch(() => undefined)
@@ -44,10 +47,11 @@ export class HarnessRuntime {
     this.stopping = true
 
     for (const service of this.services.reverse()) {
+      const startedAt = Date.now()
       await service.stop().catch((err: unknown) => {
         this.log(`could not stop ${service.name}: ${err instanceof Error ? err.message : String(err)}`)
       })
-      this.log(`stopped ${service.name}`)
+      this.log(`stopped ${service.name} (${elapsed(startedAt)})`)
     }
   }
 }

@@ -183,7 +183,8 @@ export interface ProductionCapabilityAdapters {
         commit: (signers: Signer[]) => T
       ): T
     }
-    protectedOperations: import('../protected-operations/secrets.ts').SecretPorts
+    protectedOperations: import('../protected-operations/secrets.ts').SecretPorts &
+      import('../protected-operations/phoneExport.ts').PhoneExportVaultPort
     dispose(): void
   }
   chain: Pick<ChainServicePorts, 'rpcMatchesChain'> & {
@@ -200,7 +201,8 @@ function createProductionProvider(
   reveal: RevealService,
   requests: RequestService,
   safeTransactions: SafeTransactionPort,
-  secrets: import('../protected-operations/secrets.ts').SecretPorts
+  secrets: import('../protected-operations/secrets.ts').SecretPorts &
+    import('../protected-operations/phoneExport.ts').PhoneExportVaultPort
 ) {
   return new RpcIpcHandlers({
     secrets,

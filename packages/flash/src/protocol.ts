@@ -95,10 +95,19 @@ function normalizePercent(value?: string | number) {
     return undefined
   }
 
-  const parsed = Number(normalizeAmount(value))
+  const text = normalizeAmount(value)
+  const parsed = Number(text)
 
   if (!Number.isFinite(parsed) || parsed < 0) {
     return undefined
+  }
+  // Flash accepts only plain decimals: a written decimal is shifted two places as text, never through a float
+  // (0.0001 % would come out as 0.0000009999999999999999, and smaller values in exponent form, which Flash refuses).
+  if (/^\d+(\.\d+)?$/.test(text)) {
+    const [whole = '0', fraction = ''] = text.split('.')
+    const padded = whole.padStart(3, '0')
+    const shifted = `${padded.slice(0, -2)}.${padded.slice(-2)}${fraction}`
+    return shifted.replace(/^0+(?=\d)/, '').replace(/\.?0+$/, '') || '0'
   }
 
   return (parsed / 100).toString()
@@ -224,7 +233,7 @@ export function buildFlashQuoteBodyValidated(request: FlashBoundQuoteRequest, ru
 
   return {
     funderAddress: request.accountAddress,
-    recipientAddress: request.accountAddress,
+    recipientAddress: request.recipientAddress ?? request.accountAddress,
     targetChain: getFlashChainSlug(chains.targetChainId),
     contraChain: getFlashChainSlug(chains.contraChainId),
     targetAsset: toFlashApiAssetAddress(targetAsset),
@@ -242,7 +251,8 @@ export function buildFlashQuoteBodyValidated(request: FlashBoundQuoteRequest, ru
     ...(orderType === 'twap' && request.startTime?.trim() ? { startTime: request.startTime.trim() } : {}),
     ...(durationSeconds !== undefined ? { durationSeconds } : {}),
     ...(twapBucketCount !== undefined ? { twapBucketCount } : {}),
-    ...(triggers?.length ? { triggers } : {})
+    ...(triggers?.length ? { triggers } : {}),
+    ...(request.evmUsePermit2 === undefined ? {} : { evmUsePermit2: request.evmUsePermit2 })
   }
 }
 
@@ -606,7 +616,13 @@ export function buildFlashSubmitBodyValidated(request: FlashSubmitOrderRequest, 
     typeof wrap.wrappedAsset === 'string' && wrap.wrappedAsset.trim() ? wrap.wrappedAsset.trim() : ''
   const targetAsset = wrappedAsset && quote.side === 'sell' ? wrappedAsset : quotedTargetAsset
   const contraAsset = wrappedAsset && quote.side === 'buy' ? wrappedAsset : quotedContraAsset
-  const { durationSeconds: _durationSeconds, expireTime: _expireTime, ...submitFields } = quoteFields
+  // A quote-only flag: the order follows whichever approval path the quote chose.
+  const {
+    durationSeconds: _durationSeconds,
+    expireTime: _expireTime,
+    evmUsePermit2: _evmUsePermit2,
+    ...submitFields
+  } = quoteFields
 
   return {
     ...submitFields,

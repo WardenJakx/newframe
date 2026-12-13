@@ -20,6 +20,8 @@ type ElectronLaunchSettings = {
   cameraFile?: string
   remoteDebugging?: boolean
   visualHarnessProfile?: string
+  /** The phone dev loop's: the harness's windows are real windows a person sees and uses. */
+  visible?: boolean
 }
 
 export function electronLaunchSettings(options: ElectronLaunchSettings = {}) {
@@ -46,6 +48,7 @@ export function electronLaunchSettings(options: ElectronLaunchSettings = {}) {
       ...(options.visualHarnessProfile
         ? {
             NEWFRAME_VISUAL_HARNESS: 'true',
+            NEWFRAME_HARNESS_VISIBLE: options.visible ? 'true' : undefined,
             NEWFRAME_HARNESS_PROFILE_DIR: options.visualHarnessProfile,
             NEWFRAME_HARNESS_RPC_PORT: String(ports.visualRpc),
             NEWFRAME_FLASH_URL: `${localTradeServiceUrl}/v1`
@@ -89,19 +92,22 @@ export class ElectronApplicationService implements HarnessService<ElectronApplic
   private stopping = false
   private readonly timeoutMs: number
   private readonly cameraFile?: string
+  private readonly visible?: boolean
 
   constructor(
     launcher: Electron,
     profileDirectory: string,
     timeoutMs: number,
     display?: string,
-    cameraFile?: string
+    cameraFile?: string,
+    visible?: boolean
   ) {
     this.launcher = launcher
     this.profileDirectory = profileDirectory
     this.timeoutMs = timeoutMs
     this.display = display
     this.cameraFile = cameraFile
+    this.visible = visible
   }
 
   async start() {
@@ -114,7 +120,8 @@ export class ElectronApplicationService implements HarnessService<ElectronApplic
     const settings = electronLaunchSettings({
       display: this.display,
       visualHarnessProfile: this.profileDirectory,
-      cameraFile: this.cameraFile
+      cameraFile: this.cameraFile,
+      visible: this.visible
     })
     const app = await this.launcher.launch({
       ...settings,

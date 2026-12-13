@@ -1,3 +1,5 @@
+import path from 'node:path'
+
 const MARGIN_PROPERTIES = new Set([
   'margin',
   'marginBlock',
@@ -332,10 +334,156 @@ const preferNativeElement = {
   }
 }
 
+// Style properties whose values are design values: colours, sizes, type. Any object in phone code using one of
+// these keys, and any JSX attribute of these names, must take its value from the theme (packages/ui tokens).
+const TOKEN_KEY =
+  /^(color|fill|stroke|size|width|height|(min|max)(Width|Height)|padding\w*|margin\w*|gap|rowGap|columnGap|top|right|bottom|left|start|end|inset\w*|border\w*(Radius|Width|Color)|fontSize|fontFamily|fontWeight|lineHeight|letterSpacing|opacity|shadow\w*|strokeWidth|hitSlop|elevation|\w*Color)$/
+// Literals that are not design values: none, full or automatic.
+const NEUTRAL_LITERAL = /^(\d+(\.\d+)?%|auto|transparent|none)$/
+const TS_WRAPPERS = new Set([
+  'TSAsExpression',
+  'TSSatisfiesExpression',
+  'TSNonNullExpression',
+  'TSTypeAssertion',
+  'ParenthesizedExpression'
+])
+
+function memberRoot(node) {
+  let current = node
+  while (current.type === 'MemberExpression') {
+    current = current.object
+  }
+  return current.type === 'Identifier' ? current.name : null
+}
+
+function isTokenValue(node, themeNames) {
+  if (!node) {
+    return true
+  }
+  if (TS_WRAPPERS.has(node.type)) {
+    return isTokenValue(node.expression, themeNames)
+  }
+  switch (node.type) {
+    case 'Literal':
+      return (
+        node.value === 0 ||
+        node.value === null ||
+        (typeof node.value === 'string' && NEUTRAL_LITERAL.test(node.value))
+      )
+    case 'Identifier':
+      return node.name === 'undefined'
+    case 'MemberExpression':
+      return themeNames.has(memberRoot(node))
+    case 'ConditionalExpression':
+      return isTokenValue(node.consequent, themeNames) && isTokenValue(node.alternate, themeNames)
+    case 'LogicalExpression':
+      return (
+        (node.operator === '&&' || isTokenValue(node.left, themeNames)) &&
+        isTokenValue(node.right, themeNames)
+      )
+    case 'BinaryExpression':
+      return isTokenValue(node.left, themeNames) && isTokenValue(node.right, themeNames)
+    case 'UnaryExpression':
+      return isTokenValue(node.argument, themeNames)
+    case 'ObjectExpression':
+    case 'ArrayExpression':
+      // Their entries are checked as properties of their own.
+      return true
+    default:
+      return false
+  }
+}
+
+const mobileStyleTokens = {
+  meta: {
+    type: 'problem',
+    docs: {
+      description: 'Phone colours, sizes and type come from the packages/ui tokens through ui/theme.ts.'
+    },
+    schema: [],
+    messages: {
+      literal: '{{name}} must be a token from ui/theme.ts (packages/ui tokens), not a literal or local value.'
+    }
+  },
+  create(context) {
+    const themeNames = new Set()
+    const check = (name, value, node) => {
+      if (TOKEN_KEY.test(name) && !isTokenValue(value, themeNames)) {
+        context.report({ node, messageId: 'literal', data: { name } })
+      }
+    }
+    return {
+      ImportDeclaration(node) {
+        if (/\/theme(\.ts)?$/.test(String(node.source.value))) {
+          node.specifiers.forEach((specifier) => themeNames.add(specifier.local.name))
+        }
+      },
+      Property(node) {
+        if (node.parent?.type === 'ObjectExpression' && !node.computed) {
+          check(propertyName(node) ?? '', node.value, node.value)
+        }
+      },
+      JSXAttribute(node) {
+        const name = typeof node.name.name === 'string' ? node.name.name : ''
+        const value = node.value?.type === 'JSXExpressionContainer' ? node.value.expression : node.value
+        check(name, value, node)
+      }
+    }
+  }
+}
+
+// Workspace apps and the harness: the phone reaches shared code only through packages/* by package name.
+const FORBIDDEN_WORKSPACES = /^(newframe|newframe-extension|newframe-cli|@newframe\/harness)(\/|$)/
+
+const mobileImportBoundary = {
+  meta: {
+    type: 'problem',
+    docs: {
+      description: 'Phone code imports only its own files and packages, never another app or the harness.'
+    },
+    schema: [],
+    messages: {
+      outside: '{{source}} leaves apps/newframe-mobile; import shared code from packages/* by package name.',
+      workspace: '{{source}} is another app or the harness; the phone imports packages/* only.'
+    }
+  },
+  create(context) {
+    const filename = context.filename ?? context.getFilename()
+    const marker = `${path.sep}apps${path.sep}newframe-mobile${path.sep}`
+    const root = filename.slice(0, filename.indexOf(marker) + marker.length)
+    const check = (sourceNode) => {
+      if (sourceNode?.type !== 'Literal' || typeof sourceNode.value !== 'string') {
+        return
+      }
+      const source = sourceNode.value
+      if (source.startsWith('.') || path.isAbsolute(source)) {
+        if (!path.resolve(path.dirname(filename), source).startsWith(root)) {
+          context.report({ node: sourceNode, messageId: 'outside', data: { source } })
+        }
+      } else if (FORBIDDEN_WORKSPACES.test(source)) {
+        context.report({ node: sourceNode, messageId: 'workspace', data: { source } })
+      }
+    }
+    return {
+      ImportDeclaration: (node) => check(node.source),
+      ExportNamedDeclaration: (node) => check(node.source),
+      ExportAllDeclaration: (node) => check(node.source),
+      ImportExpression: (node) => check(node.source),
+      CallExpression(node) {
+        if (node.callee.type === 'Identifier' && node.callee.name === 'require') {
+          check(node.arguments[0])
+        }
+      }
+    }
+  }
+}
+
 export default {
   meta: { name: 'newframe', version: '0.0.0' },
   rules: {
     'ime-safe-key-handler': imeSafeKeyHandler,
+    'mobile-import-boundary': mobileImportBoundary,
+    'mobile-style-tokens': mobileStyleTokens,
     'no-component-root-margin': noComponentRootMargin,
     'prefer-native-element': preferNativeElement
   }

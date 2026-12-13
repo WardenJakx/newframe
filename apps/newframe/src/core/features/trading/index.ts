@@ -1,10 +1,6 @@
 import { createFlashApi, flashApiKey, flashWebSocketUrl } from '@newframe/flash/api'
 import { flashAssetId, getFlashAssetsForChain, toFlashApiAssetAddress } from '@newframe/flash/assets'
-import {
-  FLASH_NATIVE_ETH_TOKEN_ADDRESS,
-  FLASH_MARKET_ORDER_TYPE,
-  FLASH_TWAP_ORDER_TYPE
-} from '@newframe/flash/constants'
+import { FLASH_NATIVE_ETH_TOKEN_ADDRESS, FLASH_MARKET_ORDER_TYPE } from '@newframe/flash/constants'
 import {
   FlashCancelOrderRequestSchema,
   FlashGetOrderRequestSchema,
@@ -18,6 +14,7 @@ import {
 } from '@newframe/flash/contracts'
 import { FlashOrderRecordSchema, type FlashOrderRecord, type FlashOrderStatus } from '@newframe/flash/orders'
 import { getReceiveAsset, getSpentAsset } from '@newframe/flash/pair'
+import { flashQuoteRates, quoteReflectsMarketRates } from '@newframe/flash/portfolio'
 import { flashChainIdFromSlug } from '@newframe/flash/protocol'
 import {
   FlashAssetSchema,
@@ -40,11 +37,10 @@ import {
   type FlashWebSocketFactory
 } from '@newframe/flash/websocket'
 
-import type { AssetRateInput } from '../../../features/asset-data/domain/state/rate.ts'
-import { NATIVE_CURRENCY } from '../../../features/tokens/domain/constants.ts'
 import { getMainRuntime } from '../../desktop-ui/runtime/index.ts'
 import type { Internet } from '../../internet/index.ts'
 import type { AssetRateService } from '../../services/assets/assetRates/service.ts'
+import { storeAddress } from '../../services/assets/portfolio/providers/flash.ts'
 import type { CanonicalStoreReader } from '../../state/store/actions.ts'
 import type { Token } from '../../state/store/state/index.ts'
 
@@ -271,59 +267,6 @@ function syncOrderPositions(
   } catch (error) {
     console.warn('could not sync positions for Flash order', { orderId: record.orderId }, error)
   }
-}
-
-// Flash prices limit and trigger quotes at the requested price, so only unpriced orders reflect market rates.
-function quoteReflectsMarketRates(request: FlashBoundQuoteRequest) {
-  const orderType = request.orderType ?? FLASH_MARKET_ORDER_TYPE
-
-  return (
-    orderType === FLASH_MARKET_ORDER_TYPE ||
-    (orderType === FLASH_TWAP_ORDER_TYPE && !String(request.limitNotionalPrice ?? '').trim())
-  )
-}
-
-function quoteAssetRateInputs(quote: FlashQuote): AssetRateInput[] {
-  const legs = [
-    {
-      amount: quote.inputAmount,
-      asset: quote.spentAsset,
-      notional: quote.inputNotional
-    },
-    {
-      amount: quote.outputAmount,
-      asset: quote.receiveAsset,
-      notional: quote.outputNotional
-    }
-  ]
-
-  return legs.flatMap(({ amount, asset, notional }) => {
-    const amountNumber = Number(amount)
-    const notionalNumber = Number(notional)
-    const usdRate = notionalNumber / amountNumber
-
-    if (
-      !Number.isFinite(amountNumber) ||
-      amountNumber <= 0 ||
-      !Number.isFinite(notionalNumber) ||
-      notionalNumber <= 0 ||
-      !Number.isFinite(usdRate) ||
-      usdRate <= 0
-    ) {
-      return []
-    }
-
-    return [
-      {
-        chainId: asset.chainId,
-        address:
-          normalizeAddress(asset.address) === FLASH_NATIVE_ETH_TOKEN_ADDRESS
-            ? NATIVE_CURRENCY
-            : normalizeAddress(asset.address),
-        usdRate
-      }
-    ]
-  })
 }
 
 function storeOrders(state: FlashServiceState) {
@@ -1422,7 +1365,9 @@ export function createFlashService({
   return {
     quote: async (request: FlashBoundQuoteRequest) => {
       const result = await quote(state, request)
-      const observations = quoteReflectsMarketRates(request) ? quoteAssetRateInputs(result.quote) : []
+      const observations = quoteReflectsMarketRates(request)
+        ? flashQuoteRates(result.quote).map((rate) => ({ ...rate, address: storeAddress(rate.address) }))
+        : []
 
       if (observations.length) {
         try {
