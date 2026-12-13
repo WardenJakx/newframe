@@ -154,7 +154,7 @@ export class MobileDriver implements HarnessService<void> {
       if (typeof pattern === 'function' ? pattern(snapshot) : pattern.test(snapshot)) {
         return snapshot
       }
-      await new Promise((resolve) => setTimeout(resolve, 500))
+      await new Promise((resolve) => setTimeout(resolve, 250))
     }
     throw new Error(`Timed out waiting for ${pattern} on screen. Last snapshot:\n${snapshot}`)
   }
@@ -166,12 +166,17 @@ export class MobileDriver implements HarnessService<void> {
   private selector = (target: string) => (target.startsWith('id=') ? target : `role=button label="${target}"`)
 
   /**
-   * Waits for the target to be on screen and the screen to stop changing. A press that lands while a screen is
-   * re-rendering (a payment finishing and its balances refreshing) can be lost, so no tap goes out before that.
+   * Waits for the target to be on screen and the screen to stop changing, then acts, in one agent-device request. A
+   * press that lands while a screen is re-rendering (a payment finishing and its balances refreshing) can be lost, so
+   * no tap goes out before that.
    */
-  private async settledOn(target: string) {
-    await this.command('wait', this.selector(target), '20000')
-    await this.command('wait', 'stable', '500', '10000')
+  private settledOn(target: string, ...actions: Array<{ command: string; input: Record<string, unknown> }>) {
+    const steps = [
+      { command: 'wait', input: { selector: this.selector(target), timeoutMs: 20_000 } },
+      { command: 'wait', input: { stable: true, quietMs: 300, timeoutMs: 10_000 } },
+      ...actions
+    ]
+    return this.command('batch', '--on-error', 'stop', '--steps', JSON.stringify(steps))
   }
 
   /**
@@ -183,21 +188,21 @@ export class MobileDriver implements HarnessService<void> {
   }
 
   /** Taps by accessibility label, or by `id=` for a testID, once the target is present and the screen settled. */
-  async tap(target: string) {
-    await this.settledOn(target)
-    return this.press(this.selector(target))
+  tap(target: string) {
+    return this.settledOn(target, { command: 'press', input: { selector: this.selector(target) } })
   }
 
   /** Taps a list row by its title: a row's label reads its title, then its details (`Savings, Can send, $2,908.30`). */
   async tapRow(title: string) {
-    // By its whole label, read once the screen settles: refs shift, and a row's label changes as its value loads.
+    // By its whole label, read once no row still loads its value: a row's label changes as its value loads.
     const row = new RegExp(`\\[button\\] "(${title}(?:, [^"]*)?)"`)
     for (let attempt = 1; ; attempt += 1) {
-      await this.waitForText(row)
-      await this.command('wait', 'stable', '1000', '15000')
-      const label = row.exec(await this.snapshot())?.[1] ?? title
+      const loaded = await this.waitForText(
+        (snapshot) => row.test(snapshot) && !snapshot.includes('Loading…')
+      )
+      const label = row.exec(loaded)?.[1] ?? title
       try {
-        return await this.press(`role=button label="${label}"`)
+        return await this.tap(label)
       } catch (error) {
         if (attempt === 3) {
           throw error
@@ -222,9 +227,8 @@ export class MobileDriver implements HarnessService<void> {
   }
 
   /** Fills a field by its testID: a field has no button role to narrow a label with. */
-  async fill(target: `id=${string}`, text: string) {
-    await this.settledOn(target)
-    return this.command('fill', this.selector(target), text)
+  fill(target: `id=${string}`, text: string) {
+    return this.settledOn(target, { command: 'fill', input: { selector: target, text } })
   }
 
   /**
@@ -250,6 +254,11 @@ export class MobileDriver implements HarnessService<void> {
     }
   }
 
+  /** Presses a button on a system prompt that is up: no wait for a quiet screen, which one never reads as. */
+  answer(button: string) {
+    return this.press(this.selector(button))
+  }
+
   /** Answers a system alert, such as the camera permission, when one is up. */
   async acceptAlert() {
     await this.command('alert', 'accept').catch(() => undefined)
@@ -258,10 +267,10 @@ export class MobileDriver implements HarnessService<void> {
   /** Types an amount on the keypad: the keypad is settled once, then its keys pressed in turn. */
   async keypad(amount: string) {
     if (amount) {
-      await this.settledOn(amount[0])
-    }
-    for (const key of amount) {
-      await this.press(this.selector(key))
+      const keys = amount
+        .split('')
+        .map((key) => ({ command: 'press', input: { selector: this.selector(key) } }))
+      await this.settledOn(amount[0], ...keys)
     }
   }
 

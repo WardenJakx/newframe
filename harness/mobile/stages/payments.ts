@@ -260,7 +260,7 @@ export const payNewAddressStage: MobileStage = {
     // iOS asks before the app reads what another app copied: proof it is read only now, on the tap.
     await phone.waitForText(/would like to paste/)
     await phone.step('paste-prompt')
-    await phone.tap('Allow Paste')
+    await phone.answer('Allow Paste')
     await phone.waitForText(/Add a note/)
     await sendIn(context, 'USD')
     await phone.keypad('5')
