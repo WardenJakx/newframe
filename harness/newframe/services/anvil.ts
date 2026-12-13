@@ -79,9 +79,11 @@ export async function withInstantMining<T>(
   work: () => Promise<T>
 ) {
   await provider.send('evm_setAutomine', [true])
-  const result = await work()
-  await provider.send('evm_setIntervalMining', [anvilBlockTimeSeconds])
-  return result
+  try {
+    return await work()
+  } finally {
+    await provider.send('evm_setIntervalMining', [anvilBlockTimeSeconds])
+  }
 }
 
 export function createAnvilService(options: AnvilServiceOptions = {}) {

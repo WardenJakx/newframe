@@ -80,9 +80,10 @@ for (let at = 0; at < icon.data.length; at += 4) {
 }
 writeFileSync(path.join(appDir, 'build', 'app-icon.png'), PNG.sync.write(icon))
 
-// The native project is generated from the config, the native dependencies and the icon, and regenerated when any of
-// them changed since. Harness and release each keep their own: the other's waits in build/ios-<identity> and moves back
-// into ios/ untouched, so Xcode finds its files as it left them instead of rebuilding everything.
+// The native project is generated from the config, the native dependencies (with the lockfile's versions), the icons
+// and this script, and regenerated when any of them changed since. Harness and release each keep their own: the
+// other's waits in build/ios-<identity> and moves back into ios/ untouched, so Xcode finds its files as it left them
+// instead of rebuilding everything.
 const identity = harness ? 'harness' : 'release'
 const ios = path.join(appDir, 'ios')
 const stampFile = path.join(ios, '.newframe-prebuild')
@@ -90,6 +91,9 @@ const stamp = `${identity} ${createHash('sha256')
   .update(brandIcon)
   .update(readFileSync(path.join(appDir, 'app.config.ts')))
   .update(readFileSync(path.join(appDir, 'package.json')))
+  .update(readFileSync(path.join(appDir, 'assets/harness-icon.png')))
+  .update(readFileSync(path.join(repoDir, 'bun.lock')))
+  .update(readFileSync(import.meta.filename))
   .digest('hex')}`
 const parked = (kind: string) => path.join(appDir, 'build', `ios-${kind}`)
 const other = harness ? 'release' : 'harness'

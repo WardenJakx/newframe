@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { KeyboardAvoidingView, StyleSheet } from 'react-native'
 
 import { refreshLocal, useYourName } from '../data/queries.ts'
-import { setSetting } from '../db.ts'
+import { removeSetting, setSetting } from '../db.ts'
 import { Button } from '../ui/Button.tsx'
 import { Input } from '../ui/Controls.tsx'
 import { Sheet } from '../ui/Sheet.tsx'
@@ -16,11 +16,17 @@ export default function YourName() {
   const current = useYourName()
   const [name, setName] = useState(current ?? '')
   const valid = RequestNameSchema.safeParse(name)
+  // An empty name clears it: codes then carry no name.
+  const cleared = name.trim() === ''
   const save = () => {
-    if (!valid.success) {
+    if (!valid.success && !cleared) {
       return
     }
-    setSetting('name', valid.data)
+    if (valid.success) {
+      setSetting('name', valid.data)
+    } else {
+      removeSetting('name')
+    }
     void refreshLocal()
     router.back()
   }
@@ -30,7 +36,7 @@ export default function YourName() {
       <Sheet>
         <Text variant='control'>Your name</Text>
         <Text variant='supporting' tone='secondary'>
-          People who scan your codes see this name, whichever account receives.
+          Shown here and in the codes you make with Set amount, whichever account receives.
         </Text>
         <Input
           value={name}
@@ -44,7 +50,7 @@ export default function YourName() {
           returnKeyType='done'
           onSubmitEditing={save}
         />
-        <Button label='Save' onPress={save} disabled={!valid.success} testID='save-your-name' />
+        <Button label='Save' onPress={save} disabled={!valid.success && !cleared} testID='save-your-name' />
       </Sheet>
     </KeyboardAvoidingView>
   )

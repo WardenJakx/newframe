@@ -24,6 +24,7 @@ export const launchArgs = (values: Record<string, string>) =>
 export class MobileDriver implements HarnessService<void> {
   readonly name = 'phone session'
   private steps = 0
+  private started?: Promise<void>
   readonly device: string
   readonly outputDir: string
   // One name per checkout: a run killed before it closed its session leaves it to the next run, not in its way.
@@ -118,7 +119,12 @@ export class MobileDriver implements HarnessService<void> {
    * Starts agent-device's UI-test runner up front, with the time a busy computer needs, so the first tap does not pay
    * for it; a Simulator gets Face ID enrolled, as a phone that pays with Face ID has it.
    */
-  async start() {
+  start() {
+    this.started ??= this.prepare()
+    return this.started
+  }
+
+  private async prepare() {
     const prepare = () =>
       run(agentDevice, ['prepare', 'ios-runner', '--timeout', '600000', ...this.options], {
         timeout: 660_000
@@ -130,8 +136,22 @@ export class MobileDriver implements HarnessService<void> {
     }
   }
 
+  /**
+   * Closes the session once, whoever asks first: the run's services, or the run itself when it failed before the phone
+   * was registered with them. A session that never started has nothing to close.
+   */
   async stop() {
-    await this.command('close')
+    const started = this.started
+    this.started = undefined
+    if (
+      started &&
+      (await started.then(
+        () => true,
+        () => false
+      ))
+    ) {
+      await this.command('close')
+    }
   }
 
   /**

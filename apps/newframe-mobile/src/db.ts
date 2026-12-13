@@ -67,6 +67,10 @@ export function setSetting(key: string, value: string) {
   )
 }
 
+export function removeSetting(key: string) {
+  db().runSync('DELETE FROM settings WHERE key = ?', key)
+}
+
 export const listActivity = () =>
   db().getAllSync<ActivityRow>('SELECT * FROM activity ORDER BY createdAt DESC')
 

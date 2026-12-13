@@ -160,9 +160,7 @@ const target = {
 const phone = new MobileDriver(device, path.join(outputDir, 'screenshots'), log, target.phoneRunner)
 // The phone's session (agent-device's UI-test runner, the Simulator booted, Face ID enrolled) takes most of a minute:
 // it starts now, beside the desktop's build and launch, and the prepare stage's start waits for it.
-const phoneStarted = phone.start()
-phoneStarted.catch(() => undefined)
-phone.start = () => phoneStarted
+phone.start().catch(() => undefined)
 // Every stage, or the ones named; the loop runs none unless named.
 const named = values.stage ?? (values.loop ? [] : mobileStages.map((stage) => stage.name))
 const chosen = mobileStages.filter((stage) => named.includes(stage.name))
@@ -218,31 +216,36 @@ if (values.loop) {
   process.env.NEWFRAME_HARNESS_BUILD_LOCK = path.join(rootDir, 'node_modules/.visual-harness.lock')
 }
 
-await runVisualHarness({
-  visible: values.loop,
-  stages: [
-    ...desktopSetup,
-    ...[...phoneSetup, ...chosen].map(asVisualStage),
-    ...(values.loop ? [loopStage] : [])
-  ],
-  context: (desktop) => {
-    const context: MobileContext = {
-      ...desktop,
-      target,
-      phone,
-      // The windows of the app the context names now: a rebuild launches a new one.
-      bridge: new CameraBridge(listenHost, bridgePort, token, () => context.app.windows()),
-      bridgeUrl,
-      anvilRpcUrl,
-      flashUrl: `http://${macHost}:${tradePort}/v1`,
-      isSimulator,
-      moved: [],
-      launchArguments: {
-        rpcUrl: `http://${urlHost}:${anvilPort}`,
-        flashUrl: `http://${urlHost}:${tradePort}/v1`,
-        ...(target.feedOnPhone ? { scanFeed: `http://${urlHost}:${bridgePort}/${token}` } : {})
+try {
+  await runVisualHarness({
+    visible: values.loop,
+    stages: [
+      ...desktopSetup,
+      ...[...phoneSetup, ...chosen].map(asVisualStage),
+      ...(values.loop ? [loopStage] : [])
+    ],
+    context: (desktop) => {
+      const context: MobileContext = {
+        ...desktop,
+        target,
+        phone,
+        // The windows of the app the context names now: a rebuild launches a new one.
+        bridge: new CameraBridge(listenHost, bridgePort, token, () => context.app.windows()),
+        bridgeUrl,
+        anvilRpcUrl,
+        flashUrl: `http://${macHost}:${tradePort}/v1`,
+        isSimulator,
+        moved: [],
+        launchArguments: {
+          rpcUrl: `http://${urlHost}:${anvilPort}`,
+          flashUrl: `http://${urlHost}:${tradePort}/v1`,
+          ...(target.feedOnPhone ? { scanFeed: `http://${urlHost}:${bridgePort}/${token}` } : {})
+        }
       }
+      return context
     }
-    return context
-  }
-})
+  })
+} finally {
+  // Closes the phone's session when the run failed before the phone was registered with the run's services.
+  await phone.stop()
+}
