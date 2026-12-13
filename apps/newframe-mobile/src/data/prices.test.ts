@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'bun:test'
 
-import { tokenFor, tokenKey } from '../currencies.ts'
+import { tokenIn, tokenKey } from '../currencies.ts'
 import { networks } from '../networks.ts'
 import { PRICE_FRESH_MS, currenciesToQuote, currencyPrice, holdingsUsd } from './prices.ts'
 
 const chainId = networks[0].chainId
 const held = (currency: 'EUR' | 'ETH', hasPrice = true) => ({
   chainId,
-  address: tokenFor(currency, chainId).address,
+  address: tokenIn(currency, chainId).address,
   hasPrice
 })
 
@@ -38,7 +38,7 @@ describe('prices', () => {
   })
 
   it('a currency priced in the last minute, by a balance or a quote, is not quoted again', () => {
-    const eur = tokenKey(chainId, tokenFor('EUR', chainId).address)
+    const eur = tokenKey(chainId, tokenIn('EUR', chainId).address)
     const now = 1_000_000
     expect(currenciesToQuote([], { [eur]: now - PRICE_FRESH_MS + 1 }, now)).toEqual(['BTC', 'ETH', 'GOLD'])
     expect(currenciesToQuote([], { [eur]: now - PRICE_FRESH_MS }, now)).toEqual(['EUR', 'BTC', 'ETH', 'GOLD'])

@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'bun:test'
 
-import { tokenFor } from '../currencies.ts'
+import { tokenIn } from '../currencies.ts'
 import type { Holding } from '../data/flash.ts'
 import { networks } from '../networks.ts'
 import { heldAmount, heldBalance, payWithOptions } from './plan.ts'
 
 const chainId = networks[0].chainId
-const ether = tokenFor('ETH', chainId)
+const ether = tokenIn('ETH', chainId)
 const holding = (overrides: Partial<Holding>): Holding => ({
   chainId,
   address: ether.address,

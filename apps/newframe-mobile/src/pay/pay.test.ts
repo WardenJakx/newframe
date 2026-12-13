@@ -8,7 +8,7 @@ import {
 import type { FlashQuote } from '@newframe/flash/schemas'
 import { Interface, formatUnits, getAddress, parseUnits } from 'ethers'
 
-import { tokenFor, type Token } from '../currencies.ts'
+import { tokenIn, type Token } from '../currencies.ts'
 import type { ActivityRow } from '../db.ts'
 import { groupedAddress } from '../format.ts'
 import { PayloadMismatch, checkConversion, checkTransfer, transferTransaction } from './check.ts'
@@ -34,9 +34,9 @@ const payer = '0x1111111111111111111111111111111111111111'
 const maya = '0x4c1e000000000000000000000000000000009a07'
 const stranger = '0x2222222222222222222222222222222222222222'
 const flashContract = FLASH_ANVIL_SETTLEMENT_ADDRESS
-const usdc = tokenFor('USD', FLASH_ANVIL_CHAIN_ID)
-const eurc = tokenFor('EUR', FLASH_ANVIL_CHAIN_ID)
-const ether = tokenFor('ETH', FLASH_ANVIL_CHAIN_ID)
+const usdc = tokenIn('USD', FLASH_ANVIL_CHAIN_ID)
+const eurc = tokenIn('EUR', FLASH_ANVIL_CHAIN_ID)
+const ether = tokenIn('ETH', FLASH_ANVIL_CHAIN_ID)
 const erc20 = new Interface(['function approve(address,uint256)', 'function transfer(address,uint256)'])
 const weth = new Interface(['function deposit() payable'])
 

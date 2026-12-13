@@ -1,7 +1,28 @@
 import { z } from 'zod'
 
-/** The currencies a request can ask for. */
-export const REQUEST_CURRENCIES = ['USD', 'EUR', 'BTC', 'ETH', 'GOLD'] as const
+/**
+ * The currencies a request can ask for, in the order the phone lists them: the first five, then the local currencies by
+ * name. Codes only ever gain currencies, so every code made before still reads.
+ */
+export const REQUEST_CURRENCIES = [
+  'USD',
+  'EUR',
+  'BTC',
+  'ETH',
+  'GOLD',
+  'ARS',
+  'AUD',
+  'BRL',
+  'GBP',
+  'CAD',
+  'COP',
+  'IDR',
+  'MYR',
+  'MXN',
+  'SGD',
+  'ZAR',
+  'CHF'
+] as const
 
 export const REQUEST_NAME_MAX_LENGTH = 50
 /** The name a person gives the codes they make: theirs, whichever account receives. */

@@ -2,8 +2,8 @@ import { parseQuery, parseRequestCode, type RequestCode } from '@newframe/schema
 import { formatUnits } from 'ethers'
 
 import { ADDRESS_REFUSED, AMOUNT_REFUSED, payableAddress, payableAmount } from './address.ts'
-import { currencyInfo, currencyOfToken, isSupportedNetwork, tokenFor } from './currencies.ts'
-import { networks } from './networks.ts'
+import { currencyInfo, currencyOfToken, deliveryChain, isSupportedNetwork, tokenFor } from './currencies.ts'
+import { networkOf, networks } from './networks.ts'
 
 type Scanned =
   | { kind: 'import' }
@@ -48,7 +48,8 @@ function eip681(value: string): RequestCode | string | undefined {
     }
   }
   const currency = isSupportedNetwork(chainId) ? currencyOfToken(chainId, target) : undefined
-  if (!currency) {
+  const token = currency && tokenFor(currency, chainId)
+  if (!currency || !token) {
     return 'This code asks for a currency Newframe does not pay.'
   }
   const recipient = payableAddress(params.address)
@@ -61,14 +62,16 @@ function eip681(value: string): RequestCode | string | undefined {
     recipient,
     currency,
     network: chainId,
-    ...(raw && /^\d+$/.test(raw) ? { amount: formatUnits(raw, tokenFor(currency, chainId).decimals) } : {})
+    // `15000`, not ethers' `15000.0`: a whole amount fits a currency written without places.
+    ...(raw && /^\d+$/.test(raw) ? { amount: formatUnits(raw, token.decimals).replace(/\.0$/, '') } : {})
   }
 }
 
 /**
  * One scanner reads Newframe request codes, the desktop import, plain addresses and EIP-681 links from other wallets.
- * A code is refused, never half-read: an expired one, one on a network this app does not pay on, one whose amount has
- * more places than its currency shows (review would round what is paid exactly).
+ * A code is refused, never half-read: an expired one, one on a network this app does not pay on, one in a currency
+ * its network (or, naming none, every network) does not have, one whose amount has more places than its currency
+ * shows (review would round what is paid exactly).
  */
 export function readScan(text: string, now = Date.now()): Scanned {
   const value = text.trim()
@@ -106,6 +109,16 @@ export function readScan(text: string, now = Date.now()): Scanned {
   }
   if (code.network !== undefined && !networks.some((network) => network.chainId === code.network)) {
     return { kind: 'refused', reason: 'This code is for a network Newframe does not pay on.' }
+  }
+  if (deliveryChain(code.network ?? null, code.currency) === undefined) {
+    const { name } = currencyInfo[code.currency]
+    return {
+      kind: 'refused',
+      reason:
+        code.network === undefined
+          ? `This code asks for ${name}, which Newframe does not pay.`
+          : `This code asks for ${name} on ${networkOf(code.network).name}, where Newframe does not pay it.`
+    }
   }
   const places = code.amount?.split('.')[1]?.length ?? 0
   if (places > currencyInfo[code.currency].places) {

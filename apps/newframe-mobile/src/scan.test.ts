@@ -53,6 +53,11 @@ describe('the scanner', () => {
     // EIP-681 without a network means Ethereum, which the harness build does not pay on.
     expect(readScan(`ethereum:${shop}`).kind).toBe('refused')
     expect(readScan('hello').kind).toBe('refused')
+    // Anvil has none of the local currencies, so the harness build pays none of them.
+    expect(readScan(formatRequestCode({ ...base, currency: 'GBP' }))).toEqual({
+      kind: 'refused',
+      reason: 'This code asks for British pound, which Newframe does not pay.'
+    })
   })
 })
 

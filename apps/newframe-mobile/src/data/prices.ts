@@ -1,8 +1,7 @@
 import type { FlashAssetRate } from '@newframe/flash/portfolio'
 import { create } from 'zustand'
 
-import { CURRENCIES, currencyOfToken, tokenFor, tokenKey, type Currency } from '../currencies.ts'
-import { networks } from '../networks.ts'
+import { OFFERED_CURRENCIES, currencyOfToken, tokenKey, tokensOf, type Currency } from '../currencies.ts'
 import type { Holding } from './flash.ts'
 
 /**
@@ -38,9 +37,8 @@ export function currencyPrice(prices: Record<string, number>, currency: Currency
   if (currency === 'USD') {
     return 1
   }
-  for (const network of networks) {
-    const token = tokenFor(currency, network.chainId)
-    const price = prices[tokenKey(network.chainId, token.address)]
+  for (const token of tokensOf(currency)) {
+    const price = prices[tokenKey(token.chainId, token.address)]
     if (price) {
       return price
     }
@@ -54,24 +52,25 @@ export const PRICE_FRESH_MS = 60_000
 /**
  * The currencies this read of the balances left unpriced and no reading priced in the last minute: each is quoted
  * again on a later read (pull, return to the app, after a payment), so a stale or failed price is asked for again,
- * while a burst of reads quotes nothing twice.
+ * while a burst of reads quotes nothing twice. `first` (Your currency, which the balance waits on) is quoted first.
  */
 export function currenciesToQuote(
   holdings: Pick<Holding, 'chainId' | 'address' | 'hasPrice'>[],
   pricedAt: Record<string, number> = usePrices.getState().pricedAt,
-  now = Date.now()
+  now = Date.now(),
+  first?: Currency
 ) {
-  return CURRENCIES.filter(
+  return OFFERED_CURRENCIES.filter(
     (currency) =>
       currency !== 'USD' &&
       !holdings.some(
         (holding) => holding.hasPrice && currencyOfToken(holding.chainId, holding.address) === currency
       ) &&
-      !networks.some((network) => {
-        const key = tokenKey(network.chainId, tokenFor(currency, network.chainId).address)
+      !tokensOf(currency).some((token) => {
+        const key = tokenKey(token.chainId, token.address)
         return Object.hasOwn(pricedAt, key) && now - pricedAt[key] < PRICE_FRESH_MS
       })
-  )
+  ).sort((a, b) => Number(b === first) - Number(a === first))
 }
 
 /**

@@ -17,4 +17,5 @@ it('round-trips a request code as a newframe: link and refuses anything else', (
   expect(parseRequestCode(link.replace('currency=USD', 'currency=JPY'))).toBeUndefined()
   expect(parseRequestCode(link.replace('v=1', 'v=2'))).toBeUndefined()
   expect(parseRequestCode('ethereum:0x91d26f0e4a11c07b52e98a3d77b00c4fe1d533bf')).toBeUndefined()
+  expect(parseRequestCode(link.replace('currency=USD', 'currency=GBP'))?.currency).toBe('GBP')
 })

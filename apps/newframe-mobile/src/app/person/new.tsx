@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react'
 import { Keyboard, ScrollView, StyleSheet, View } from 'react-native'
 
 import { ADDRESS_REFUSED, payableAddress } from '../../address.ts'
-import { currencyInfo, type Currency } from '../../currencies.ts'
+import { currencyInfo, deliveryChain, type Currency } from '../../currencies.ts'
 import {
   refreshLocal,
   useHoldings,
@@ -128,7 +128,7 @@ export default function NewPerson() {
           />
           <Pill
             testID='new-person-network'
-            label={`Network · ${networkOf(chainId ?? networks[0].chainId).name}`}
+            label={`Network · ${networkOf(chainId ?? deliveryChain(null, shown) ?? networks[0].chainId).name}`}
             caret
             onPress={() => {
               Keyboard.dismiss()
@@ -160,6 +160,7 @@ export default function NewPerson() {
       {sheet === 'network' ? (
         <NetworkSheet
           chainId={chainId}
+          currency={shown}
           onClose={() => setSheet(null)}
           onPick={(picked) => {
             setChainId(picked)

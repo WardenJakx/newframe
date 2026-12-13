@@ -14,13 +14,15 @@ const TRANSFER = id('Transfer(address,address,uint256)')
 const CHUNK = 2_000
 /** Chunks per scan: a phone far behind catches up over several scans instead of one long one. */
 const CHUNKS_PER_SCAN = 5
+/** Token addresses per eth_getLogs call: publicnode.com refuses more than 10 (measured 13 December 2026). */
+const ADDRESSES_PER_CALL = 10
 
 /** Networks still reading blocks from before the last scan: the phone is catching up after a long absence. */
 export const useCatchingUp = create<{ behind: number[] }>(() => ({ behind: [] }))
 
 /**
- * One network: transfer logs of the currency tokens to any of the accounts, one call per chunk for all tokens and
- * accounts, the cursor saved after each chunk. Ether has no transfer log, so received ether is noticed by the
+ * One network: transfer logs of the currency tokens to any of the accounts, one call per chunk for each ten tokens and
+ * all accounts, the cursor saved after each chunk. Ether has no transfer log, so received ether is noticed by the
  * balance rising and shows without a sender.
  */
 async function scanNetwork(network: Network, accounts: Account[]) {
@@ -30,17 +32,25 @@ async function scanNetwork(network: Network, accounts: Account[]) {
     const latest = await provider.getBlockNumber()
     const cursorKey = `scanned:${network.chainId}`
     let from = Number(getSetting(cursorKey) ?? latest)
-    const tokens = CURRENCIES.map((currency) => tokenFor(currency, network.chainId)).filter(
-      (token) => !token.isNative
+    const addresses = CURRENCIES.flatMap((currency) => tokenFor(currency, network.chainId) ?? [])
+      .filter((token) => !token.isNative)
+      .map((token) => getAddress(token.address))
+    const batches = Array.from({ length: Math.ceil(addresses.length / ADDRESSES_PER_CALL) }, (_, index) =>
+      addresses.slice(index * ADDRESSES_PER_CALL, (index + 1) * ADDRESSES_PER_CALL)
     )
     for (let chunk = 0; chunk < CHUNKS_PER_SCAN && from <= latest; chunk += 1) {
       const to = Math.min(from + CHUNK - 1, latest)
-      const logs = await provider.getLogs({
-        address: tokens.map((token) => getAddress(token.address)),
-        topics: [TRANSFER, null, accounts.map((account) => zeroPadValue(account.address, 32))],
-        fromBlock: from,
-        toBlock: to
-      })
+      const logs = []
+      for (const batch of batches) {
+        logs.push(
+          ...(await provider.getLogs({
+            address: batch,
+            topics: [TRANSFER, null, accounts.map((account) => zeroPadValue(account.address, 32))],
+            fromBlock: from,
+            toBlock: to
+          }))
+        )
+      }
       const blockTimes = new Map<number, number>()
       const blockTime = async (block: number) => {
         if (!blockTimes.has(block)) {
@@ -50,11 +60,12 @@ async function scanNetwork(network: Network, accounts: Account[]) {
       }
       for (const log of logs) {
         const currency = currencyOfToken(network.chainId, log.address)
+        const token = currency && tokenFor(currency, network.chainId)
         // A zero-value transfer is noise anyone can send; it is not a payment.
-        if (currency && BigInt(log.data) > 0n) {
+        if (currency && token && BigInt(log.data) > 0n) {
           found += 1
           const account = getAddress(`0x${log.topics[2].slice(26)}`)
-          const amount = formatUnits(BigInt(log.data), tokenFor(currency, network.chainId).decimals)
+          const amount = formatUnits(BigInt(log.data), token.decimals)
           // When it was paid, not when this phone noticed.
           const createdAt = await blockTime(log.blockNumber)
           saveActivity({

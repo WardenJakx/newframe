@@ -1,6 +1,6 @@
 import { QueryClient, useQuery } from '@tanstack/react-query'
 
-import type { Currency } from '../currencies.ts'
+import { OFFERED_CURRENCIES, type Currency } from '../currencies.ts'
 import { getSetting, listAccounts, listActivity, listPeople, type Account } from '../db.ts'
 import { loadHoldings } from './flash.ts'
 import { priceCurrencies } from './pricing.ts'
@@ -19,10 +19,15 @@ export const useActivity = () => useQuery({ queryKey: ['local', 'activity'], que
 
 export const canSend = (account: Pick<Account, 'type'>) => account.type === 'hot'
 
+/** The saved Your currency; the dollar when none is saved or this build does not offer the saved one. */
+function savedCurrency(): Currency {
+  const saved = getSetting('currency')
+  return OFFERED_CURRENCIES.find((currency) => currency === saved) ?? 'USD'
+}
+
 /** Your currency: the unit for the balance and side values, and where new payments and people start. */
 export function useYourCurrency(): Currency {
-  return (useQuery({ queryKey: ['local', 'currency'], queryFn: () => getSetting('currency') ?? 'USD' })
-    .data ?? 'USD') as Currency
+  return useQuery({ queryKey: ['local', 'currency'], queryFn: savedCurrency }).data ?? 'USD'
 }
 
 /** Your name: what people who scan your codes see, whichever account receives. Undefined until you set it. */
@@ -58,7 +63,7 @@ export const holdingsQuery = (account: string) => ({
   queryKey: ['holdings', account],
   queryFn: async () => {
     const holdings = await loadHoldings(account)
-    void priceCurrencies(account, holdings)
+    void priceCurrencies(account, holdings, savedCurrency())
     return holdings
   }
 })

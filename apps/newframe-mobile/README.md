@@ -1,8 +1,10 @@
 # Newframe for iPhone
 
-Pays people in dollars, euros, bitcoin, ether and gold from accounts moved from the desktop app (Settings, Move to
-phone). Expo 58, React Native 0.88, expo-router. Design values come only from `packages/ui` tokens (`src/ui/theme.ts`);
-lint refuses literal colours and sizes, imports from other apps, and Keychain access outside `src/keys/`.
+Pays people in dollars, euros, bitcoin, ether, gold and twelve local currencies (pounds, francs, pesos and more; a
+token per network in `src/currencies.ts`, all on Base, some on Ethereum; harness builds offer only the five Anvil has)
+from accounts moved from the desktop app (Settings, Move to phone). Expo 58, React Native 0.88, expo-router. Design
+values come only from `packages/ui` tokens (`src/ui/theme.ts`); lint refuses literal colours and sizes, imports from
+other apps, and Keychain access outside `src/keys/`.
 
 ## Builds
 
@@ -34,6 +36,8 @@ xcrun devicectl device install app --device <iPhone UDID> build/device/Newframe.
 ## Tests
 
 - `bun run test`: the Keychain options, the theme reads tokens, the payload checks and the floor.
+- `bun run check:currencies`: every currency token against live Flash (quotes only) and a public exchange rate: what
+  Flash values it at, what a hundred dollars buys and sells for. Run it before adding a token to `src/currencies.ts`.
 - `bun run visual:harness:mobile -- --device <udid>` (repo root): the desktop dev app and this app against the same
   Anvil, contracts and local Flash stand-in. The phone imports from the desktop's real Move to phone code, read off the
   desktop window by the camera bridge, then pays, converts and receives with funded accounts, checked on Anvil and on

@@ -9,7 +9,6 @@ import { costIsHigh } from '../../pay/cost.ts'
 import { useDraft } from '../../pay/draft.ts'
 import { pay, usePayment } from '../../pay/execute.ts'
 import { useTransferFee } from '../../pay/fee.ts'
-import { deliveryChain } from '../../pay/plan.ts'
 import { renewAtOnce, renewEvery, reviewFreshness, type RenewalFailure } from '../../pay/renew.ts'
 import { receivesLabel, spendText, type Review } from '../../pay/review.ts'
 import { AddressMark } from '../../ui/AddressMark.tsx'
@@ -67,11 +66,12 @@ export default function ReviewSheet() {
     let epoch = 0
     const renewal = renewEvery(async () => {
       const started = epoch
-      const { review, payWith, chainId } = useDraft.getState()
+      const { review, payWith } = useDraft.getState()
       if (!review || !payWith || usePayment.getState().status?.review === review) {
         return false
       }
-      const renewed = await conversionReview(review, payWith, deliveryChain(chainId))
+      // Renewed where it was quoted to land.
+      const renewed = await conversionReview(review, payWith, review.receive.chainId)
       if (renewed.kind !== 'ok') {
         setFailed((previous) => ({ count: previous.count + 1, kind: renewed.kind }))
         return false

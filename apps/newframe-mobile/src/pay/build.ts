@@ -15,13 +15,14 @@ import { typedDataHash } from './typedData.ts'
 type Base = { payer: Party; recipient: Recipient; currency: Currency; amount: string; note: string }
 
 /**
- * A held token. For the five currencies its address and decimals come from the app's own config, never from Flash;
+ * A held token. For the app's currencies its address and decimals come from the app's own config, never from Flash;
  * any other token's decimals are read from its contract on chain, and it is not offered when they cannot be.
  */
 async function holdingToken(holding: Holding): Promise<Token> {
   const currency = currencyOfToken(holding.chainId, holding.address)
-  if (currency) {
-    return tokenFor(currency, holding.chainId)
+  const own = currency && tokenFor(currency, holding.chainId)
+  if (own) {
+    return own
   }
   return {
     chainId: holding.chainId,
@@ -61,6 +62,10 @@ export async function conversionReview(
   deliveryChainId: number
 ): Promise<ConversionResult> {
   const receive = tokenFor(base.currency, deliveryChainId)
+  // Never a payment in a currency on a network that does not have it.
+  if (!receive) {
+    return { kind: 'error', message: 'This currency is not on this network.' }
+  }
   let spend: Token
   try {
     spend = await holdingToken(holding)

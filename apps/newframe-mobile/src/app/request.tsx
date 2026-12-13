@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { Share, StyleSheet, View } from 'react-native'
 
 import { parseAmount } from '../address.ts'
-import { CURRENCIES, currencyInfo, type Currency } from '../currencies.ts'
+import { OFFERED_CURRENCIES, currencyInfo, type Currency } from '../currencies.ts'
 import { useSelectedAccount, useYourCurrency, useYourName } from '../data/queries.ts'
 import { groupTyped } from '../format.ts'
 import { Amount } from '../ui/Amount.tsx'
@@ -27,7 +27,7 @@ export default function Request() {
   const name = useYourName()
   const params = useLocalSearchParams<{ currency?: Currency }>()
   const [currency, setCurrency] = useState<Currency>(
-    CURRENCIES.find((candidate) => candidate === params.currency) ?? yours
+    OFFERED_CURRENCIES.find((candidate) => candidate === params.currency) ?? yours
   )
   const [choosing, setChoosing] = useState(false)
   const [amount, setAmount] = useState('')

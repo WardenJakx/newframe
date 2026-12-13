@@ -1,8 +1,8 @@
 import type { FlashBoundQuoteRequest } from '@newframe/flash/contracts'
 import type { FlashQuote } from '@newframe/flash/schemas'
 
-import { currencyInfo, currencyOfToken, tokenFor, type Currency, type Token } from '../currencies.ts'
-import { formatExact, formatMoney, groupedAddress, shortTokenAmount } from '../format.ts'
+import { currencyInfo, currencyOfToken, tokenIn, type Currency, type Token } from '../currencies.ts'
+import { formatExact, formatMoney, formatRate, groupedAddress, shortTokenAmount } from '../format.ts'
 import { networkOf } from '../networks.ts'
 import { statedTolerance } from './check.ts'
 import { marginPercent } from './margins.ts'
@@ -38,10 +38,13 @@ export type Review = {
 
 type Base = Pick<Review, 'payer' | 'recipient' | 'currency' | 'amount' | 'note'>
 
-/** Paying from a held balance: a plain transfer of exactly the typed amount. */
+/**
+ * Paying from a held balance: a plain transfer of exactly the typed amount. The balance is the currency's own token on
+ * its network (`heldBalance`), so the currency is always there.
+ */
 export function transferReview(base: Base, held: { chainId: number }): Review {
   // A plain transfer never depends on Flash: the token and its decimals are the app's own.
-  const token = tokenFor(base.currency, held.chainId)
+  const token = tokenIn(base.currency, held.chainId)
   return {
     ...base,
     receive: token,
@@ -57,15 +60,13 @@ const withPlaces = (amount: string, places: number) => {
   return `${whole}.${fraction.padEnd(places, '0')}`
 }
 
-/** One unit of what arrives in what was spent: `€1 = $1.1005`, `€1 = 0.000412 WETH`. */
+/** What arrives in what was spent: `€1 = $1.1005`, `Rp10,000 = $0.5430`, `€1 = 0.000412 WETH`. */
 function rateText(review: Review) {
-  const receive = currencyInfo[review.currency]
-  const unit = review.currency === 'GOLD' ? '1 oz' : `${receive.sign}1`
   const rate = Number(review.spendAmount) / Number(review.amount)
   const spent = currencyOfToken(review.spend.chainId, review.spend.address)
   return spent
-    ? `${unit} = ${formatMoney(rate, spent, Math.max(currencyInfo[spent].places, 4))}`
-    : `${unit} = ${rate.toPrecision(4)} ${review.spend.symbol}`
+    ? formatRate(review.currency, rate, spent, 4, Math.max(currencyInfo[spent].places, 4))
+    : `${formatMoney(1, review.currency, 0)} = ${rate.toPrecision(4)} ${review.spend.symbol}`
 }
 
 /**

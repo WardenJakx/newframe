@@ -1,11 +1,11 @@
 import { useState } from 'react'
-import { Pressable, StyleSheet, View } from 'react-native'
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native'
 
-import { CURRENCIES, currencyInfo, type Currency } from '../currencies.ts'
+import { OFFERED_CURRENCIES, currencyInfo, deliveryChain, tokenFor, type Currency } from '../currencies.ts'
 import type { Holding } from '../data/flash.ts'
 import { useSideValue } from '../data/money.ts'
 import { currencyPrice } from '../data/prices.ts'
-import { formatMoney } from '../format.ts'
+import { formatMoney, formatRate } from '../format.ts'
 import { networkOf, networks } from '../networks.ts'
 import { heldAmount } from '../pay/plan.ts'
 import { CurrencyIcon } from './Avatar.tsx'
@@ -15,14 +15,13 @@ import { Sheet } from './Sheet.tsx'
 import { Text } from './Text.tsx'
 import { space } from './theme.ts'
 
-/** A unit of the currency in Your currency: `€1 = $1.10`. */
+/** The currency in Your currency: `€1 = $1.10`, `Rp10,000 = $0.54`. */
 function useRate() {
   const side = useSideValue()
   return (currency: Currency) => {
     const usd = currencyPrice(side.prices, currency)
-    const info = currencyInfo[currency]
-    const unit = currency === 'GOLD' ? '1 oz' : `${info.sign}1`
-    return usd && currency !== side.currency ? `${unit} = ${side.format(usd)}` : undefined
+    const price = usd === undefined ? undefined : side.fromUsd(usd)
+    return price && currency !== side.currency ? formatRate(currency, price, side.currency) : undefined
   }
 }
 
@@ -38,57 +37,66 @@ export function YourCurrencySheet({
   return (
     <Sheet>
       <Text variant='control'>Your currency</Text>
-      <Card raised>
-        {CURRENCIES.map((currency, index) => (
-          <Row
-            key={currency}
-            divided={index > 0}
-            testID={`currency-${currency}`}
-            leading={<CurrencyIcon currency={currency} />}
-            title={currencyInfo[currency].name}
-            subtitle={rate(currency)}
-            trailing={currency === selected ? <Icon name='check' tone='action-primary' /> : undefined}
-            onPress={() => onPick(currency)}
-          />
-        ))}
-      </Card>
+      <ScrollView style={styles.list}>
+        <Card raised>
+          {OFFERED_CURRENCIES.map((currency, index) => (
+            <Row
+              key={currency}
+              divided={index > 0}
+              testID={`currency-${currency}`}
+              leading={<CurrencyIcon currency={currency} />}
+              title={currencyInfo[currency].name}
+              subtitle={rate(currency)}
+              trailing={currency === selected ? <Icon name='check' tone='action-primary' /> : undefined}
+              onPress={() => onPick(currency)}
+            />
+          ))}
+        </Card>
+      </ScrollView>
     </Sheet>
   )
 }
 
-/** Networks a person can be paid on. */
+/** Networks a person can be paid on: only those that have the currency they receive. */
 export function NetworkSheet({
   chainId,
+  currency,
   onPick,
   onClose
 }: {
   chainId: number | null
+  currency: Currency
   onPick: (chainId: number) => void
   onClose: () => void
 }) {
-  const current = chainId ?? networks[0].chainId
+  const current = chainId ?? deliveryChain(null, currency)
   return (
     <Sheet overlay onClose={onClose}>
       <Text variant='control'>Network</Text>
       <Card raised>
-        {networks.map((network, index) => (
-          <Row
-            key={network.chainId}
-            divided={index > 0}
-            testID={`network-${network.chainId}`}
-            title={network.name}
-            trailing={network.chainId === current ? <Icon name='check' tone='action-primary' /> : undefined}
-            onPress={() => onPick(network.chainId)}
-          />
-        ))}
+        {networks.map((network, index) => {
+          const has = tokenFor(currency, network.chainId) !== undefined
+          return (
+            <Row
+              key={network.chainId}
+              divided={index > 0}
+              testID={`network-${network.chainId}`}
+              title={network.name}
+              subtitle={has ? undefined : `No ${currencyInfo[currency].name}`}
+              trailing={network.chainId === current ? <Icon name='check' tone='action-primary' /> : undefined}
+              onPress={has ? () => onPick(network.chainId) : undefined}
+            />
+          )
+        })}
       </Card>
     </Sheet>
   )
 }
 
 /**
- * What a person receives: the five currencies, what each costs to send from what is held, and the network. Marks the
- * chosen one; `onFollowYours` adds a first row that follows Your currency.
+ * What a person receives: the currencies, what each costs to send from what is held, and the network. Marks the
+ * chosen one; `onFollowYours` adds a first row that follows Your currency. A currency the person's network does not
+ * have says so and cannot be picked.
  */
 export function ReceiveCurrencySheet({
   title,
@@ -117,40 +125,55 @@ export function ReceiveCurrencySheet({
   // Only when someone is paying does what is held, or converting, matter.
   const paying = onNetwork !== undefined
   const [choosingNetwork, setChoosingNetwork] = useState(false)
-  const network = chainId ?? networks[0].chainId
+  const receives = selected ?? yours
+  const network = chainId ?? deliveryChain(null, receives) ?? networks[0].chainId
+  // A person kept to a network is paid only in what that network has.
+  const missing = (currency: Currency) =>
+    paying && chainId !== null && tokenFor(currency, chainId) === undefined
+  const notHere = `Not on ${networkOf(network).name}`
+  const subtitleOf = (currency: Currency, held: number) => {
+    if (missing(currency)) {
+      return notHere
+    }
+    return held > 0 && !rate(currency) ? 'No conversion' : rate(currency)
+  }
   const mark = (on: boolean) => (on ? <Icon name='check' tone='action-primary' /> : undefined)
   return (
     <Sheet overlay={overlay} onClose={onClose}>
       <Text variant='control'>{title}</Text>
-      <Card raised>
-        {onFollowYours ? (
-          <Row
-            testID='receives-yours'
-            leading={<CurrencyIcon currency={yours} />}
-            title='Your currency'
-            subtitle={currencyInfo[yours].name}
-            trailing={mark(selected === null)}
-            onPress={onFollowYours}
-          />
-        ) : null}
-        {CURRENCIES.map((currency, index) => {
-          const amount = heldAmount(holdings, currency)
-          return (
+      <ScrollView style={styles.list}>
+        <Card raised>
+          {onFollowYours ? (
             <Row
-              key={currency}
-              divided={index > 0 || onFollowYours !== undefined}
-              testID={`receives-${currency}`}
-              leading={<CurrencyIcon currency={currency} />}
-              title={currencyInfo[currency].name}
-              subtitle={amount > 0 && !rate(currency) ? 'No conversion' : rate(currency)}
-              value={amount > 0 ? formatMoney(amount, currency) : undefined}
-              detail={paying ? payingCaption(amount) : undefined}
-              trailing={mark(currency === selected)}
-              onPress={() => onPick(currency)}
+              testID='receives-yours'
+              leading={<CurrencyIcon currency={yours} />}
+              title='Your currency'
+              subtitle={
+                missing(yours) ? `${currencyInfo[yours].name} · ${notHere}` : currencyInfo[yours].name
+              }
+              trailing={mark(selected === null)}
+              onPress={missing(yours) ? undefined : onFollowYours}
             />
-          )
-        })}
-      </Card>
+          ) : null}
+          {OFFERED_CURRENCIES.map((currency, index) => {
+            const amount = heldAmount(holdings, currency)
+            return (
+              <Row
+                key={currency}
+                divided={index > 0 || onFollowYours !== undefined}
+                testID={`receives-${currency}`}
+                leading={<CurrencyIcon currency={currency} />}
+                title={currencyInfo[currency].name}
+                subtitle={subtitleOf(currency, amount)}
+                value={amount > 0 ? formatMoney(amount, currency) : undefined}
+                detail={paying && !missing(currency) ? payingCaption(amount) : undefined}
+                trailing={mark(currency === selected)}
+                onPress={missing(currency) ? undefined : () => onPick(currency)}
+              />
+            )
+          })}
+        </Card>
+      </ScrollView>
       {onNetwork ? (
         <View style={styles.advanced}>
           <Text variant='supporting' tone='muted'>
@@ -169,6 +192,7 @@ export function ReceiveCurrencySheet({
       {choosingNetwork && onNetwork ? (
         <NetworkSheet
           chainId={chainId}
+          currency={receives}
           onClose={() => setChoosingNetwork(false)}
           onPick={(picked) => {
             setChoosingNetwork(false)
@@ -183,6 +207,8 @@ export function ReceiveCurrencySheet({
 const payingCaption = (held: number) => (held > 0 ? 'you have' : 'Converts as you pay')
 
 const styles = StyleSheet.create({
+  // The list scrolls when it is taller than the screen leaves room for; the sheet's other rows stay in view.
+  list: { flexGrow: 0, flexShrink: 1 },
   advanced: { gap: space[4] },
   network: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: space[6] }
 })

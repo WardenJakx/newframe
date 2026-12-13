@@ -4,7 +4,7 @@ import path from 'node:path'
 import { findFlashTypedData, parseFlashTypedData } from '@newframe/flash/execution'
 import type { FlashQuote } from '@newframe/flash/schemas'
 
-import { currencyOfToken, tokenFor, type Currency, type Token } from '../currencies.ts'
+import { currencyOfToken, tokenIn, type Currency, type Token } from '../currencies.ts'
 import { checkConversion } from './check.ts'
 import { costIsHigh } from './cost.ts'
 import { marginFor } from './margins.ts'
@@ -24,10 +24,10 @@ const load = async (name: string) =>
 function reviewOf({ quote, flash }: Saved, currency: Currency, amount: string): Review {
   const spentCurrency = currencyOfToken(quote.spentAsset.chainId, quote.spentAsset.address)
   if (!spentCurrency) {
-    throw new Error('a saved answer spends one of the five currencies')
+    throw new Error('a saved answer spends one of the app’s currencies')
   }
-  const spend: Token = tokenFor(spentCurrency, quote.spentAsset.chainId)
-  const receive = tokenFor(currency, quote.receiveAsset.chainId)
+  const spend: Token = tokenIn(spentCurrency, quote.spentAsset.chainId)
+  const receive = tokenIn(currency, quote.receiveAsset.chainId)
   const crossNetwork = spend.chainId !== receive.chainId
   const orderTypedData = parseFlashTypedData(
     findFlashTypedData(quote, flash, 'orderTypedDataRaw') ??

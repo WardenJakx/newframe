@@ -46,9 +46,12 @@ export function Sheet({
 const styles = StyleSheet.create({
   fill: { flex: 1, justifyContent: 'flex-end' },
   overlay: { ...StyleSheet.absoluteFill },
-  above: { flex: 1 },
+  // However tall the sheet, a strip above it stays clear of the status bar and closes it.
+  above: { flex: 1, minHeight: size['tab-bar'] },
   scrim: { ...StyleSheet.absoluteFill, backgroundColor: color.scrim },
   sheet: {
+    // A sheet taller than the screen gives way; a scroll view in it (a long list) takes up the difference.
+    flexShrink: 1,
     backgroundColor: color['bg-control'],
     borderTopLeftRadius: radius.sheet,
     borderTopRightRadius: radius.sheet,

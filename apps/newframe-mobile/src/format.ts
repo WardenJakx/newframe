@@ -11,6 +11,25 @@ export function formatMoney(value: number, currency: Currency, places = currency
   return `${value < 0 ? '-' : ''}${sign}${number}${suffix}`
 }
 
+/**
+ * A rate: so many of one currency in another, for as many units (one, or a power of ten) as show the price, at the
+ * other currency's places, to at least `digits` significant digits: `€1 = $1.10`, `Rp10,000 = $0.54` (not `Rp1 =
+ * $0.00`), `1 oz = $2,650.00`.
+ */
+export function formatRate(
+  currency: Currency,
+  price: number,
+  priceCurrency: Currency,
+  digits = 2,
+  places = currencyInfo[priceCurrency].places
+) {
+  let units = 1
+  while (price * units * 10 ** places < 10 ** (digits - 1) && units < 1e12) {
+    units *= 10
+  }
+  return `${formatMoney(units, currency, 0)} = ${formatMoney(price * units, priceCurrency, places)}`
+}
+
 /** The big amount: whole part and fraction drawn apart, as `$4,325` `.12`. */
 export function splitMoney(value: number, currency: Currency) {
   const text = formatMoney(value, currency)

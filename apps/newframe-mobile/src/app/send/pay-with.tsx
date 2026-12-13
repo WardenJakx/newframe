@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useIsFocused, useRouter } from 'expo-router'
 import { ScrollView, StyleSheet, View } from 'react-native'
 
+import { currencyInfo, deliveryChain } from '../../currencies.ts'
 import { useSideValue } from '../../data/money.ts'
 import { useHoldings, useSelectedAccount } from '../../data/queries.ts'
 import { formatMoney } from '../../format.ts'
@@ -9,7 +10,7 @@ import { networkOf } from '../../networks.ts'
 import { conversionReview, type ConversionResult } from '../../pay/build.ts'
 import { costIsHigh } from '../../pay/cost.ts'
 import { useDraft } from '../../pay/draft.ts'
-import { deliveryChain, payWithOptions } from '../../pay/plan.ts'
+import { payWithOptions } from '../../pay/plan.ts'
 import { RENEW_MS } from '../../pay/renew.ts'
 import { receivesTitle, spendText } from '../../pay/review.ts'
 import { Amount } from '../../ui/Amount.tsx'
@@ -59,11 +60,15 @@ export default function PayWith() {
   const account = useSelectedAccount()
   const holdings = useHoldings(account?.address).data ?? []
   const side = useSideValue()
-  const delivery = deliveryChain(draft.chainId)
+  // Undefined when the person's network does not have the currency: nothing can pay it there.
+  const delivery = deliveryChain(draft.chainId, draft.currency)
   // A balance pays through Flash only on a network whose Flash contract is pinned in this app.
-  const options = payWithOptions(holdings, draft.currency, delivery).filter(
-    (holding) => networkOf(holding.chainId).flashContract !== undefined
-  )
+  const options =
+    delivery === undefined
+      ? []
+      : payWithOptions(holdings, draft.currency, delivery).filter(
+          (holding) => networkOf(holding.chainId).flashContract !== undefined
+        )
   const shown = options.slice(0, SHOWN)
   const rest = options.slice(SHOWN)
   const recipient = draft.recipient
@@ -82,21 +87,23 @@ export default function PayWith() {
     enabled: Boolean(account && recipient),
     refetchInterval: focused ? RENEW_MS : false,
     queryFn: () =>
-      Promise.all(
-        shown.map((holding) =>
-          conversionReview(
-            {
-              payer: { address: account?.address ?? '', name: account?.name },
-              recipient: recipient ?? { address: '', known: false },
-              currency: draft.currency,
-              amount: draft.amount,
-              note: draft.note
-            },
-            holding,
-            delivery
+      delivery === undefined
+        ? Promise.resolve([])
+        : Promise.all(
+            shown.map((holding) =>
+              conversionReview(
+                {
+                  payer: { address: account?.address ?? '', name: account?.name },
+                  recipient: recipient ?? { address: '', known: false },
+                  currency: draft.currency,
+                  amount: draft.amount,
+                  note: draft.note
+                },
+                holding,
+                delivery
+              )
+            )
           )
-        )
-      )
   })
   if (!recipient) {
     return null
@@ -115,6 +122,11 @@ export default function PayWith() {
         <Text variant='supporting' tone='secondary'>{`${receivesTitle(recipient.name)} at least`}</Text>
         <Amount value={Number(draft.amount)} currency={draft.currency} />
       </View>
+      {delivery === undefined ? (
+        <Text variant='supporting' tone='warning' testID='not-on-network'>
+          {`${currencyInfo[draft.currency].name} is not on ${draft.chainId === null ? 'any network Newframe pays on' : networkOf(draft.chainId).name}. Choose another currency or network.`}
+        </Text>
+      ) : null}
       <ScrollView>
         <Card>
           {shown.map((holding, index) => {
