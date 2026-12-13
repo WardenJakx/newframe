@@ -49,27 +49,44 @@ export function currencyPrice(prices: Record<string, number>, currency: Currency
 /** A price read this recently, from a balance or any quote, is not asked for again. */
 export const PRICE_FRESH_MS = 60_000
 
+/** A reading of the currency, by a balance or a quote, in the last minute. */
+export function pricedRecently(
+  currency: Currency,
+  pricedAt: Record<string, number> = usePrices.getState().pricedAt,
+  now = Date.now()
+) {
+  return tokensOf(currency).some((token) => {
+    const key = tokenKey(token.chainId, token.address)
+    return Object.hasOwn(pricedAt, key) && now - pricedAt[key] < PRICE_FRESH_MS
+  })
+}
+
 /**
- * The currencies this read of the balances left unpriced and no reading priced in the last minute: each is quoted
- * again on a later read (pull, return to the app, after a payment), so a stale or failed price is asked for again,
- * while a burst of reads quotes nothing twice. `first` (Your currency, which the balance waits on) is quoted first.
+ * The currencies that need a quote: those `wanted` (Your currency, the one being paid, a picker's) and those held, less
+ * any a balance priced or a reading priced in the last minute. Each is quoted again on a later read (pull, return to
+ * the app, after a payment), so a stale or failed price is asked for again, while a burst of reads quotes nothing
+ * twice. `first` (Your currency, which the balance waits on) is quoted first.
  */
 export function currenciesToQuote(
   holdings: Pick<Holding, 'chainId' | 'address' | 'hasPrice'>[],
-  pricedAt: Record<string, number> = usePrices.getState().pricedAt,
-  now = Date.now(),
-  first?: Currency
+  {
+    wanted = [],
+    first,
+    pricedAt = usePrices.getState().pricedAt,
+    now = Date.now()
+  }: { wanted?: Currency[]; first?: Currency; pricedAt?: Record<string, number>; now?: number } = {}
 ) {
+  const held = (currency: Currency, priced: boolean) =>
+    holdings.some(
+      (holding) =>
+        (!priced || holding.hasPrice) && currencyOfToken(holding.chainId, holding.address) === currency
+    )
   return OFFERED_CURRENCIES.filter(
     (currency) =>
       currency !== 'USD' &&
-      !holdings.some(
-        (holding) => holding.hasPrice && currencyOfToken(holding.chainId, holding.address) === currency
-      ) &&
-      !tokensOf(currency).some((token) => {
-        const key = tokenKey(token.chainId, token.address)
-        return Object.hasOwn(pricedAt, key) && now - pricedAt[key] < PRICE_FRESH_MS
-      })
+      (currency === first || wanted.includes(currency) || held(currency, false)) &&
+      !held(currency, true) &&
+      !pricedRecently(currency, pricedAt, now)
   ).sort((a, b) => Number(b === first) - Number(a === first))
 }
 

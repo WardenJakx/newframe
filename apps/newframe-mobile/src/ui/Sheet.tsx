@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router'
-import { createContext, type ReactNode } from 'react'
-import { Pressable, StyleSheet, View } from 'react-native'
+import { createContext, type ReactNode, type Ref } from 'react'
+import { Pressable, ScrollView, StyleSheet, View, type ScrollViewInstance } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 
 import { color, radius, size, space } from './theme.ts'
@@ -8,16 +8,21 @@ import { color, radius, size, space } from './theme.ts'
 /** True inside a sheet, whose background is the control colour: a subtle button there takes the hover colour. */
 export const InSheet = createContext(false)
 
-/** A sheet over the screen behind it. Tapping the dimmed part closes it. */
-/** `overlay`: drawn over the screen that holds it, rather than as its own route. */
+/**
+ * A sheet over the screen behind it. Tapping the dimmed part closes it. Its body scrolls when it is taller than the
+ * screen leaves room for (a long list, large text on a small phone), so nothing in it goes off screen.
+ * `overlay`: drawn over the screen that holds it, rather than as its own route. `scrollRef`: the body's scroll view.
+ */
 export function Sheet({
   children,
   onClose,
-  overlay = false
+  overlay = false,
+  scrollRef
 }: {
   children: ReactNode
   onClose?: () => void
   overlay?: boolean
+  scrollRef?: Ref<ScrollViewInstance>
 }) {
   const router = useRouter()
   const close = onClose ?? (() => router.back())
@@ -37,7 +42,14 @@ export function Sheet({
         onAccessibilityEscape={close}
       >
         <View style={styles.handle} />
-        <InSheet.Provider value>{children}</InSheet.Provider>
+        <ScrollView
+          ref={scrollRef}
+          style={styles.body}
+          contentContainerStyle={styles.content}
+          keyboardShouldPersistTaps='handled'
+        >
+          <InSheet.Provider value>{children}</InSheet.Provider>
+        </ScrollView>
       </SafeAreaView>
     </View>
   )
@@ -50,7 +62,7 @@ const styles = StyleSheet.create({
   above: { flex: 1, minHeight: size['tab-bar'] },
   scrim: { ...StyleSheet.absoluteFill, backgroundColor: color.scrim },
   sheet: {
-    // A sheet taller than the screen gives way; a scroll view in it (a long list) takes up the difference.
+    // A sheet taller than the screen gives way; its body scrolls.
     flexShrink: 1,
     backgroundColor: color['bg-control'],
     borderTopLeftRadius: radius.sheet,
@@ -60,6 +72,8 @@ const styles = StyleSheet.create({
     paddingBottom: space[8],
     gap: space[9]
   },
+  body: { flexGrow: 0, flexShrink: 1 },
+  content: { gap: space[9] },
   handle: {
     alignSelf: 'center',
     width: size['icon-button'],

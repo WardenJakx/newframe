@@ -1,8 +1,26 @@
+import { useEffect } from 'react'
+
 import type { Currency } from '../currencies.ts'
 import { formatMoney } from '../format.ts'
 import type { Holding } from './flash.ts'
 import { currencyPrice, holdingsUsd, usePrices } from './prices.ts'
-import { useYourCurrency } from './queries.ts'
+import { priceCurrencies } from './pricing.ts'
+import { useSelectedAccount, useYourCurrency } from './queries.ts'
+
+/**
+ * Prices these currencies while the screen that shows them is open (the one being paid, a picker's rates): once each
+ * across the app, and not while a reading is fresh.
+ */
+export function usePriced(currencies: readonly Currency[]) {
+  const payer = useSelectedAccount()?.address
+  const yours = useYourCurrency()
+  const key = currencies.join(',')
+  useEffect(() => {
+    if (payer) {
+      void priceCurrencies(payer, [], { yours, wanted: key.split(',') as Currency[] })
+    }
+  }, [payer, yours, key])
+}
 
 /** Side values: dollars divided by the dollar price of Your currency. */
 export function useSideValue() {

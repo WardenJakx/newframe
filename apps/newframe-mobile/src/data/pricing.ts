@@ -4,7 +4,7 @@ import type { FlashAsset } from '@newframe/flash/schemas'
 
 import { tokenFor, tokensOf, type Currency, type Token } from '../currencies.ts'
 import { flash, type Holding } from './flash.ts'
-import { currenciesToQuote, recordRates } from './prices.ts'
+import { currenciesToQuote, pricedRecently, recordRates } from './prices.ts'
 
 export function toFlashAsset(
   token: Pick<Token, 'chainId' | 'address' | 'symbol' | 'decimals' | 'isNative'>
@@ -55,20 +55,40 @@ export async function quoteSell({
   return { ...result, request }
 }
 
+/** Quotes under way, one per currency, shared by every caller: three accounts' reads ask Flash once. */
+const quoting = new Map<Currency, Promise<unknown>>()
+
+function priceCurrency(payer: string, currency: Currency) {
+  const running = quoting.get(currency)
+  if (running) {
+    return running
+  }
+  const token = tokensOf(currency).at(0)
+  const dollars = token && tokenFor('USD', token.chainId)
+  // Another caller may have priced it while this one waited its turn.
+  if (!token || !dollars || pricedRecently(currency)) {
+    return Promise.resolve()
+  }
+  const quote = quoteSell({ payer, spend: toFlashAsset(dollars), receive: toFlashAsset(token), qty: '5' })
+    .catch(() => undefined)
+    .finally(() => quoting.delete(currency))
+  quoting.set(currency, quote)
+  return quote
+}
+
 /**
- * Flash has no price call: a currency no balance priced is priced by a quote for five dollars of it, on the first
- * network that has it. Your currency goes first: the balance waits on it.
+ * Flash has no price call: a currency that matters (Your currency first, the balance waits on it; any held, any
+ * `wanted`) and that nothing priced in the last minute is priced by a quote for five dollars of it, on the first
+ * network that has it.
  */
-export async function priceCurrencies(payer: string, holdings: Holding[], yours?: Currency) {
+export async function priceCurrencies(
+  payer: string,
+  holdings: Holding[],
+  { yours, wanted = [] }: { yours?: Currency; wanted?: Currency[] }
+) {
   // Flash quotes a spend the account does not hold, so no holding is needed. One at a time: each takes its slot only
   // when the last is done, so a payment's own call never queues behind more than one price quote.
-  for (const currency of currenciesToQuote(holdings, undefined, undefined, yours)) {
-    const token = tokensOf(currency).at(0)
-    const dollars = token && tokenFor('USD', token.chainId)
-    if (token && dollars) {
-      await quoteSell({ payer, spend: toFlashAsset(dollars), receive: toFlashAsset(token), qty: '5' }).catch(
-        () => undefined
-      )
-    }
+  for (const currency of currenciesToQuote(holdings, { wanted, first: yours })) {
+    await priceCurrency(payer, currency)
   }
 }

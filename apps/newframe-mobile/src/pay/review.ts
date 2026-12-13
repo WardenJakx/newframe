@@ -2,7 +2,7 @@ import type { FlashBoundQuoteRequest } from '@newframe/flash/contracts'
 import type { FlashQuote } from '@newframe/flash/schemas'
 
 import { currencyInfo, currencyOfToken, tokenIn, type Currency, type Token } from '../currencies.ts'
-import { formatExact, formatMoney, formatRate, groupedAddress, shortTokenAmount } from '../format.ts'
+import { formatExact, formatRate, groupedAddress, shortTokenAmount, tokenRate } from '../format.ts'
 import { networkOf } from '../networks.ts'
 import { statedTolerance } from './check.ts'
 import { marginPercent } from './margins.ts'
@@ -68,7 +68,7 @@ function rateText(review: Review) {
   const spent = currencyOfToken(review.spend.chainId, review.spend.address)
   return spent
     ? formatRate(review.currency, rate, spent, 4, Math.max(currencyInfo[spent].places, 4))
-    : `${formatMoney(1, review.currency, 0)} = ${rate.toPrecision(4)} ${review.spend.symbol}`
+    : tokenRate(review.currency, rate, review.spend.symbol)
 }
 
 /**

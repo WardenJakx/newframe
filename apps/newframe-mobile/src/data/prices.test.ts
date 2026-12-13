@@ -30,17 +30,26 @@ describe('prices', () => {
     ).toBe(12.5)
   })
 
-  it('each read quotes every currency but the dollar that no priced holding priced', () => {
-    expect(currenciesToQuote([])).toEqual(['EUR', 'BTC', 'ETH', 'GOLD'])
-    expect(currenciesToQuote([held('EUR'), held('ETH', false)])).toEqual(['BTC', 'ETH', 'GOLD'])
-    // A token of another chain prices nothing the phone pays in.
-    expect(currenciesToQuote([{ ...held('ETH'), chainId: 42161 }])).toEqual(['EUR', 'BTC', 'ETH', 'GOLD'])
+  it('quotes only what matters: Your currency first, what is wanted, what is held and unpriced', () => {
+    expect(currenciesToQuote([])).toEqual([])
+    expect(currenciesToQuote([], { first: 'GOLD', wanted: ['EUR', 'USD'] })).toEqual(['GOLD', 'EUR'])
+    expect(currenciesToQuote([held('EUR'), held('ETH', false)], { wanted: ['EUR', 'BTC'] })).toEqual([
+      'BTC',
+      'ETH'
+    ])
+    // A token of another chain is no holding of the phone's currencies.
+    expect(currenciesToQuote([{ ...held('ETH', false), chainId: 42161 }])).toEqual([])
   })
 
   it('a currency priced in the last minute, by a balance or a quote, is not quoted again', () => {
     const eur = tokenKey(chainId, tokenIn('EUR', chainId).address)
     const now = 1_000_000
-    expect(currenciesToQuote([], { [eur]: now - PRICE_FRESH_MS + 1 }, now)).toEqual(['BTC', 'ETH', 'GOLD'])
-    expect(currenciesToQuote([], { [eur]: now - PRICE_FRESH_MS }, now)).toEqual(['EUR', 'BTC', 'ETH', 'GOLD'])
+    const wanted = ['EUR', 'BTC'] as const
+    expect(
+      currenciesToQuote([], { wanted: [...wanted], pricedAt: { [eur]: now - PRICE_FRESH_MS + 1 }, now })
+    ).toEqual(['BTC'])
+    expect(
+      currenciesToQuote([], { wanted: [...wanted], pricedAt: { [eur]: now - PRICE_FRESH_MS }, now })
+    ).toEqual(['EUR', 'BTC'])
   })
 })

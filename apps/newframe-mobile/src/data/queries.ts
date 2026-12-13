@@ -20,7 +20,7 @@ export const useActivity = () => useQuery({ queryKey: ['local', 'activity'], que
 export const canSend = (account: Pick<Account, 'type'>) => account.type === 'hot'
 
 /** The saved Your currency; the dollar when none is saved or this build does not offer the saved one. */
-function savedCurrency(): Currency {
+export function savedCurrency(): Currency {
   const saved = getSetting('currency')
   return OFFERED_CURRENCIES.find((currency) => currency === saved) ?? 'USD'
 }
@@ -63,7 +63,7 @@ export const holdingsQuery = (account: string) => ({
   queryKey: ['holdings', account],
   queryFn: async () => {
     const holdings = await loadHoldings(account)
-    void priceCurrencies(account, holdings, savedCurrency())
+    void priceCurrencies(account, holdings, { yours: savedCurrency() })
     return holdings
   }
 })

@@ -23,11 +23,24 @@ export function formatRate(
   digits = 2,
   places = currencyInfo[priceCurrency].places
 ) {
+  const units = rateUnits(price, places, digits)
+  return `${formatMoney(units, currency, 0)} = ${formatMoney(price * units, priceCurrency, places)}`
+}
+
+/** A rate in a token, for enough units that it never reads in exponent form: `Rp10,000 = 0.0001800 WETH`. */
+export function tokenRate(currency: Currency, rate: number, symbol: string) {
+  // At least 0.0001 of the token: toPrecision writes plain decimals down to 0.000001.
+  const units = rateUnits(rate, 4, 1)
+  return `${formatMoney(units, currency, 0)} = ${(rate * units).toPrecision(4)} ${symbol}`
+}
+
+/** One, or the power of ten of units whose price, at `places`, shows at least `digits` significant digits. */
+function rateUnits(price: number, places: number, digits: number) {
   let units = 1
   while (price * units * 10 ** places < 10 ** (digits - 1) && units < 1e12) {
     units *= 10
   }
-  return `${formatMoney(units, currency, 0)} = ${formatMoney(price * units, priceCurrency, places)}`
+  return units
 }
 
 /** The big amount: whole part and fraction drawn apart, as `$4,325` `.12`. */

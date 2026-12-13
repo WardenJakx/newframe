@@ -56,7 +56,7 @@ const peso = (await (await send('https://dolarapi.com/v1/dolares/cripto')).json(
 fx.rates.ARS = (peso.compra + peso.venta) / 2
 
 // The app's prices, exactly as it reads them: one five-dollar quote each on its first network.
-await priceCurrencies(payer, [])
+await priceCurrencies(payer, [], { wanted: [...CURRENCIES] })
 const appPrices = usePrices.getState().prices
 
 const rows = []

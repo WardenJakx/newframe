@@ -12,7 +12,7 @@ import {
 } from './currencies.ts'
 import type { Holding } from './data/flash.ts'
 import { currenciesToQuote } from './data/prices.ts'
-import { formatExact, formatMoney, formatRate } from './format.ts'
+import { formatExact, formatMoney, formatRate, tokenRate } from './format.ts'
 import { heldAmount, heldBalance } from './pay/plan.ts'
 import { detailRows, transferReview } from './pay/review.ts'
 import { readScan } from './scan.ts'
@@ -58,7 +58,11 @@ describe('currencies on networks that do not all have them', () => {
   })
 
   it('quotes Your currency first', () => {
-    expect(currenciesToQuote([], {}, 0, 'GBP').slice(0, 2)).toEqual(['GBP', 'EUR'])
+    expect(currenciesToQuote([], { first: 'GBP', wanted: ['EUR', 'MYR'], pricedAt: {} })).toEqual([
+      'GBP',
+      'EUR',
+      'MYR'
+    ])
   })
 
   it('refuses a code for a currency on a network without it', () => {
@@ -102,5 +106,7 @@ describe('local currency amounts', () => {
     expect(formatRate('IDR', 0.0000543, 'USD', 4, 4)).toBe('Rp10,000 = $0.5430')
     expect(formatRate('GOLD', 2650, 'USD')).toBe('1 oz = $2,650.00')
     expect(formatRate('USD', 18_409, 'IDR')).toBe('$1 = Rp18,409')
+    expect(tokenRate('IDR', 1.8e-8, 'WETH')).toBe('Rp10,000 = 0.0001800 WETH')
+    expect(tokenRate('EUR', 0.000412, 'WETH')).toBe('€1 = 0.0004120 WETH')
   })
 })

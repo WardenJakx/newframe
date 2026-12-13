@@ -1,9 +1,9 @@
-import { useState } from 'react'
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native'
+import { useRef, useState } from 'react'
+import { Pressable, StyleSheet, View, type LayoutChangeEvent, type ScrollViewInstance } from 'react-native'
 
 import { OFFERED_CURRENCIES, currencyInfo, deliveryChain, tokenFor, type Currency } from '../currencies.ts'
 import type { Holding } from '../data/flash.ts'
-import { useSideValue } from '../data/money.ts'
+import { usePriced, useSideValue } from '../data/money.ts'
 import { currencyPrice } from '../data/prices.ts'
 import { formatMoney, formatRate } from '../format.ts'
 import { networkOf, networks } from '../networks.ts'
@@ -25,6 +25,30 @@ function useRate() {
   }
 }
 
+/** The sheet opens on the chosen row: scrolled to it once it and its card are laid out. */
+function useReveal() {
+  const scroll = useRef<ScrollViewInstance>(null)
+  const at = useRef<{ card?: number; row?: number; done?: boolean }>({})
+  const go = () => {
+    const { card, row, done } = at.current
+    if (!done && card !== undefined && row !== undefined) {
+      at.current.done = true
+      scroll.current?.scrollTo({ y: card + row, animated: false })
+    }
+  }
+  return {
+    scroll,
+    card: (event: LayoutChangeEvent) => {
+      at.current.card = event.nativeEvent.layout.y
+      go()
+    },
+    row: (event: LayoutChangeEvent) => {
+      at.current.row = event.nativeEvent.layout.y
+      go()
+    }
+  }
+}
+
 /** Your currency: one setting, the unit for the balance and every side value. */
 export function YourCurrencySheet({
   selected,
@@ -34,25 +58,28 @@ export function YourCurrencySheet({
   onPick: (currency: Currency) => void
 }) {
   const rate = useRate()
+  const reveal = useReveal()
+  usePriced(OFFERED_CURRENCIES)
   return (
-    <Sheet>
+    <Sheet scrollRef={reveal.scroll}>
       <Text variant='control'>Your currency</Text>
-      <ScrollView style={styles.list}>
+      <View onLayout={reveal.card}>
         <Card raised>
           {OFFERED_CURRENCIES.map((currency, index) => (
-            <Row
-              key={currency}
-              divided={index > 0}
-              testID={`currency-${currency}`}
-              leading={<CurrencyIcon currency={currency} />}
-              title={currencyInfo[currency].name}
-              subtitle={rate(currency)}
-              trailing={currency === selected ? <Icon name='check' tone='action-primary' /> : undefined}
-              onPress={() => onPick(currency)}
-            />
+            <View key={currency} onLayout={currency === selected ? reveal.row : undefined}>
+              <Row
+                divided={index > 0}
+                testID={`currency-${currency}`}
+                leading={<CurrencyIcon currency={currency} />}
+                title={currencyInfo[currency].name}
+                subtitle={rate(currency)}
+                trailing={currency === selected ? <Icon name='check' tone='action-primary' /> : undefined}
+                onPress={() => onPick(currency)}
+              />
+            </View>
           ))}
         </Card>
-      </ScrollView>
+      </View>
     </Sheet>
   )
 }
@@ -138,57 +165,63 @@ export function ReceiveCurrencySheet({
     return held > 0 && !rate(currency) ? 'No conversion' : rate(currency)
   }
   const mark = (on: boolean) => (on ? <Icon name='check' tone='action-primary' /> : undefined)
+  const reveal = useReveal()
+  usePriced(OFFERED_CURRENCIES)
   return (
-    <Sheet overlay={overlay} onClose={onClose}>
-      <Text variant='control'>{title}</Text>
-      <ScrollView style={styles.list}>
-        <Card raised>
-          {onFollowYours ? (
-            <Row
-              testID='receives-yours'
-              leading={<CurrencyIcon currency={yours} />}
-              title='Your currency'
-              subtitle={
-                missing(yours) ? `${currencyInfo[yours].name} · ${notHere}` : currencyInfo[yours].name
-              }
-              trailing={mark(selected === null)}
-              onPress={missing(yours) ? undefined : onFollowYours}
-            />
-          ) : null}
-          {OFFERED_CURRENCIES.map((currency, index) => {
-            const amount = heldAmount(holdings, currency)
-            return (
+    <>
+      <Sheet overlay={overlay} onClose={onClose} scrollRef={reveal.scroll}>
+        <Text variant='control'>{title}</Text>
+        <View onLayout={reveal.card}>
+          <Card raised>
+            {onFollowYours ? (
               <Row
-                key={currency}
-                divided={index > 0 || onFollowYours !== undefined}
-                testID={`receives-${currency}`}
-                leading={<CurrencyIcon currency={currency} />}
-                title={currencyInfo[currency].name}
-                subtitle={subtitleOf(currency, amount)}
-                value={amount > 0 ? formatMoney(amount, currency) : undefined}
-                detail={paying && !missing(currency) ? payingCaption(amount) : undefined}
-                trailing={mark(currency === selected)}
-                onPress={missing(currency) ? undefined : () => onPick(currency)}
+                testID='receives-yours'
+                leading={<CurrencyIcon currency={yours} />}
+                title='Your currency'
+                subtitle={
+                  missing(yours) ? `${currencyInfo[yours].name} · ${notHere}` : currencyInfo[yours].name
+                }
+                trailing={mark(selected === null)}
+                onPress={missing(yours) ? undefined : onFollowYours}
               />
-            )
-          })}
-        </Card>
-      </ScrollView>
-      {onNetwork ? (
-        <View style={styles.advanced}>
-          <Text variant='supporting' tone='muted'>
-            Advanced
-          </Text>
-          <Pressable
-            accessibilityRole='button'
-            style={styles.network}
-            onPress={() => setChoosingNetwork(true)}
-          >
-            <Text variant='label'>Network</Text>
-            <Text variant='label'>{`${networkOf(network).name} ›`}</Text>
-          </Pressable>
+            ) : null}
+            {OFFERED_CURRENCIES.map((currency, index) => {
+              const amount = heldAmount(holdings, currency)
+              return (
+                <View key={currency} onLayout={currency === selected ? reveal.row : undefined}>
+                  <Row
+                    divided={index > 0 || onFollowYours !== undefined}
+                    testID={`receives-${currency}`}
+                    leading={<CurrencyIcon currency={currency} />}
+                    title={currencyInfo[currency].name}
+                    subtitle={subtitleOf(currency, amount)}
+                    value={amount > 0 ? formatMoney(amount, currency) : undefined}
+                    detail={paying && !missing(currency) ? payingCaption(amount) : undefined}
+                    trailing={mark(currency === selected)}
+                    onPress={missing(currency) ? undefined : () => onPick(currency)}
+                  />
+                </View>
+              )
+            })}
+          </Card>
         </View>
-      ) : null}
+        {onNetwork ? (
+          <View style={styles.advanced}>
+            <Text variant='supporting' tone='muted'>
+              Advanced
+            </Text>
+            <Pressable
+              accessibilityRole='button'
+              style={styles.network}
+              onPress={() => setChoosingNetwork(true)}
+            >
+              <Text variant='label'>Network</Text>
+              <Text variant='label'>{`${networkOf(network).name} ›`}</Text>
+            </Pressable>
+          </View>
+        ) : null}
+      </Sheet>
+      {/* Over the whole screen, not inside this sheet's scrolling body. */}
       {choosingNetwork && onNetwork ? (
         <NetworkSheet
           chainId={chainId}
@@ -200,15 +233,13 @@ export function ReceiveCurrencySheet({
           }}
         />
       ) : null}
-    </Sheet>
+    </>
   )
 }
 
 const payingCaption = (held: number) => (held > 0 ? 'you have' : 'Converts as you pay')
 
 const styles = StyleSheet.create({
-  // The list scrolls when it is taller than the screen leaves room for; the sheet's other rows stay in view.
-  list: { flexGrow: 0, flexShrink: 1 },
   advanced: { gap: space[4] },
   network: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: space[6] }
 })

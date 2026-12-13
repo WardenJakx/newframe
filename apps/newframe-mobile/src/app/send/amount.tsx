@@ -3,7 +3,7 @@ import { StyleSheet, View } from 'react-native'
 
 import { parseAmount } from '../../address.ts'
 import { currencyInfo } from '../../currencies.ts'
-import { useSideValue } from '../../data/money.ts'
+import { usePriced, useSideValue } from '../../data/money.ts'
 import { canSend, useHoldings, useSelectedAccount } from '../../data/queries.ts'
 import { formatMoney, groupTyped, shortAddress } from '../../format.ts'
 import { useDraft } from '../../pay/draft.ts'
@@ -27,6 +27,8 @@ export default function HowMuch() {
   // Nothing is decided before the balances are in: held or not changes the next step.
   const loading = holdingsQuery.data === undefined
   const side = useSideValue()
+  // What is being paid is priced, for the value under the amount and the first quote of a conversion.
+  usePriced([draft.currency])
   const info = currencyInfo[draft.currency]
   const recipient = draft.recipient
   if (!recipient || !account) {

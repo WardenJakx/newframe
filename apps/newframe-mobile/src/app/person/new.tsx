@@ -43,8 +43,10 @@ export default function NewPerson() {
   // What was prefilled is used once.
   useEffect(() => () => useDraft.setState({ newPerson: undefined }), [])
   const checked = payableAddress(address)
-  const valid = checked !== undefined && AddressBookNameSchema.safeParse(name).success
   const shown = currency ?? yours
+  // Never saved to be paid in a currency on a network that does not have it.
+  const unpayable = deliveryChain(chainId, shown) === undefined
+  const valid = checked !== undefined && AddressBookNameSchema.safeParse(name).success && !unpayable
 
   const save = () => {
     if (!checked) {
@@ -136,6 +138,11 @@ export default function NewPerson() {
             }}
           />
         </View>
+        {unpayable ? (
+          <Text variant='supporting' tone='warning' testID='person-unpayable'>
+            {`${currencyInfo[shown].name} is not on ${chainId === null ? 'any network Newframe pays on' : networkOf(chainId).name}. Choose another currency or network.`}
+          </Text>
+        ) : null}
         <Button label='Save' onPress={save} disabled={!valid} testID='save-person' />
       </ScrollView>
       {sheet === 'currency' ? (

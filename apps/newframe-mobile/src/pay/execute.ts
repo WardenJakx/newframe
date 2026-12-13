@@ -7,8 +7,8 @@ import { create } from 'zustand'
 import { flashUrl } from '../config.ts'
 import { flash, flashRuntime } from '../data/flash.ts'
 import { nodeProvider } from '../data/node.ts'
-import { queryClient, refreshLocal } from '../data/queries.ts'
-import { getSetting, listActivity, listPeople, saveActivity, savePerson, type ActivityRow } from '../db.ts'
+import { queryClient, refreshLocal, savedCurrency } from '../data/queries.ts'
+import { listActivity, listPeople, saveActivity, savePerson, type ActivityRow } from '../db.ts'
 import { readKey } from '../keys/keychain.ts'
 import type { Review } from './review.ts'
 import { NOT_SENT, reconcile, runPayment, type Outcome, type PaymentPorts, type PlacedOrder } from './run.ts'
@@ -188,7 +188,7 @@ export async function pay(review: Review) {
       const person = listPeople().find(
         (candidate) => candidate.address === review.recipient.address.toLowerCase()
       )
-      if (person && review.currency !== (person.currency ?? getSetting('currency') ?? 'USD')) {
+      if (person && review.currency !== (person.currency ?? savedCurrency())) {
         savePerson({ ...person, currency: review.currency })
       }
     }
