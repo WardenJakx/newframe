@@ -46,7 +46,9 @@ xcrun devicectl device install app --device <iPhone UDID> build/device/Newframe.
   the desktop. Screenshots (`phone-*` for the phone), accessibility snapshots and `summary.json` go to
   `NEWFRAME_HARNESS_OUTPUT_DIR` or a temporary folder. `--no-build` reuses the last build; `--stage <name>`
   (repeatable) runs some stages, importing first on a fresh install. One phone suite runs on this Mac at a time: a
-  second waits for the first (`~/Library/Developer/Xcode/DerivedData/newframe-phone-suite.lock`).
+  second waits for the first (`~/Library/Developer/Xcode/DerivedData/newframe-phone-suite.lock`). However it ends
+  (pass, fail, Ctrl-C, SIGTERM), it shuts down the Simulator it booted, and quits Simulator.app if it opened it and no
+  other Simulator is booted; a Simulator already booted stays up. The builds stay.
 
 ### The dev loop: both apps, driven by hand
 
@@ -64,8 +66,9 @@ adds the accounts below and the people to a throwaway copy of the desktop dev pr
 real window, and installs this app fresh on the Simulator, open on Welcome with nothing imported (`--stage import`
 and other stage names run those first). On a Simulator the app is the debug build (`simulator-dev`), and its
 JavaScript comes from this checkout's own Metro, on a free port the app is told at launch (`-RCT_jsLocation`). It prints, and keeps in `node_modules/.newframe-mobile-loop.json` (with the
-run's token, required on the bridge and desktop routes), every URL and the agent-device options. Ctrl-C stops
-everything. The loop takes the checkout's harness lock only while it builds, so `visual:harness:newframe` and
+run's token, required on the bridge and desktop routes), every URL and the agent-device options. Ctrl-C or
+`bun run mobile stop` stops everything: the apps, the services, Metro and the Simulator the loop booted, as the suite
+does. Stop it when you are done. The loop takes the checkout's harness lock only while it builds, so `visual:harness:newframe` and
 `:extension` still run beside it (their own ports and profile).
 
 | Account (desktop name) | Address (Anvil default mnemonic)                                                                           | Holds                 | On the phone |
@@ -101,6 +104,7 @@ Drive it with `bun run mobile` (repo root, `harness/mobile/cli.ts`):
 | read the desktop               | `bun run mobile desktop shot /tmp/d.png` / `bun run mobile desktop aria`                                                  |
 | click, type on the desktop     | `bun run mobile desktop click button "Main menu"`, `bun run mobile desktop fill "Newframe password" …`                    |
 | hold a code up to the phone    | `bun run mobile show '<code>'` (several: a moving code); `bun run mobile putdown`                                         |
+| stop the loop                  | `bun run mobile stop`                                                                                                     |
 
 Playwright owns the desktop app's DevTools connection, so `desktop …` goes through the loop (`harness/mobile/control.ts`),
 which brings the window to the front first, as a person's click does (the Move to phone code hides in the background).

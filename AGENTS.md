@@ -9,3 +9,4 @@
   - Once before pushing: stop the loop and run the full phone suite, `bun run visual:harness:mobile`, alone on the machine.
   - The release device build (`build:device`) only when it is going onto the phone.
   - Never run two phone suites or two Simulators at once.
+  - When you are done, stop the loop (`bun run mobile stop`) and shut down any Simulator you booted; the suite and the loop shut down the Simulator they booted.

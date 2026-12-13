@@ -9,6 +9,8 @@
 //   bun run mobile desktop click <role> <name>   press a control in the desktop tray by its role and name
 //   bun run mobile desktop fill <label> <text>   type into a desktop tray field by its label
 //   bun run mobile show <code>…                  hold codes up to the phone's camera; `putdown` shows the desktop again
+//   bun run mobile stop                          stop the loop, as Ctrl-C does: its apps, services, Metro and the
+//                                                Simulator it booted
 import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
@@ -34,10 +36,16 @@ const state = (() => {
     throw new Error(noLoop)
   }
 })()
+function running(pid: number) {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
+  }
+}
 // A loop killed before it cleaned up leaves its file behind.
-try {
-  process.kill(state.pid, 0)
-} catch {
+if (!running(state.pid)) {
   throw new Error(`${noLoop} (the loop file names process ${state.pid}, which has ended)`)
 }
 const [command, ...rest] = process.argv.slice(2)
@@ -111,6 +119,11 @@ if (command === 'status') {
   await bridge('POST', '/show', rest.join('\n'))
 } else if (command === 'putdown') {
   await bridge('DELETE', '/show')
+} else if (command === 'stop') {
+  process.kill(state.pid, 'SIGTERM')
+  while (running(state.pid)) {
+    await new Promise((resolve) => setTimeout(resolve, 250))
+  }
 } else {
   console.log(readFileSync(import.meta.filename, 'utf8').split('\nimport ')[0])
 }

@@ -2,8 +2,9 @@
 // iPhone, against the same Anvil, contracts and local Flash stand-in. The phone imports from the desktop's real Move to
 // phone code, read off the desktop window by the camera bridge.
 //   bun run visual:harness:mobile -- --device <udid> [--no-build] [--stage <name>]… [--host <address>] [--inject-scan]
-//   bun run dev:mobile -- --device <udid> [--no-build] [--stage import]   (the dev loop: stays up until Ctrl-C; on a
-//   Simulator a debug build whose JavaScript comes from this checkout's Metro, so an edit lands by fast refresh)
+//   bun run dev:mobile -- --device <udid> [--no-build] [--stage import]   (the dev loop: stays up until Ctrl-C or
+//   `bun run mobile stop`; on a Simulator a debug build whose JavaScript comes from this checkout's Metro, so an edit
+//   lands by fast refresh)
 import { execFileSync, spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { chmodSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
@@ -37,6 +38,32 @@ const isSimulator = execFileSync('xcrun', ['simctl', 'list', 'devices'], { encod
   device
 )
 const log = (message: string) => console.log(`[mobile-harness] ${message}`)
+
+const bootedSimulators = () =>
+  Object.values(
+    (
+      JSON.parse(
+        execFileSync('xcrun', ['simctl', 'list', 'devices', 'booted', '--json'], { encoding: 'utf8' })
+      ) as { devices: Record<string, { udid: string }[]> }
+    ).devices
+  ).flatMap((runtime) => runtime.map(({ udid }) => udid))
+const simulatorAppOpen = () =>
+  execFileSync('osascript', ['-e', 'application "Simulator" is running'], { encoding: 'utf8' }).trim() ===
+  'true'
+
+// A Simulator this run boots is shut down however the run ends (Ctrl-C and SIGTERM end in exit too), its builds kept;
+// one already booted is someone else's and stays up. Simulator.app is quit only when this run opened it and it shows
+// nothing else.
+if (isSimulator && !bootedSimulators().includes(device)) {
+  const appWasOpen = simulatorAppOpen()
+  process.once('exit', () => {
+    log(`shut down Simulator ${device}`)
+    spawnSync('xcrun', ['simctl', 'shutdown', device], { stdio: 'inherit' })
+    if (!appWasOpen && bootedSimulators().length === 0) {
+      spawnSync('osascript', ['-e', 'quit app "Simulator"'])
+    }
+  })
+}
 
 /**
  * The Mac's end of the USB cable's own network (the CoreDevice tunnel: an `fd…::2` address on a `utun` interface).
@@ -241,7 +268,9 @@ const loopStage: VisualStage<MobileContext> = {
       stop: async () => rmSync(loopFile, { force: true })
     })
     const shown = JSON.stringify(state, null, 2).replaceAll(token, '<token>')
-    log(`dev loop up (${loopFile}, with the token):\n${shown}\nCtrl-C stops everything.`)
+    log(
+      `dev loop up (${loopFile}, with the token):\n${shown}\nCtrl-C or bun run mobile stop stops everything.`
+    )
     await new Promise(() => undefined)
   }
 }
