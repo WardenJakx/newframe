@@ -127,9 +127,18 @@ export class MobileDriver implements HarnessService<void> {
     await this.command('close')
   }
 
-  /** Relaunches the app with launch arguments, which the harness build reads as user defaults. */
+  /**
+   * Relaunches the app with launch arguments, which the harness build reads as user defaults. Without agent-device's
+   * wait for a first screen: every caller waits for the screen it needs.
+   */
   launch(launchArguments: Record<string, string>) {
-    return this.command('open', APP_ID, '--relaunch', ...launchArgs(launchArguments))
+    return this.command(
+      'open',
+      APP_ID,
+      '--relaunch',
+      '--no-post-gesture-stabilization',
+      ...launchArgs(launchArguments)
+    )
   }
 
   snapshot() {
@@ -166,11 +175,11 @@ export class MobileDriver implements HarnessService<void> {
   }
 
   /**
-   * A press as agent-device settles it, for at most 2 s: what follows waits for what it needs, and the next tap for a
-   * settled screen, so a screen that never goes quiet (the scanner, a quote counting down) need not hold it for 10 s.
+   * A press, not settled: what follows waits for what it needs, and the next tap for a settled screen. agent-device's
+   * own settle holds every press that replaces the screen for at least 1.5 s, a second wait for the same quiet.
    */
   private press(selector: string) {
-    return this.command('press', selector, '--settle', '--timeout', '2000')
+    return this.command('press', selector)
   }
 
   /** Taps by accessibility label, or by `id=` for a testID, once the target is present and the screen settled. */
@@ -215,7 +224,7 @@ export class MobileDriver implements HarnessService<void> {
   /** Fills a field by its testID: a field has no button role to narrow a label with. */
   async fill(target: `id=${string}`, text: string) {
     await this.settledOn(target)
-    return this.command('fill', this.selector(target), text, '--settle')
+    return this.command('fill', this.selector(target), text)
   }
 
   /**
@@ -224,7 +233,7 @@ export class MobileDriver implements HarnessService<void> {
    */
   async endEditing() {
     if ((await this.snapshot()).includes('[key] "return"')) {
-      await this.command('press', 'role=key label="return"', '--settle')
+      await this.press('role=key label="return"')
     }
   }
 
