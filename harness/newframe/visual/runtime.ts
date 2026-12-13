@@ -7,7 +7,7 @@ import process from 'node:process'
 import type { BrowserContext, ConsoleMessage, ElectronApplication, Page } from 'playwright-core'
 
 import { commandOutputCollector } from '../core/process.ts'
-import { tail, withTimeout } from '../core/utils.ts'
+import { elapsed, tail, withTimeout } from '../core/utils.ts'
 import type {
   HarnessEvidence,
   HarnessSummary,
@@ -64,12 +64,31 @@ export class VisualHarnessRuntime {
   }
 
   currentStage = 'startup'
+  /** Each phase of the run in order, for the closing timings. */
+  private readonly phases: Array<{ name: string; startedAt: number }> = []
   private electronOutput = () => ''
   private monitoredPages = new WeakSet<Page>()
   private readonly browsers = new Map<string, BrowserContext>()
 
   log(message: string) {
     console.log(`[visual-harness] ${message}`)
+  }
+
+  /** Starts the next phase of the run: what a failure names, and a line in the closing timings. */
+  phase(name: string) {
+    this.currentStage = name
+    this.log(name)
+    this.phases.push({ name, startedAt: Date.now() })
+  }
+
+  /** How long each phase took, so a run shows where its time went. */
+  logTimings() {
+    const now = Date.now()
+    const lines = this.phases.map(
+      ({ name, startedAt }, index) =>
+        `${elapsed(startedAt, this.phases[index + 1]?.startedAt ?? now).padStart(7)}  ${name}`
+    )
+    this.log(`timings:\n${[...lines, `${elapsed(this.startedAt, now).padStart(7)}  total`].join('\n')}`)
   }
 
   fail(message: string): never {
@@ -107,8 +126,7 @@ export class VisualHarnessRuntime {
   }
 
   async runStage<C extends VisualHarnessContext>(context: C, visualStage: VisualStage<C>) {
-    this.currentStage = visualStage.name
-    this.log(visualStage.name)
+    this.phase(visualStage.name)
     const startedAt = Date.now()
     const stage = {
       durationMs: 0,

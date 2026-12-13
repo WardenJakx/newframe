@@ -4,6 +4,11 @@ export function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
+/** Seconds since a `Date.now()`, for the harness's logs: `12.3s`. */
+export function elapsed(since: number, until = Date.now()) {
+  return `${((until - since) / 1000).toFixed(1)}s`
+}
+
 export function tail(value: string, maxLength = 8_000) {
   return value.length > maxLength ? value.slice(value.length - maxLength) : value
 }
