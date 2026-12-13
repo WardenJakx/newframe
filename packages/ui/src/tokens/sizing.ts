@@ -56,6 +56,7 @@ export const sizingTokens = {
 
 /** The phone's control sizes: touch targets of 44 points or more. The web preset does not read these. */
 export const phoneSizingTokens = {
+  'nf-phone-size-chain-badge': 18,
   'nf-phone-size-icon': 21,
   'nf-phone-size-check': 26,
   'nf-phone-size-avatar-small': 30,

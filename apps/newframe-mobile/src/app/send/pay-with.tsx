@@ -16,7 +16,7 @@ import { receivesTitle, spendText } from '../../pay/review.ts'
 import { Amount } from '../../ui/Amount.tsx'
 import { Button } from '../../ui/Button.tsx'
 import { TopBar } from '../../ui/Controls.tsx'
-import { HoldingIcon, holdingAmount, holdingName } from '../../ui/Holding.tsx'
+import { HoldingIcon, holdingAmount, holdingName, onChain } from '../../ui/Holding.tsx'
 import { Card, Row } from '../../ui/List.tsx'
 import { Screen } from '../../ui/Screen.tsx'
 import { Text } from '../../ui/Text.tsx'
@@ -133,6 +133,8 @@ export default function PayWith() {
             const result = list.at(index)
             const review = result?.kind === 'ok' ? result.review : undefined
             const enough = !nothingCovers && result?.kind !== 'not-enough'
+            const refusal = refusalText(result)
+            const subtitle = refusal ?? `You have ${holdingAmount(holding)}`
             let costDetail: string | undefined
             if (nothingCovers) {
               costDetail = 'Not enough'
@@ -147,8 +149,9 @@ export default function PayWith() {
                 testID={`pay-with-${holding.symbol}`}
                 leading={<HoldingIcon holding={holding} />}
                 title={holdingName(holding)}
-                subtitle={refusalText(result) ?? `You have ${holdingAmount(holding)}`}
-                subtitleTone={refusalText(result) ? 'warning' : 'muted'}
+                subtitle={subtitle}
+                subtitleLabel={onChain(holding, subtitle)}
+                subtitleTone={refusal ? 'warning' : 'muted'}
                 value={nothingCovers ? undefined : resultText(result)}
                 detail={costDetail}
                 valueTone={review && costIsHigh(review) ? 'danger' : 'primary'}

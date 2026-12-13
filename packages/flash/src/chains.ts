@@ -7,6 +7,9 @@ import {
 } from './constants.ts'
 import type { FlashRuntime } from './schemas.ts'
 
+// Anvil is a fork of Ethereum, so it takes Ethereum's picture.
+const ETHEREUM_ICON = 'https://chain-icons.s3.amazonaws.com/ethereum.png'
+
 type FlashProfile = 'dev' | 'prod'
 
 export interface FlashChainConfig {
@@ -14,6 +17,8 @@ export interface FlashChainConfig {
   order: number
   slug: string
   name: string
+  /** The picture apps draw for the chain, as a badge on a token's icon. */
+  icon: string
   profiles: readonly FlashProfile[]
   weth?: string | undefined
   usdc?: string | undefined
@@ -25,33 +30,99 @@ const FLASH_CHAIN_REGISTRY: readonly FlashChainConfig[] = [
     order: 0,
     slug: 'ethereum',
     name: 'Ethereum',
+    icon: ETHEREUM_ICON,
     profiles: ['dev', 'prod'],
     weth: FLASH_WETH_ADDRESS,
     usdc: FLASH_USDC_ADDRESS
   },
-  { chainId: 10, order: 1, slug: 'optimism', name: 'Optimism', profiles: ['dev', 'prod'] },
-  { chainId: 56, order: 2, slug: 'bsc', name: 'BNB Chain', profiles: ['dev', 'prod'] },
-  { chainId: 137, order: 3, slug: 'polygon', name: 'Polygon', profiles: ['dev', 'prod'] },
-  { chainId: 999, order: 4, slug: 'hyperevm', name: 'HyperEVM', profiles: ['dev', 'prod'] },
+  {
+    chainId: 10,
+    order: 1,
+    slug: 'optimism',
+    name: 'Optimism',
+    icon: 'https://frame.nyc3.cdn.digitaloceanspaces.com/icons/optimism.svg',
+    profiles: ['dev', 'prod']
+  },
+  {
+    chainId: 56,
+    order: 2,
+    slug: 'bsc',
+    name: 'BNB Chain',
+    icon: 'https://chain-icons.s3.amazonaws.com/bsc.png',
+    profiles: ['dev', 'prod']
+  },
+  {
+    chainId: 137,
+    order: 3,
+    slug: 'polygon',
+    name: 'Polygon',
+    icon: 'https://frame.nyc3.cdn.digitaloceanspaces.com/icons/polygon.svg',
+    profiles: ['dev', 'prod']
+  },
+  {
+    chainId: 999,
+    order: 4,
+    slug: 'hyperevm',
+    name: 'HyperEVM',
+    icon: 'https://chain-icons.s3.amazonaws.com/chainlist/999',
+    profiles: ['dev', 'prod']
+  },
   {
     chainId: 8453,
     order: 5,
     slug: 'base',
     name: 'Base',
+    icon: 'https://frame.nyc3.cdn.digitaloceanspaces.com/baseiconcolor.png',
     profiles: ['dev', 'prod'],
     weth: FLASH_BASE_WETH_ADDRESS,
     usdc: FLASH_BASE_USDC_ADDRESS
   },
-  { chainId: 9745, order: 6, slug: 'plasma', name: 'Plasma', profiles: ['dev', 'prod'] },
-  { chainId: 81457, order: 7, slug: 'blast', name: 'Blast', profiles: ['dev', 'prod'] },
-  { chainId: 42161, order: 8, slug: 'arbitrum', name: 'Arbitrum', profiles: ['dev', 'prod'] },
-  { chainId: 43114, order: 9, slug: 'avalanche', name: 'Avalanche', profiles: ['dev', 'prod'] },
-  { chainId: 143, order: 10, slug: 'monad', name: 'Monad', profiles: ['dev', 'prod'] },
+  {
+    chainId: 9745,
+    order: 6,
+    slug: 'plasma',
+    name: 'Plasma',
+    icon: 'https://chain-icons.s3.amazonaws.com/plasma.png',
+    profiles: ['dev', 'prod']
+  },
+  {
+    chainId: 81457,
+    order: 7,
+    slug: 'blast',
+    name: 'Blast',
+    icon: 'https://chain-icons.s3.amazonaws.com/chainlist/81457',
+    profiles: ['dev', 'prod']
+  },
+  {
+    chainId: 42161,
+    order: 8,
+    slug: 'arbitrum',
+    name: 'Arbitrum',
+    icon: 'https://frame.nyc3.cdn.digitaloceanspaces.com/icons/arbitrum.svg',
+    profiles: ['dev', 'prod']
+  },
+  {
+    chainId: 43114,
+    order: 9,
+    slug: 'avalanche',
+    name: 'Avalanche',
+    icon: 'https://chain-icons.s3.amazonaws.com/avalanche.png',
+    profiles: ['dev', 'prod']
+  },
+  {
+    chainId: 143,
+    order: 10,
+    slug: 'monad',
+    name: 'Monad',
+    icon: 'https://chain-icons.s3.us-east-1.amazonaws.com/monad.png',
+    profiles: ['dev', 'prod']
+  },
   {
     chainId: FLASH_ANVIL_CHAIN_ID,
     order: 11,
     slug: 'anvil',
     name: 'Anvil',
+    icon: ETHEREUM_ICON,
     profiles: ['dev'],
     weth: FLASH_WETH_ADDRESS,
     usdc: FLASH_USDC_ADDRESS
@@ -85,6 +156,10 @@ export function getFlashChainSlug(chainId: number) {
 
 export function getFlashChainName(chainId: number) {
   return getFlashChainConfig(chainId)?.name ?? ''
+}
+
+export function getFlashChainIcon(chainId: number) {
+  return getFlashChainConfig(chainId)?.icon ?? ''
 }
 
 export function getFlashChainIdFromSlug(slug: string) {

@@ -12,6 +12,8 @@ type RowProps = {
   leading?: ReactNode
   title: string
   subtitle?: string
+  /** The line under the name as VoiceOver reads it, when it says more than the line shows. */
+  subtitleLabel?: string
   subtitleTone?: 'muted' | 'accent' | 'warning' | 'special'
   value?: string
   valueTone?: 'primary' | 'accent' | 'danger'
@@ -29,6 +31,7 @@ export function Row({
   leading,
   title,
   subtitle,
+  subtitleLabel,
   subtitleTone = 'muted',
   value,
   valueTone = 'primary',
@@ -47,7 +50,7 @@ export function Row({
           {title}
         </Text>
         {subtitle ? (
-          <Text variant='supporting' tone={subtitleTone} numberOfLines={2}>
+          <Text variant='supporting' tone={subtitleTone} numberOfLines={2} accessibilityLabel={subtitleLabel}>
             {subtitle}
           </Text>
         ) : null}

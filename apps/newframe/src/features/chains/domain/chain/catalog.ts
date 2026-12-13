@@ -1,4 +1,4 @@
-import { getFlashChainConfig } from '@newframe/flash/chains'
+import { getFlashChainConfig, getFlashChainIcon } from '@newframe/flash/chains'
 
 import { MAINNET_ETH_ICON } from '../../../asset-data/domain/balance/index.ts'
 import type { Chain, ChainMetadata } from '../state/chain.ts'
@@ -24,7 +24,7 @@ const definitions: readonly ChainDefinition[] = [
     'https://etherscan.io',
     true,
     ['chainlist', 'https://ethereum-rpc.publicnode.com'],
-    'https://chain-icons.s3.amazonaws.com/ethereum.png',
+    getFlashChainIcon(1),
     'accent1',
     ['ETH', 'Ether', 'eth']
   ],
@@ -35,7 +35,7 @@ const definitions: readonly ChainDefinition[] = [
     'https://optimistic.etherscan.io',
     true,
     ['chainlist', 'https://mainnet.optimism.io'],
-    'https://frame.nyc3.cdn.digitaloceanspaces.com/icons/optimism.svg',
+    getFlashChainIcon(10),
     'accent4',
     ['ETH', 'Ether', 'eth']
   ],
@@ -46,7 +46,7 @@ const definitions: readonly ChainDefinition[] = [
     'https://bscscan.com',
     true,
     ['custom', 'https://bsc-dataseed.bnbchain.org'],
-    'https://chain-icons.s3.amazonaws.com/bsc.png',
+    getFlashChainIcon(56),
     'accent8',
     ['BNB', 'BNB', 'chain']
   ],
@@ -68,7 +68,7 @@ const definitions: readonly ChainDefinition[] = [
     'https://polygonscan.com',
     true,
     ['chainlist', 'https://polygon-bor-rpc.publicnode.com'],
-    'https://frame.nyc3.cdn.digitaloceanspaces.com/icons/polygon.svg',
+    getFlashChainIcon(137),
     'accent6',
     ['MATIC', 'Matic', 'chain']
   ],
@@ -79,7 +79,7 @@ const definitions: readonly ChainDefinition[] = [
     'https://monadvision.com',
     true,
     ['custom', 'https://rpc.monad.xyz'],
-    'https://chain-icons.s3.us-east-1.amazonaws.com/monad.png',
+    getFlashChainIcon(143),
     'accent6',
     ['MON', 'Monad', 'chain']
   ],
@@ -90,7 +90,7 @@ const definitions: readonly ChainDefinition[] = [
     'https://hyperevmscan.io',
     true,
     ['custom', 'https://rpc.hyperliquid.xyz/evm'],
-    'https://chain-icons.s3.amazonaws.com/chainlist/999',
+    getFlashChainIcon(999),
     'accent3',
     ['HYPE', 'HYPE', 'chain']
   ],
@@ -101,7 +101,7 @@ const definitions: readonly ChainDefinition[] = [
     'https://basescan.org',
     true,
     ['chainlist', 'https://mainnet.base.org'],
-    'https://frame.nyc3.cdn.digitaloceanspaces.com/baseiconcolor.png',
+    getFlashChainIcon(8453),
     'accent8',
     ['ETH', 'Ether', 'eth']
   ],
@@ -112,7 +112,7 @@ const definitions: readonly ChainDefinition[] = [
     'https://plasmascan.to',
     true,
     ['custom', 'https://rpc.plasma.to'],
-    'https://chain-icons.s3.amazonaws.com/plasma.png',
+    getFlashChainIcon(9745),
     'accent5',
     ['XPL', 'Plasma', 'chain']
   ],
@@ -123,7 +123,7 @@ const definitions: readonly ChainDefinition[] = [
     'https://arbiscan.io',
     true,
     ['chainlist', 'https://arb1.arbitrum.io/rpc'],
-    'https://frame.nyc3.cdn.digitaloceanspaces.com/icons/arbitrum.svg',
+    getFlashChainIcon(42161),
     'accent7',
     ['ETH', 'Ether', 'eth']
   ],
@@ -134,7 +134,7 @@ const definitions: readonly ChainDefinition[] = [
     'https://snowtrace.io',
     true,
     ['custom', 'https://api.avax.network/ext/bc/C/rpc'],
-    'https://chain-icons.s3.amazonaws.com/avalanche.png',
+    getFlashChainIcon(43114),
     'accent8',
     ['AVAX', 'Avalanche', 'chain']
   ],
@@ -145,7 +145,7 @@ const definitions: readonly ChainDefinition[] = [
     'https://blastscan.io',
     true,
     ['custom', 'https://rpc.blast.io'],
-    'https://chain-icons.s3.amazonaws.com/chainlist/81457',
+    getFlashChainIcon(81457),
     'accent4',
     ['ETH', 'Ether', 'eth']
   ],
@@ -156,7 +156,7 @@ const definitions: readonly ChainDefinition[] = [
     'https://sepolia.basescan.org/',
     false,
     ['chainlist', 'https://sepolia.base.org'],
-    'https://frame.nyc3.cdn.digitaloceanspaces.com/baseiconcolor.png',
+    getFlashChainIcon(8453),
     'accent2',
     ['sepETH', 'Base Sepolia Ether', 'eth']
   ],
@@ -167,7 +167,7 @@ const definitions: readonly ChainDefinition[] = [
     'https://sepolia.etherscan.io',
     false,
     ['chainlist', 'https://ethereum-sepolia-rpc.publicnode.com'],
-    'https://chain-icons.s3.amazonaws.com/ethereum.png',
+    getFlashChainIcon(1),
     'accent2',
     ['sepETH', 'Sepolia Ether', 'eth']
   ],
@@ -178,7 +178,7 @@ const definitions: readonly ChainDefinition[] = [
     'https://sepolia-optimism.etherscan.io/',
     false,
     ['chainlist', 'https://sepolia.optimism.io'],
-    'https://frame.nyc3.cdn.digitaloceanspaces.com/icons/optimism.svg',
+    getFlashChainIcon(10),
     'accent2',
     ['sepETH', 'Optimism Sepolia Ether', 'eth']
   ]

@@ -1,4 +1,3 @@
-import { getFlashChainName } from '@newframe/flash/chains'
 import { portfolioGroups } from '@newframe/flash/portfolio'
 import { useRouter } from 'expo-router'
 import { useState } from 'react'
@@ -10,7 +9,7 @@ import { useHoldings, useSelectedAccount } from '../data/queries.ts'
 import { networks } from '../networks.ts'
 import { Amount } from '../ui/Amount.tsx'
 import { TopBar } from '../ui/Controls.tsx'
-import { HoldingIcon, holdingAmount, holdingName } from '../ui/Holding.tsx'
+import { HoldingIcon, holdingAmount, holdingName, onChain } from '../ui/Holding.tsx'
 import { Card, Row } from '../ui/List.tsx'
 import { Screen } from '../ui/Screen.tsx'
 import { Text } from '../ui/Text.tsx'
@@ -40,7 +39,8 @@ export default function Balance() {
         divided={divided || index > 0}
         leading={<HoldingIcon holding={holding} />}
         title={holdingName(holding)}
-        subtitle={`${holdingAmount(holding)} · ${getFlashChainName(holding.chainId)}`}
+        subtitle={holdingAmount(holding)}
+        subtitleLabel={onChain(holding, holdingAmount(holding))}
         value={value(holding)}
       />
     ))
