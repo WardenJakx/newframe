@@ -25,6 +25,13 @@ export function useYourCurrency(): Currency {
     .data ?? 'USD') as Currency
 }
 
+/** Your name: what people who scan your codes see, whichever account receives. Undefined until you set it. */
+export function useYourName(): string | undefined {
+  return (
+    useQuery({ queryKey: ['local', 'name'], queryFn: () => getSetting('name') ?? null }).data ?? undefined
+  )
+}
+
 /** The account that pays: the one chosen in Accounts, else the first that can send. */
 export function useSelectedAccount(): Account | undefined {
   const accounts = useAccounts().data ?? []

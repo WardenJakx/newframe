@@ -3,20 +3,21 @@ import { useRouter } from 'expo-router'
 import { useState } from 'react'
 import { Share, StyleSheet, View } from 'react-native'
 
-import { useSelectedAccount } from '../data/queries.ts'
+import { useSelectedAccount, useYourName } from '../data/queries.ts'
 import { shortAddress } from '../format.ts'
 import { Button } from '../ui/Button.tsx'
-import { TopBar } from '../ui/Controls.tsx'
+import { Pill, TopBar } from '../ui/Controls.tsx'
 import { Icon } from '../ui/Icon.tsx'
 import { QrCode } from '../ui/QrCode.tsx'
 import { Screen } from '../ui/Screen.tsx'
 import { Text } from '../ui/Text.tsx'
 import { space } from '../ui/theme.ts'
 
-/** Your code: anyone with a wallet can scan it. */
+/** Your code: anyone with a wallet can scan it. Under it your name, the same whichever account receives. */
 export default function Receive() {
   const router = useRouter()
   const account = useSelectedAccount()
+  const name = useYourName()
   const [copied, setCopied] = useState(false)
   if (!account) {
     return null
@@ -49,7 +50,12 @@ export default function Receive() {
       />
       <View style={styles.middle}>
         <QrCode value={account.address} />
-        <Text variant='control'>{account.name}</Text>
+        <Pill
+          testID='your-name'
+          label={name ?? 'Add your name'}
+          leading={name ? undefined : <Icon name='plus' small />}
+          onPress={() => router.push('/your-name')}
+        />
         <Text variant='code' tone='secondary' testID='receive-address'>
           {shortAddress(account.address)}
         </Text>

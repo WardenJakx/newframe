@@ -11,7 +11,8 @@ export function QrCode({ value }: { value: string }) {
     let d = ''
     for (let y = 0; y < modules.size; y += 1) {
       for (let x = 0; x < modules.size; x += 1) {
-        if (modules.get(x, y)) {
+        // The matrix is read by row, then column: the other way round draws the code mirrored.
+        if (modules.get(y, x)) {
           d += `M${x} ${y}h1v1h-1z`
         }
       }

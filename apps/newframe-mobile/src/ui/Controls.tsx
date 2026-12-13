@@ -1,8 +1,9 @@
-import type { ReactNode } from 'react'
+import { useContext, type ReactNode } from 'react'
 import { Pressable, StyleSheet, TextInput, View, type TextInputProps } from 'react-native'
 
 import { Icon } from './Icon.tsx'
 import type { IconName } from './iconPaths.ts'
+import { InSheet } from './Sheet.tsx'
 import { Text } from './Text.tsx'
 import { border, color, font, fontSize, radius, size, space } from './theme.ts'
 
@@ -94,8 +95,10 @@ export function Pill({
 
 export function Input(props: TextInputProps & { icon?: IconName }) {
   const { icon, style, ...rest } = props
+  // On a sheet the control colour is the sheet's own, so the field takes the hover colour, as a button there does.
+  const inSheet = useContext(InSheet)
   return (
-    <View style={styles.input}>
+    <View style={[styles.input, inSheet && styles.inputInSheet]}>
       {icon ? <Icon name={icon} tone='text-muted' /> : null}
       <TextInput
         placeholderTextColor={color['text-muted']}
@@ -142,5 +145,6 @@ const styles = StyleSheet.create({
     borderWidth: border.thin,
     borderColor: color['bg-control']
   },
+  inputInSheet: { backgroundColor: color['bg-hover'], borderColor: color['bg-hover'] },
   field: { flex: 1, color: color['text-primary'], fontFamily: font.body, fontSize: fontSize.body }
 })

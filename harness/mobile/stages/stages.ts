@@ -30,6 +30,7 @@ import {
   submitAnswerLostStage,
   yourCurrencyStage
 } from './payments.ts'
+import { yourNameStage } from './your-name.ts'
 
 /** The desktop dev app made ready as the desktop suite makes it: unlocked, its harness accounts, Anvil added. */
 export const desktopSetup: VisualStage[] = [
@@ -61,6 +62,7 @@ export const mobileStages: MobileStage[] = [
   scanRequestStage,
   yourCurrencyStage,
   receiveStage,
+  yourNameStage,
   belowFloorStage,
   faceIdRefusedStage,
   screensStage

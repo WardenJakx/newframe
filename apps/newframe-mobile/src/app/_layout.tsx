@@ -47,6 +47,7 @@ export default function Layout() {
       >
         <Stack.Screen name='currency' options={sheet} />
         <Stack.Screen name='accounts' options={sheet} />
+        <Stack.Screen name='your-name' options={sheet} />
         <Stack.Screen name='send/currency' options={sheet} />
         <Stack.Screen name='send/review' options={sheet} />
         <Stack.Screen name='send/details' options={sheet} />

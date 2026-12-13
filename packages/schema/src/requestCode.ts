@@ -3,6 +3,10 @@ import { z } from 'zod'
 /** The currencies a request can ask for. */
 export const REQUEST_CURRENCIES = ['USD', 'EUR', 'BTC', 'ETH', 'GOLD'] as const
 
+export const REQUEST_NAME_MAX_LENGTH = 50
+/** The name a person gives the codes they make: theirs, whichever account receives. */
+export const RequestNameSchema = z.string().trim().min(1).max(REQUEST_NAME_MAX_LENGTH)
+
 /**
  * A request code, version 1, as a `newframe:` link: who receives, in which currency, and optionally how much, on which
  * network, a note, a request id, an expiry and a display name. A payment terminal shows the same format.
@@ -20,7 +24,7 @@ export const RequestCodeSchema = z.strictObject({
   id: z.string().max(64).optional(),
   expires: z.coerce.number().int().positive().optional(),
   /** Set by whoever made the code: never trusted as a name. */
-  name: z.string().max(50).optional()
+  name: z.string().max(REQUEST_NAME_MAX_LENGTH).optional()
 })
 export type RequestCode = z.infer<typeof RequestCodeSchema>
 

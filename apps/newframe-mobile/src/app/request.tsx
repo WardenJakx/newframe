@@ -5,7 +5,7 @@ import { Share, StyleSheet, View } from 'react-native'
 
 import { parseAmount } from '../address.ts'
 import { CURRENCIES, currencyInfo, type Currency } from '../currencies.ts'
-import { useSelectedAccount, useYourCurrency } from '../data/queries.ts'
+import { useSelectedAccount, useYourCurrency, useYourName } from '../data/queries.ts'
 import { groupTyped } from '../format.ts'
 import { Amount } from '../ui/Amount.tsx'
 import { CurrencyIcon } from '../ui/Avatar.tsx'
@@ -19,11 +19,12 @@ import { Screen } from '../ui/Screen.tsx'
 import { Text } from '../ui/Text.tsx'
 import { color, radius, space } from '../ui/theme.ts'
 
-/** Request an amount: the code carries amount, currency and note, so the payer only confirms. */
+/** Request an amount: the code carries amount, currency, note and your name, so the payer only confirms. */
 export default function Request() {
   const router = useRouter()
   const account = useSelectedAccount()
   const yours = useYourCurrency()
+  const name = useYourName()
   const params = useLocalSearchParams<{ currency?: Currency }>()
   const [currency, setCurrency] = useState<Currency>(
     CURRENCIES.find((candidate) => candidate === params.currency) ?? yours
@@ -41,7 +42,8 @@ export default function Request() {
     currency,
     ...(parseAmount(amount) ? { amount: parseAmount(amount) } : {}),
     ...(note ? { note } : {}),
-    name: account.name
+    // Your name, never the account's: the payer sees who asks, not which of your accounts receives.
+    ...(name ? { name } : {})
   })
 
   if (editing) {
@@ -121,6 +123,7 @@ export default function Request() {
         </Text>
         <Amount value={Number(amount)} currency={currency} />
         <QrCode value={code} />
+        {name ? <Text variant='control'>{name}</Text> : null}
         {note ? (
           <View style={styles.tag}>
             <Text variant='caption' tone='secondary'>
