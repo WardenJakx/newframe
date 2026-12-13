@@ -14,6 +14,7 @@ import type { Holding } from './data/flash.ts'
 import { currenciesToQuote } from './data/prices.ts'
 import { formatExact, formatMoney, formatRate } from './format.ts'
 import { heldAmount, heldBalance } from './pay/plan.ts'
+import { detailRows, transferReview } from './pay/review.ts'
 import { readScan } from './scan.ts'
 
 // The release networks, Base then Ethereum: the local currencies live there, some on Base alone.
@@ -82,6 +83,17 @@ describe('local currency amounts', () => {
     expect(formatMoney(15_000.4, 'IDR')).toBe('Rp15,000')
     expect(formatMoney(3500, 'COP')).toBe('COL$3,500')
     expect(formatExact('15000', 'IDR')).toBe('Rp15,000')
+    const review = transferReview(
+      {
+        payer: { address: shop },
+        recipient: { address: shop, known: false },
+        currency: 'IDR',
+        amount: '15000',
+        note: ''
+      },
+      { chainId: BASE }
+    )
+    expect(Object.fromEntries(detailRows(review)).Receives).toBe('IDRX 15000')
   })
 
   it('show a rate for enough units to read it', () => {

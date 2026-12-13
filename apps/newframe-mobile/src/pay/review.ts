@@ -57,7 +57,9 @@ export function transferReview(base: Base, held: { chainId: number }): Review {
 
 const withPlaces = (amount: string, places: number) => {
   const [whole = '0', fraction = ''] = amount.split('.')
-  return `${whole}.${fraction.padEnd(places, '0')}`
+  const shown = fraction.padEnd(places, '0')
+  // Rupiah and Colombian pesos are written whole: `IDRX 15000`, not `IDRX 15000.`.
+  return shown ? `${whole}.${shown}` : whole
 }
 
 /** What arrives in what was spent: `€1 = $1.1005`, `Rp10,000 = $0.5430`, `€1 = 0.000412 WETH`. */
