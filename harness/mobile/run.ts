@@ -5,12 +5,12 @@
 //   bun run dev:mobile -- --device <udid> [--no-build] [--stage import]   (the dev loop: stays up until Ctrl-C)
 import { execFileSync, spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { chmodSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { networkInterfaces, tmpdir } from 'node:os'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
 
-import { freePort } from '../newframe/core/utils.ts'
+import { elapsed, freePort } from '../newframe/core/utils.ts'
 import type { VisualStage } from '../newframe/visual/types.ts'
 import type { MobileContext } from './types.ts'
 
@@ -78,6 +78,10 @@ process.env.FLASH_LOCAL_TRADE_HOST = listenHost
 process.env.FLASH_LOCAL_TRADE_PORT = String(tradePort)
 process.env.NEWFRAME_LOCAL_SAFE_PORT = String(await freePort())
 process.env.NEWFRAME_HARNESS_RPC_PORT = String(await freePort())
+// Chosen here, as the desktop harness would, so the phone's session can start before the desktop harness does.
+const outputDir =
+  process.env.NEWFRAME_HARNESS_OUTPUT_DIR ?? mkdtempSync(path.join(tmpdir(), 'newframe-visual-harness-'))
+process.env.NEWFRAME_HARNESS_OUTPUT_DIR = outputDir
 
 const { anvilRpcUrl, rootDir } = await import('../newframe/core/config.ts')
 const { runVisualHarness } = await import('../newframe/visual-harness.ts')
@@ -139,9 +143,11 @@ const appDir = path.join(rootDir, 'apps/newframe-mobile')
 // An old .app would test an old bundle: rebuild unless told not to (about 40 s when warm).
 if (!values['no-build']) {
   log(`build ${build}`)
+  const startedAt = Date.now()
   if (spawnSync('bun', ['./scripts/build.ts', build], { cwd: appDir, stdio: 'inherit' }).status !== 0) {
     throw new Error(`The ${build} build failed`)
   }
+  log(`built ${build} (${elapsed(startedAt)})`)
 }
 
 const target = {
@@ -151,6 +157,12 @@ const target = {
   feedOnPhone: isSimulator || values['inject-scan'],
   phoneRunner: isSimulator ? undefined : buildPhoneRunner()
 }
+const phone = new MobileDriver(device, path.join(outputDir, 'screenshots'), log, target.phoneRunner)
+// The phone's session (agent-device's UI-test runner, the Simulator booted, Face ID enrolled) takes most of a minute:
+// it starts now, beside the desktop's build and launch, and the prepare stage's start waits for it.
+const phoneStarted = phone.start()
+phoneStarted.catch(() => undefined)
+phone.start = () => phoneStarted
 // Every stage, or the ones named; the loop runs none unless named.
 const named = values.stage ?? (values.loop ? [] : mobileStages.map((stage) => stage.name))
 const chosen = mobileStages.filter((stage) => named.includes(stage.name))
@@ -217,7 +229,7 @@ await runVisualHarness({
     const context: MobileContext = {
       ...desktop,
       target,
-      phone: new MobileDriver(device, desktop.runtime.screenshotDir, log, target.phoneRunner),
+      phone,
       // The windows of the app the context names now: a rebuild launches a new one.
       bridge: new CameraBridge(listenHost, bridgePort, token, () => context.app.windows()),
       bridgeUrl,

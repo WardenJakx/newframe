@@ -13,11 +13,14 @@ import {
   Contract,
   HDNodeWallet,
   JsonRpcProvider,
+  NonceManager,
   Wallet,
   parseUnits,
   toQuantity,
   type ContractTransactionResponse
 } from 'ethers'
+
+import { withInstantMining } from '../newframe/services/anvil.ts'
 
 const mnemonic = 'test test test test test test test test test test test junk'
 export const wallet = (index: number) =>
@@ -78,31 +81,34 @@ const paymentTokens = [
  */
 export async function fundPayer(rpcUrl: string, contractsDir: string) {
   const provider = anvil(rpcUrl)
-  const deployer = new Wallet(minter, provider)
-  for (const token of paymentTokens) {
-    const artifact = JSON.parse(
-      await readFile(
-        path.join(contractsDir, 'out', 'MockPaymentTokens.sol', `${token.contract}.json`),
-        'utf8'
+  // Its own count of nonces: back-to-back sends would otherwise read the same cached one.
+  const deployer = new NonceManager(new Wallet(minter, provider))
+  await withInstantMining(provider, async () => {
+    for (const token of paymentTokens) {
+      const artifact = JSON.parse(
+        await readFile(
+          path.join(contractsDir, 'out', 'MockPaymentTokens.sol', `${token.contract}.json`),
+          'utf8'
+        )
+      ) as { deployedBytecode: { object: string } }
+      await provider.send('anvil_setCode', [token.address, artifact.deployedBytecode.object])
+      await mined(
+        new Contract(token.address, erc20, deployer).getFunction('mint')(
+          FLASH_ANVIL_SETTLEMENT_ADDRESS,
+          token.liquidity
+        )
       )
-    ) as { deployedBytecode: { object: string } }
-    await provider.send('anvil_setCode', [token.address, artifact.deployedBytecode.object])
-    await mined(
-      new Contract(token.address, erc20, deployer).getFunction('mint')(
-        FLASH_ANVIL_SETTLEMENT_ADDRESS,
-        token.liquidity
-      )
-    )
-  }
-  const usdc = new Contract(FLASH_USDC_ADDRESS, erc20, deployer)
-  for (const address of [main.address, people.Maya.address]) {
-    await provider.send('anvil_setBalance', [address, toQuantity(parseUnits('10', 18))])
-  }
-  await provider.send('anvil_setBalance', [savings.address, toQuantity(parseUnits('1', 18))])
-  await provider.send('anvil_setBalance', [spending.address, toQuantity(parseUnits('2', 18))])
-  await mined(usdc.getFunction('mint')(main.address, parseUnits('1962.10', 6)))
-  await mined(usdc.getFunction('mint')(savings.address, parseUnits('500', 6)))
-  await mined(usdc.getFunction('mint')(people.Maya.address, parseUnits('100', 6)))
+    }
+    const usdc = new Contract(FLASH_USDC_ADDRESS, erc20, deployer)
+    for (const address of [main.address, people.Maya.address]) {
+      await provider.send('anvil_setBalance', [address, toQuantity(parseUnits('10', 18))])
+    }
+    await provider.send('anvil_setBalance', [savings.address, toQuantity(parseUnits('1', 18))])
+    await provider.send('anvil_setBalance', [spending.address, toQuantity(parseUnits('2', 18))])
+    await mined(usdc.getFunction('mint')(main.address, parseUnits('1962.10', 6)))
+    await mined(usdc.getFunction('mint')(savings.address, parseUnits('500', 6)))
+    await mined(usdc.getFunction('mint')(people.Maya.address, parseUnits('100', 6)))
+  })
 }
 
 /** Another account pays the phone's payer, as a received payment. */
