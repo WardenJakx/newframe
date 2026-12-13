@@ -495,9 +495,11 @@ export const belowFloorStage: MobileStage = {
       // Wrap and approval run first: leave the Sending screen, and Recent shows the payment as Sending.
       await phone.waitForText(/Sending to Sam/, 10_000)
       await phone.tap('Close')
-      await phone.waitForText(/Balance/)
+      // Recent already holds the first payment as Not sent: this one has ended once it is the second.
+      const notSent = (snapshot: string) => snapshot.split('"Sam, Not sent').length - 1
+      await phone.waitForText((snapshot) => /"Sam, Sending/.test(snapshot) || notSent(snapshot) === 2)
       await phone.step('home-sending-row')
-      const ended = await phone.waitForText(/Not sent/, 90_000)
+      const ended = await phone.waitForText((snapshot) => notSent(snapshot) === 2, 90_000)
       await phone.step('home-not-sent-row')
       const firstAfter = await balances(context, owners)
       const firstStateAfter = await payerState(context.anvilRpcUrl)
@@ -524,7 +526,7 @@ export const belowFloorStage: MobileStage = {
       )
       const etherOut = firstState.ether - firstStateAfter.ether
       expect(etherOut - wrapped < parseUnits('0.01', 18), 'More than network fees left the payer')
-      expect(line(ended, 'Sam', 'Not sent') !== undefined, 'Recent does not show the payment as not sent')
+      expect(!/"Sam, Sending/.test(ended), 'Recent still shows the payment as Sending')
       return {
         approved: {
           before,
