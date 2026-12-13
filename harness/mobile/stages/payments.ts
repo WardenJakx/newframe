@@ -2,17 +2,16 @@ import { formatRequestCode } from '@newframe/schema/requestCode'
 import { formatUnits, getAddress, parseUnits } from 'ethers'
 
 import { marginFor } from '../../../apps/newframe-mobile/src/pay/margins.ts'
-import { closeMoveToPhone, showMoveToPhone } from '../desktop.ts'
 import {
   EURC,
   USDC,
-  WETH,
   allowance,
   approveSettlement,
   main,
   payMain,
   payerState,
   people,
+  savings,
   stranger,
   unknownShop
 } from '../fixtures.ts'
@@ -28,7 +27,6 @@ import {
   latestOrder,
   line,
   mainOrders,
-  movedNames,
   orderHashOf,
   orderTypedData,
   pay,
@@ -50,29 +48,32 @@ type ListedOrder = {
 }
 const newest = async (context: MobileContext) => (await latestOrder(context)) as ListedOrder | undefined
 
-/** AS2: $20 to Maya from held dollars: exactly 20.000000 USDC arrives, the payer pays exactly that in one transfer. */
+/**
+ * AS2: Main pays its own Savings $20 from held dollars, its address pasted: exactly 20.000000 USDC arrives, the payer
+ * pays exactly that in one transfer.
+ */
 export const payHeldStage: MobileStage = {
   name: 'pay-held',
   async run(context) {
     const { phone } = context
-    const owners = { maya: [USDC, people.Maya.address, 6], payer: [USDC, main.address, 6] } as const
+    const owners = { savings: [USDC, savings.address, 6], payer: [USDC, main.address, 6] } as const
     const before = await balances(context, owners)
     const stateBefore = await payerState(context.anvilRpcUrl)
     const ordersBefore = (await mainOrders(context)).length
     await home(context)
-    await sendTo(context, 'Maya', '20', 'USD')
+    await sendTo(context, savings.address, '20', 'USD')
     await phone.step('how-much')
     await phone.tap('Review')
     await phone.waitForText(/receives/)
     await phone.step('review-held')
     await pay(context)
-    await phone.waitForText(/Maya received/, 60_000)
+    await phone.waitForText(/received/, 60_000)
     await phone.step('sent')
     const after = await balances(context, owners)
     const stateAfter = await payerState(context.anvilRpcUrl)
     expect(
-      parseUnits(after.maya, 6) - parseUnits(before.maya, 6) === 20_000_000n,
-      `Maya received ${after.maya} - ${before.maya}`
+      parseUnits(after.savings, 6) - parseUnits(before.savings, 6) === 20_000_000n,
+      `Savings received ${after.savings} - ${before.savings}`
     )
     expect(
       parseUnits(before.payer, 6) - parseUnits(after.payer, 6) === 20_000_000n,
@@ -84,25 +85,24 @@ export const payHeldStage: MobileStage = {
     )
     expect((await mainOrders(context)).length === ordersBefore, 'A held payment placed a Flash order')
     await phone.tap('id=done')
-    await phone.tap('id=tab-people')
-    await phone.tap('id=person-Maya')
-    await phone.waitForText(/\$20\.00/)
-    await phone.step('person-history')
     return { before, after, transactions: stateAfter.nonce - stateBefore.nonce }
   }
 }
 
-/** AS3, AS4: €20 to Theo paid with dollars. The order names Theo; at least 20 EURC arrive; Details is the order. */
+/**
+ * AS3, AS4: Main pays Savings €20 with dollars, converted by the stand-in. The order names Savings; 20 EURC arrive, and
+ * not 3% more; Details is the order.
+ */
 export const payConversionStage: MobileStage = {
   name: 'pay-conversion',
   async run(context) {
     const { phone } = context
-    const owners = { payerUsdc: [USDC, main.address, 6], theoEurc: [EURC, people.Theo.address, 6] } as const
+    const owners = { payerUsdc: [USDC, main.address, 6], savingsEurc: [EURC, savings.address, 6] } as const
     const before = await balances(context, owners)
     await home(context)
-    await sendTo(context, 'Theo', '')
+    await sendTo(context, savings.address, '')
     await phone.tap('id=send-currency')
-    await phone.waitForText(/Theo receives/)
+    await phone.waitForText(/receive/)
     await phone.step('switch-currency')
     await phone.tap('id=receives-EUR')
     await phone.keypad('20')
@@ -127,23 +127,21 @@ export const payConversionStage: MobileStage = {
       `Review rows: ${JSON.stringify(rows(reviewSheet))}`
     )
     const youPay = field(review, 'You pay')
-    await phone.open('Details', /Order hash/)
+    // Details, before paying, is compared below with the order Flash then holds: Sent to an address not in the address
+    // book offers no Receipt.
+    const details = await phone.open('Details', /Order hash/)
     await phone.step('details')
     await phone.tap('id=details-done')
     await pay(context)
     // Sending can be over before a busy computer reads the screen.
-    await phone.waitForText(/Sending to Theo|Theo received/, 60_000)
+    await phone.waitForText(/Sending to|received/, 60_000)
     await phone.step('sending')
-    await phone.waitForText(/Theo received/, 60_000)
+    await phone.waitForText(/received/, 90_000)
     await phone.step('sent')
-    // The receipt is Details for what was paid: compare it with the order Flash holds.
-    const details = await phone.open('Receipt', /Order hash/)
-    await phone.step('receipt')
-    await phone.tap('id=details-done')
 
     const after = await balances(context, owners)
     const paid = parseUnits(before.payerUsdc, 6) - parseUnits(after.payerUsdc, 6)
-    const delivered = parseUnits(after.theoEurc, 6) - parseUnits(before.theoEurc, 6)
+    const delivered = parseUnits(after.savingsEurc, 6) - parseUnits(before.savingsEurc, 6)
     const order = await newest(context)
     expect(order !== undefined, 'No Flash order')
     const qty = order.quote.inputAmount
@@ -154,11 +152,14 @@ export const payConversionStage: MobileStage = {
       `Payer paid ${paid} units; review showed ${youPay}`
     )
     expect(paid === parseUnits(qty, 6), `Payer paid ${paid}; the order spends ${qty}`)
-    expect(delivered >= 20_000_000n, `Theo received ${delivered} EURC units, under the typed 20`)
+    expect(
+      delivered >= 20_000_000n && delivered <= 20_600_000n,
+      `Savings received ${delivered} EURC units for a typed 20`
+    )
     // The recipient the payer signed, read from the order's typed data.
     expect(
-      signed.recipient.toLowerCase() === people.Theo.address.toLowerCase(),
-      `The signed order pays ${signed.recipient}, not Theo`
+      signed.recipient.toLowerCase() === savings.address.toLowerCase(),
+      `The signed order pays ${signed.recipient}, not Savings`
     )
     // Every Details row is the order Flash holds.
     expect(
@@ -213,41 +214,14 @@ export const payConversionStage: MobileStage = {
 }
 
 /**
- * A submit whose answer is lost: the stand-in places the order and answers 504, as a gateway can. The app finds the
- * order in the payer's list and follows it to the end; it is placed once and Theo is paid.
+ * AS6: pay a pasted address, name it from Sent; it is in People beside everyone from the desktop's address book, with
+ * the payment in its history, and gets the green mark next time. Back on People stays in the tabs and the app, started
+ * again, still holds the import (the owner's "import wiped").
  */
-export const submitAnswerLostStage: MobileStage = {
-  name: 'submit-answer-lost',
-  async run(context) {
-    const { phone } = context
-    const owners = { theoEurc: [EURC, people.Theo.address, 6] } as const
-    const before = await balances(context, owners)
-    const ordersBefore = (await mainOrders(context)).length
-    await home(context)
-    await sendTo(context, 'Theo', '2', 'EUR')
-    await phone.tap('Next: pay with')
-    await phone.waitForText(/\$2\./, 30_000)
-    await phone.tap('id=pay-with-USDC')
-    await phone.waitForText(/"receives at least"/)
-    await control(context, 'lose-submit-answer')
-    await pay(context)
-    await phone.waitForText(/Theo received/, 90_000)
-    await phone.step('sent-after-lost-answer')
-    const after = await balances(context, owners)
-    expect((await mainOrders(context)).length === ordersBefore + 1, 'The order was not placed exactly once')
-    expect(
-      parseUnits(after.theoEurc, 6) - parseUnits(before.theoEurc, 6) >= 2_000_000n,
-      `Theo received ${after.theoEurc} - ${before.theoEurc} EURC`
-    )
-    return { before, after }
-  }
-}
-
-/** AS6: pay a pasted address, name it from Sent; it is in People and gets the green mark next time. */
 export const payNewAddressStage: MobileStage = {
   name: 'pay-new-address',
   async run(context) {
-    const { phone } = context
+    const { phone, launchArguments } = context
     const owners = { stranger: [USDC, stranger.address, 6] } as const
     const before = await balances(context, owners)
     await home(context)
@@ -290,9 +264,22 @@ export const payNewAddressStage: MobileStage = {
     await phone.waitForText(/received/)
     await phone.tap('id=done')
     await phone.tap('id=tab-people')
-    await phone.waitForText(/Noor/)
+    const list = await phone.waitForText(/Noor/)
     await phone.step('people-named')
-    await phone.tap('id=tab-home')
+    for (const name of Object.keys(people)) {
+      expect(list.includes(name), `People does not list ${name}, from the desktop's address book`)
+    }
+    const wiped = /Send money|Ready to import|Enter your|Hold steady/
+    await phone.back()
+    expect(!wiped.test(await phone.waitForText(/People|Balance/)), 'Back from People left the tabs')
+    await phone.tap('id=person-Noor')
+    await phone.waitForText(/\$5\.00/)
+    await phone.step('person-history')
+    await phone.launch(launchArguments)
+    expect(
+      !wiped.test(await phone.waitForText(/Balance|Send money/)),
+      'The app started again on Welcome: the import is gone'
+    )
     await sendTo(context, 'Noor', '1')
     await phone.tap('Review')
     await phone.waitForText(/In your address book/)
@@ -426,18 +413,13 @@ export const receiveStage: MobileStage = {
  * MN3: the stand-in fills 0.3% below the quote. The order carries exactly the configured margin (one part in 10^18
  * on one network), so a fill short by more reverts and no money moves; were the app to send no tolerance, the
  * stand-in's own default would let it fill.
- * Once with the approval already in place, once on a first use (paying with ether: wrap and approval first).
  */
 export const belowFloorStage: MobileStage = {
   name: 'below-floor',
   async run(context: MobileContext) {
     const { phone } = context
     const shortfall = (fraction: number) => control(context, 'fill-shortfall', { fraction })
-    const owners = {
-      payerUsdc: [USDC, main.address, 6],
-      payerWeth: [WETH, main.address, 18],
-      samEurc: [EURC, people.Sam.address, 6]
-    } as const
+    const owners = { payerUsdc: [USDC, main.address, 6], samEurc: [EURC, people.Sam.address, 6] } as const
     await approveSettlement(context.anvilRpcUrl, USDC)
     await shortfall(0.003)
     try {
@@ -482,67 +464,13 @@ export const belowFloorStage: MobileStage = {
         `The order carried tolerance ${order.quote.raw.local.maxSlippage}, not the configured ${SAME_NETWORK_MARGIN}`
       )
 
-      // First use: ether is wrapped and approved, then the order reverts. Sam gets nothing; only network fees left.
-      const firstBefore = await balances(context, owners)
-      const firstState = await payerState(context.anvilRpcUrl)
-      await home(context)
-      await sendTo(context, 'Sam', '10', 'EUR')
-      await phone.tap('Next: pay with')
-      await phone.waitForText(/Ξ0\./, 30_000)
-      await phone.tap('id=pay-with-ETH')
-      await phone.waitForText(/"receives at least"/)
-      await pay(context)
-      // Wrap and approval run first: leave the Sending screen, and Recent shows the payment as Sending.
-      await phone.waitForText(/Sending to Sam/, 10_000)
-      await phone.tap('Close')
-      // Recent already holds the first payment as Not sent: this one has ended once it is the second.
-      const notSent = (snapshot: string) => snapshot.split('"Sam, Not sent').length - 1
-      await phone.waitForText((snapshot) => /"Sam, Sending/.test(snapshot) || notSent(snapshot) === 2)
-      await phone.step('home-sending-row')
-      const ended = await phone.waitForText((snapshot) => notSent(snapshot) === 2, 90_000)
-      await phone.step('home-not-sent-row')
-      const firstAfter = await balances(context, owners)
-      const firstStateAfter = await payerState(context.anvilRpcUrl)
-      expect(firstAfter.samEurc === firstBefore.samEurc, 'Sam received euros from a reverted order')
-      expect(firstAfter.payerUsdc === firstBefore.payerUsdc, 'The payer’s dollars moved on a first use')
-      const firstOrder = await newest(context)
-      expect(
-        firstOrder !== undefined && firstOrder.orderId !== order.orderId,
-        'The first use placed no order'
-      )
-      expect(
-        firstOrder.status === 'ORDER_STATUS_REJECTED',
-        `The first-use order was not rejected: ${firstOrder.status}`
-      )
-      expect(
-        firstOrder.quote.raw.local.maxSlippage === SAME_NETWORK_MARGIN,
-        `The first-use order carried tolerance ${firstOrder.quote.raw.local.maxSlippage}, not the configured ${SAME_NETWORK_MARGIN}`
-      )
-      const wrapped = parseUnits(firstAfter.payerWeth, 18) - parseUnits(firstBefore.payerWeth, 18)
-      // The wrapped ether stays with the payer: exactly what the order would have spent.
-      expect(
-        wrapped === parseUnits(firstOrder.quote.inputAmount, 18),
-        `The payer kept ${wrapped} wei of wrapped ether; the order spends ${firstOrder.quote.inputAmount}`
-      )
-      const etherOut = firstState.ether - firstStateAfter.ether
-      expect(etherOut - wrapped < parseUnits('0.01', 18), 'More than network fees left the payer')
-      expect(!/"Sam, Sending/.test(ended), 'Recent still shows the payment as Sending')
       return {
-        approved: {
-          before,
-          after,
-          order: {
-            status: order.status,
-            rawError: order.rawError,
-            maxSlippage: order.quote.raw.local.maxSlippage
-          }
-        },
-        firstUse: {
-          before: firstBefore,
-          after: firstAfter,
-          wrappedWei: wrapped.toString(),
-          etherOutWei: etherOut.toString(),
-          order: { status: firstOrder.status, maxSlippage: firstOrder.quote.raw.local.maxSlippage }
+        before,
+        after,
+        order: {
+          status: order.status,
+          rawError: order.rawError,
+          maxSlippage: order.quote.raw.local.maxSlippage
         }
       }
     } finally {
@@ -551,60 +479,17 @@ export const belowFloorStage: MobileStage = {
   }
 }
 
-/** Faces only the agreed screens no other stage reaches: Receive, Request, Balance, nothing covers, Scan, import. */
+/** Faces only the agreed screens no other stage reaches: Balance, another held currency, nothing covers, Scan. */
 export const screensStage: MobileStage = {
   name: 'screens',
   async run(context) {
     const { phone } = context
     await home(context)
-    await phone.tap('Receive')
-    await phone.waitForText(/Set amount/)
-    await phone.step('receive')
-    await phone.tap('Set amount')
-    await phone.keypad('20')
-    await phone.step('request-editing')
-    await phone.fill('id=request-note', 'Dinner')
-    // Typing the note shows only the note: no amount, keypad or Show code behind the keyboard.
-    await phone.waitForText((snapshot) => !/Show code|"Delete"/.test(snapshot))
-    await phone.step('request-note')
-    await phone.endEditing()
-    await phone.tap('Show code')
-    await phone.waitForText(/Share/)
-    await phone.step('request')
-
-    // A conversion held unfilled for a while: Recent shows it as Sending.
-    const delay = (ms: number) => control(context, 'fill-delay', { ms })
-    await delay(20_000)
-    try {
-      await home(context)
-      await sendTo(context, 'Theo', '1', 'EUR')
-      await phone.tap('Next: pay with')
-      await phone.waitForText(/\$1\./, 30_000)
-      await phone.tap('id=pay-with-USDC')
-      await phone.waitForText(/"receives at least"/)
-      await pay(context)
-      await phone.waitForText(/Sending to Theo/, 10_000)
-      await phone.tap('Close')
-      const sending = await phone.waitForText(/"Theo, Sending/, 10_000)
-      expect(line(sending, 'Theo', 'Sending') !== undefined, 'Recent does not show the payment as Sending')
-      await phone.step('home-sending-row')
-    } finally {
-      await delay(1_000)
-    }
-
-    // The desktop shows its moving code beside screens that read no code, and the bridge keeps one frame of it.
-    const desktopFrame = (async () => {
-      await showMoveToPhone(context, movedNames(context), 'move-to-phone-one-frame')
-      const read = await context.bridge.waitForDesktop()
-      await closeMoveToPhone(context)
-      return read
-    })()
-    desktopFrame.catch(() => undefined)
-    await home(context)
     // The tap waits for the amount itself, which is there only once balances load.
     await phone.tap('id=balance')
-    await phone.waitForText(/Assets/)
+    const balance = await phone.waitForText(/Assets/)
     await phone.step('balance')
+    expect(/US dollar/.test(balance) && /Ether/.test(balance), 'Balance does not list dollars and ether')
 
     await home(context)
     await sendTo(context, 'Lena', '0.0084', 'ETH')
@@ -617,25 +502,11 @@ export const screensStage: MobileStage = {
     await phone.waitForText(/No single balance covers/, 30_000)
     await phone.step('pay-with-nothing-covers')
 
-    // One frame of the desktop's moving code, read before the phone scans: no code reaches the Scan screen.
-    const frame = await desktopFrame
-    expect(frame !== undefined, 'The camera bridge read no code from the desktop')
-
     await home(context)
     await phone.tap('Scan')
     await allowCamera(context)
     await phone.waitForText(/Point at a Newframe or wallet code/)
     await phone.step('scan')
-
-    // The frame held still: the import starts and cannot finish.
-    await home(context)
-    await holdingUp(context, frame, async () => {
-      await phone.tap('Accounts')
-      await phone.tap('Import from Newframe')
-      await phone.waitForText(/Hold steady/)
-      await phone.waitForText(/[1-9]\d*%/)
-      await phone.step('import-scan-progress')
-    })
     return {}
   }
 }

@@ -8,10 +8,21 @@ import { expect, home } from './helpers.ts'
 
 const NAME = 'Alex Rivera'
 
-/** Shows a request code on the phone and reads it off the screenshot, as a payer's camera would. */
-async function requestCode({ phone }: MobileContext, step: string) {
+/**
+ * Shows a request code on the phone, with a note when given, and reads it off the screenshot, as a payer's camera
+ * would.
+ */
+async function requestCode({ phone }: MobileContext, step: string, note?: string) {
   await phone.tap('Set amount')
   await phone.keypad('12')
+  if (note) {
+    await phone.step('request-editing')
+    await phone.fill('id=request-note', note)
+    // Typing the note shows only the note: no amount, keypad or Show code behind the keyboard.
+    await phone.waitForText((snapshot) => !/Show code|"Delete"/.test(snapshot))
+    await phone.step('request-note')
+    await phone.endEditing()
+  }
   await phone.tap('Show code')
   await phone.waitForText(/Share/)
   const shot = `${await phone.step(step)}.png`
@@ -22,7 +33,7 @@ async function requestCode({ phone }: MobileContext, step: string) {
 
 /**
  * Your name, one per phone: Receive offers to add it, and until then a request code carries no name, never the
- * account's. Set on Receive, it shows there and every request code carries it.
+ * account's. Set on Receive, it shows there and every request code carries it, with the note typed under the amount.
  */
 export const yourNameStage: MobileStage = {
   name: 'your-name',
@@ -44,8 +55,9 @@ export const yourNameStage: MobileStage = {
     await phone.waitForText((snapshot) => snapshot.includes(NAME) && !snapshot.includes('Add your name'))
     await phone.step('receive-your-name')
 
-    const named = await requestCode(context, 'request-your-name')
+    const named = await requestCode(context, 'request-your-name', 'Dinner')
     expect(named.name === NAME, `The request code carries ${named.name}, not ${NAME}`)
+    expect(named.note === 'Dinner', `The request code carries the note ${named.note}, not Dinner`)
     return { named: named.name }
   }
 }

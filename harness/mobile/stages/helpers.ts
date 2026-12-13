@@ -105,18 +105,18 @@ export async function holdingUp<T>({ bridge }: MobileContext, code: string, scan
   }
 }
 
-/** Opens Send, picks a person and types an amount. */
+/** Opens Send, picks a person by name or pastes an address, and types an amount. */
 export async function sendTo(
   context: MobileContext,
-  person: string,
+  payee: string,
   amount: string,
   currency?: Parameters<typeof sendIn>[1]
 ) {
   await context.phone.tap('Send')
   await context.phone.waitForText(/Name or address/)
   // Search first, so the person is on screen however long Recent and People are.
-  await context.phone.fill('id=who-input', person)
-  await context.phone.tap(`id=person-${person}`)
+  await context.phone.fill('id=who-input', payee)
+  await context.phone.tap(payee.startsWith('0x') ? 'id=pay-address' : `id=person-${payee}`)
   await context.phone.waitForText(/Add a note/)
   if (currency) {
     await sendIn(context, currency)

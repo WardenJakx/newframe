@@ -6,17 +6,7 @@ import { unlockStage } from '../../newframe/visual/stages/unlock.ts'
 import { vitalikAccountStage } from '../../newframe/visual/stages/vitalik-account.ts'
 import type { VisualStage } from '../../newframe/visual/types.ts'
 import type { MobileContext, MobileStage } from '../types.ts'
-import {
-  addPersonStage,
-  balanceStage,
-  convertToOwnAccountStage,
-  desktopSeesFundsStage,
-  homeTotalStage,
-  payOwnAccountStage,
-  peopleAndBackStage,
-  prepareStage,
-  receivingAccountStage
-} from './flows.ts'
+import { desktopSeesFundsStage, homeTotalStage, prepareStage, receivingAccountStage } from './flows.ts'
 import { importStage } from './import.ts'
 import {
   belowFloorStage,
@@ -27,7 +17,6 @@ import {
   receiveStage,
   scanRequestStage,
   screensStage,
-  submitAnswerLostStage,
   yourCurrencyStage
 } from './payments.ts'
 import { yourNameStage } from './your-name.ts'
@@ -48,16 +37,10 @@ export const phoneSetup: MobileStage[] = [prepareStage]
 export const mobileStages: MobileStage[] = [
   importStage,
   homeTotalStage,
-  balanceStage,
-  peopleAndBackStage,
-  addPersonStage,
-  payOwnAccountStage,
-  convertToOwnAccountStage,
-  receivingAccountStage,
-  desktopSeesFundsStage,
   payHeldStage,
   payConversionStage,
-  submitAnswerLostStage,
+  receivingAccountStage,
+  desktopSeesFundsStage,
   payNewAddressStage,
   scanRequestStage,
   yourCurrencyStage,

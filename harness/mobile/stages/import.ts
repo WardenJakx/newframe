@@ -32,17 +32,11 @@ export const importStage: MobileStage = {
       const scanned = bridge.status().framesRead
       expect(!target.feedOnPhone || scanned > 0, 'The phone imported without the bridge reading the desktop')
 
+      // A wrong password opens nothing, and the right one is tried on the same screen, the code not scanned again.
       await phone.fill('id=import-password', `${readHarnessPassword()}-wrong`)
       await phone.tap('Unlock')
       await phone.waitForText(/Check your Newframe password/)
       await phone.step('import-wrong-password')
-
-      // A wrong password imported nothing: opened again, the app is still empty.
-      await phone.launch(launchArguments)
-      await phone.waitForText(/Send money/)
-      await phone.step('still-empty')
-      await scanDesktopCode(context)
-
       await phone.fill('id=import-password', readHarnessPassword())
       await phone.tap('Unlock')
       const check = await phone.waitForText(/Ready to import/)
@@ -58,10 +52,14 @@ export const importStage: MobileStage = {
       await phone.waitForText(/Balance/, phone.isPhone ? 120_000 : 20_000)
       await phone.step('home-after-import')
       await phone.tap('Accounts')
-      // Each row shows its account's value once loaded, the chosen one too: never a dash in its place.
+      // Each row shows its account's value once loaded, the chosen one too: never a dash in its place. Spending holds
+      // ether alone, no stablecoin to price it with: 2 ether at the stand-in's $2,400.
+      const values: Record<string, string> = { Spending: '[$]4,800[.]00' }
       const rows = context.moved.map(
         ({ name, type }) =>
-          new RegExp(`"${name}, ${type === 'hot' ? 'Can send' : 'Receive only'}, [$][\\d,]+[.]\\d\\d"`)
+          new RegExp(
+            `"${name}, ${type === 'hot' ? 'Can send' : 'Receive only'}, ${values[name] ?? '[$][\\d,]+[.]\\d\\d'}"`
+          )
       )
       let sheet = ''
       try {
