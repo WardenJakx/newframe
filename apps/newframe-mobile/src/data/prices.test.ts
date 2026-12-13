@@ -5,11 +5,8 @@ import { networks } from '../networks.ts'
 import { PRICE_FRESH_MS, currenciesToQuote, currencyPrice, holdingsUsd } from './prices.ts'
 
 const chainId = networks[0].chainId
-const held = (currency: 'EUR' | 'ETH', hasPrice = true) => ({
-  chainId,
-  address: tokenIn(currency, chainId).address,
-  hasPrice
-})
+const held = (currency: 'EUR' | 'ETH') => ({ chainId, address: tokenIn(currency, chainId).address })
+const eur = tokenKey(chainId, tokenIn('EUR', chainId).address)
 
 describe('prices', () => {
   it('a dollar is 1 with nothing read; any other currency needs a reading', () => {
@@ -30,19 +27,19 @@ describe('prices', () => {
     ).toBe(12.5)
   })
 
-  it('quotes only what matters: Your currency first, what is wanted, what is held and unpriced', () => {
+  it('quotes only what matters: Your currency first, what is wanted, what is held and not just priced', () => {
+    const now = 1_000_000
     expect(currenciesToQuote([])).toEqual([])
     expect(currenciesToQuote([], { first: 'GOLD', wanted: ['EUR', 'USD'] })).toEqual(['GOLD', 'EUR'])
-    expect(currenciesToQuote([held('EUR'), held('ETH', false)], { wanted: ['EUR', 'BTC'] })).toEqual([
-      'BTC',
-      'ETH'
-    ])
+    // The balance read priced EUR just now; ETH only has a price saved from an earlier launch.
+    expect(
+      currenciesToQuote([held('EUR'), held('ETH')], { wanted: ['EUR', 'BTC'], pricedAt: { [eur]: now }, now })
+    ).toEqual(['BTC', 'ETH'])
     // A token of another chain is no holding of the phone's currencies.
-    expect(currenciesToQuote([{ ...held('ETH', false), chainId: 42161 }])).toEqual([])
+    expect(currenciesToQuote([{ ...held('ETH'), chainId: 42161 }])).toEqual([])
   })
 
   it('a currency priced in the last minute, by a balance or a quote, is not quoted again', () => {
-    const eur = tokenKey(chainId, tokenIn('EUR', chainId).address)
     const now = 1_000_000
     const wanted = ['EUR', 'BTC'] as const
     expect(

@@ -1,9 +1,16 @@
 import { QueryClient, useQuery } from '@tanstack/react-query'
 
 import { OFFERED_CURRENCIES, type Currency } from '../currencies.ts'
-import { getSetting, listAccounts, listActivity, listPeople, type Account } from '../db.ts'
+import { getSetting, listAccounts, listActivity, listPeople, setSetting, type Account } from '../db.ts'
 import { loadHoldings } from './flash.ts'
+import { usePrices } from './prices.ts'
 import { priceCurrencies } from './pricing.ts'
+
+const savedPrices = getSetting('prices')
+if (savedPrices) {
+  usePrices.setState(JSON.parse(savedPrices) as ReturnType<typeof usePrices.getState>)
+}
+usePrices.subscribe((state) => setSetting('prices', JSON.stringify(state)))
 
 export const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 1 } } })
 // A balance is read again only when asked (pull, return to the app, after a payment) or once 30 s old, not by every

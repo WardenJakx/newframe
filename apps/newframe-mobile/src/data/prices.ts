@@ -5,7 +5,8 @@ import { OFFERED_CURRENCIES, currencyOfToken, tokenKey, tokensOf, type Currency 
 import type { Holding } from './flash.ts'
 
 /**
- * Dollar prices, from Flash alone: a balance's value over its amount, or a quote leg's. The newest reading wins.
+ * Dollar prices, from Flash alone: a balance's value over its amount, or a quote leg's. The newest reading wins, and
+ * each is kept across launches, as the desktop keeps its asset rates, so a price once seen is never blank.
  */
 export const usePrices = create<{ prices: Record<string, number>; pricedAt: Record<string, number> }>(() => ({
   prices: {},
@@ -63,12 +64,12 @@ export function pricedRecently(
 
 /**
  * The currencies that need a quote: those `wanted` (Your currency, the one being paid, a picker's) and those held, less
- * any a balance priced or a reading priced in the last minute. Each is quoted again on a later read (pull, return to
- * the app, after a payment), so a stale or failed price is asked for again, while a burst of reads quotes nothing
- * twice. `first` (Your currency, which the balance waits on) is quoted first.
+ * any a balance or a quote priced in the last minute. Each is quoted again on a later read (pull, return to the app,
+ * after a payment), so a stale, saved or failed price is asked for again, while a burst of reads quotes nothing twice.
+ * `first` (Your currency, which the balance waits on) is quoted first.
  */
 export function currenciesToQuote(
-  holdings: Pick<Holding, 'chainId' | 'address' | 'hasPrice'>[],
+  holdings: Pick<Holding, 'chainId' | 'address'>[],
   {
     wanted = [],
     first,
@@ -76,16 +77,12 @@ export function currenciesToQuote(
     now = Date.now()
   }: { wanted?: Currency[]; first?: Currency; pricedAt?: Record<string, number>; now?: number } = {}
 ) {
-  const held = (currency: Currency, priced: boolean) =>
-    holdings.some(
-      (holding) =>
-        (!priced || holding.hasPrice) && currencyOfToken(holding.chainId, holding.address) === currency
-    )
+  const held = (currency: Currency) =>
+    holdings.some((holding) => currencyOfToken(holding.chainId, holding.address) === currency)
   return OFFERED_CURRENCIES.filter(
     (currency) =>
       currency !== 'USD' &&
-      (currency === first || wanted.includes(currency) || held(currency, false)) &&
-      !held(currency, true) &&
+      (currency === first || wanted.includes(currency) || held(currency)) &&
       !pricedRecently(currency, pricedAt, now)
   ).sort((a, b) => Number(b === first) - Number(a === first))
 }
