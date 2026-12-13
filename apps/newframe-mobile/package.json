@@ -4,6 +4,7 @@
   "private": true,
   "main": "./src/entry.ts",
   "scripts": {
+    "build:simulator-dev": "bun ./scripts/build.ts simulator-dev",
     "build:simulator": "bun ./scripts/build.ts simulator",
     "build:device-harness": "bun ./scripts/build.ts device-harness",
     "build:device": "bun ./scripts/build.ts device",

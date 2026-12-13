@@ -1,5 +1,6 @@
-// Builds the iPhone app with its JavaScript bundle embedded.
-//   simulator        harness build for the iOS Simulator (sh.newframe.mobile.harness)
+// Builds the iPhone app.
+//   simulator-dev    debug harness build for the iOS Simulator that loads its JavaScript from Metro (the dev loop)
+//   simulator        harness build for the iOS Simulator (sh.newframe.mobile.harness), its bundle embedded
 //   device-harness   harness build for a connected iPhone, for the phone run with a person present
 //   device           release build with the real configuration: live Flash and public network nodes
 // The app lands in build/<target>/Newframe.app.
@@ -15,17 +16,20 @@ import { PNG } from 'pngjs'
 /** Only harness code carries this string; a release bundle that contains it fails the build. */
 export const HARNESS_SENTINEL = 'newframe-harness-seam'
 
+const simulator = { sdk: 'iphonesimulator', destination: 'generic/platform=iOS Simulator' } as const
+const iphone = { sdk: 'iphoneos', destination: 'generic/platform=iOS' } as const
 const targets = {
-  simulator: { sdk: 'iphonesimulator', destination: 'generic/platform=iOS Simulator', harness: true },
-  'device-harness': { sdk: 'iphoneos', destination: 'generic/platform=iOS', harness: true },
-  device: { sdk: 'iphoneos', destination: 'generic/platform=iOS', harness: false }
+  'simulator-dev': { ...simulator, harness: true, configuration: 'Debug' },
+  simulator: { ...simulator, harness: true, configuration: 'Release' },
+  'device-harness': { ...iphone, harness: true, configuration: 'Release' },
+  device: { ...iphone, harness: false, configuration: 'Release' }
 } as const
 
 const target = process.argv[2] as keyof typeof targets
 if (!(target in targets)) {
   throw new Error(`Usage: bun scripts/build.ts ${Object.keys(targets).join('|')}`)
 }
-const { sdk, destination, harness } = targets[target]
+const { sdk, destination, harness, configuration } = targets[target]
 const appDir = path.resolve(import.meta.dirname, '..')
 const repoDir = path.resolve(appDir, '../..')
 
@@ -120,7 +124,7 @@ run(
     '-scheme',
     'Newframe',
     '-configuration',
-    'Release',
+    configuration,
     '-sdk',
     sdk,
     '-destination',
@@ -146,10 +150,13 @@ run(
   appDir
 )
 
-const built = path.join(derivedData, 'Build', 'Products', `Release-${sdk}`, 'Newframe.app')
-const bundle = readFileSync(path.join(built, 'main.jsbundle'))
-if (bundle.includes(HARNESS_SENTINEL) !== harness) {
-  throw new Error(`${target}: the bundle ${harness ? 'lacks' : 'carries'} the harness seam`)
+const built = path.join(derivedData, 'Build', 'Products', `${configuration}-${sdk}`, 'Newframe.app')
+// A debug Simulator build embeds no bundle: Metro serves it.
+if (configuration === 'Release') {
+  const bundle = readFileSync(path.join(built, 'main.jsbundle'))
+  if (bundle.includes(HARNESS_SENTINEL) !== harness) {
+    throw new Error(`${target}: the bundle ${harness ? 'lacks' : 'carries'} the harness seam`)
+  }
 }
 // The app is the kind asked for: a harness build never installs as the real app, nor the release as the harness.
 const identifier = spawnSync(

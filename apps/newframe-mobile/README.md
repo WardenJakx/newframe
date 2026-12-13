@@ -8,7 +8,8 @@ other apps, and Keychain access outside `src/keys/`.
 
 ## Builds
 
-Each build embeds its JavaScript bundle. The native project (`ios/`, not committed) is regenerated when
+Each build but `simulator-dev` embeds its JavaScript bundle; `simulator-dev`, the dev loop's, loads it from Metro.
+The native project (`ios/`, not committed) is regenerated when
 `app.config.ts` or `package.json` changes; harness and release builds each have their own, the other's waiting in
 `build/ios-<harness|release>`, so switching kinds rebuilds nothing. Xcode's output is shared by every checkout, one
 folder per build kind (`~/Library/Developer/Xcode/DerivedData/newframe-<kind>`, a lock per kind so checkouts take
@@ -18,7 +19,8 @@ app to this checkout's `build/<kind>/Newframe.app` (not committed).
 
 | Command (from this folder)     | What                                                             | Identity                                |
 | ------------------------------ | ---------------------------------------------------------------- | --------------------------------------- |
-| `bun run build:simulator`      | Harness build for the iOS Simulator                              | `sh.newframe.mobile.harness`, "NF Test" |
+| `bun run build:simulator-dev`  | Debug harness build for the Simulator, its JavaScript from Metro | `sh.newframe.mobile.harness`, "NF Test" |
+| `bun run build:simulator`      | Harness build for the iOS Simulator                              | same                                    |
 | `bun run build:device-harness` | Harness build for a connected iPhone (the phone run)             | same                                    |
 | `bun run build:device`         | Release build: live Flash, public network nodes, no harness seam | `sh.newframe.mobile`, team ZTPJ98SJ2Z   |
 
@@ -43,11 +45,13 @@ xcrun devicectl device install app --device <iPhone UDID> build/device/Newframe.
   desktop window by the camera bridge, then pays, converts and receives with funded accounts, checked on Anvil and on
   the desktop. Screenshots (`phone-*` for the phone), accessibility snapshots and `summary.json` go to
   `NEWFRAME_HARNESS_OUTPUT_DIR` or a temporary folder. `--no-build` reuses the last build; `--stage <name>`
-  (repeatable) runs some stages, importing first on a fresh install.
+  (repeatable) runs some stages, importing first on a fresh install. One phone suite runs on this Mac at a time: a
+  second waits for the first (`~/Library/Developer/Xcode/DerivedData/newframe-phone-suite.lock`).
 
 ### The dev loop: both apps, driven by hand
 
-Use one Simulator of your own (`xcrun simctl list devices`; leave other people's alone). Once per checkout:
+Use one Simulator of your own (`xcrun simctl list devices`; leave other people's alone), and never two at once, nor
+two phone suites. Once per checkout:
 `bun install`, `bun run newframe rebuild:natives`, `forge soldeer install` in `newframe-contracts`, and the root
 `.env`. An agent's sandbox must be off for these commands: Electron's renderers and the Simulator need it.
 
@@ -58,7 +62,8 @@ bun run dev:mobile -- --device <Simulator UDID>    # add --no-build to reuse the
 It builds both apps, starts Anvil (seeded), the local Safe and Flash stand-ins and the camera bridge on free ports,
 adds the accounts below and the people to a throwaway copy of the desktop dev profile, opens the desktop dev app in a
 real window, and installs this app fresh on the Simulator, open on Welcome with nothing imported (`--stage import`
-and other stage names run those first). It prints, and keeps in `node_modules/.newframe-mobile-loop.json` (with the
+and other stage names run those first). On a Simulator the app is the debug build (`simulator-dev`), and its
+JavaScript comes from this checkout's own Metro, on a free port the app is told at launch (`-RCT_jsLocation`). It prints, and keeps in `node_modules/.newframe-mobile-loop.json` (with the
 run's token, required on the bridge and desktop routes), every URL and the agent-device options. Ctrl-C stops
 everything. The loop takes the checkout's harness lock only while it builds, so `visual:harness:newframe` and
 `:extension` still run beside it (their own ports and profile).
@@ -74,9 +79,16 @@ everything. The loop takes the checkout's harness lock only while it builds, so 
 
 People: Maya (100 USDC, 10 ETH), Theo, Priya, Sam, Lena, Corner Coffee. Prices from the stand-in: $2,400 an ether.
 
-**Edits.** A desktop source edit (the app, `packages/ui`, `assets`) rebuilds the desktop app and launches it again on
-the same profile, unlocked, as `bun run dev` does; the phone, the services and the bridge stay up. A phone edit:
-`bun run mobile reload` rebuilds the Simulator app and installs it over the old one, keeping what it imported.
+**Edits.** Keep the loop up while you work; test in full once, at the end.
+
+| Change                                                              | Do                                                                                                                                                                                                     |
+| ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| JavaScript or UI (`src/`)                                           | Save: fast refresh shows it on the phone in a second or two, its state kept. Then `bun run typecheck` and `bun run test` here, `bunx oxlint <files>`, and `bun run mobile phone screenshot <file.png>` |
+| A flow                                                              | `bun run mobile stage <name>`: that stage of the phone suite on the apps as they are, importing first if nothing is (the loop loads `harness/mobile` once: start it again after editing a stage)       |
+| Native or config (`app.config.ts`, a native module, `package.json`) | `bun run mobile reload`: rebuilds the debug app and installs it over the old one, keeping what it imported                                                                                             |
+| The desktop (the app, `packages/ui`, `assets`)                      | Save: the desktop app rebuilds and launches again on the same profile, unlocked, as `bun run dev` does; the phone, the services and the bridge stay up                                                 |
+| Once, before pushing                                                | Stop the loop, then the phone suite, alone on this Mac: `bun run visual:harness:mobile -- --device <Simulator UDID>`                                                                                   |
+| Going onto the phone                                                | `bun run build:device`, only then                                                                                                                                                                      |
 
 Drive it with `bun run mobile` (repo root, `harness/mobile/cli.ts`):
 
@@ -85,7 +97,7 @@ Drive it with `bun run mobile` (repo root, `harness/mobile/cli.ts`):
 | state and what the camera sees | `bun run mobile status`                                                                                                   |
 | read the phone                 | `bun run mobile phone snapshot` / `bun run mobile phone screenshot /tmp/p.png`                                            |
 | tap, type on the phone         | `bun run mobile phone press 'role=button label="Send"' --settle`, `bun run mobile phone fill 'id=who-input' 0x… --settle` |
-| start the phone app again      | `bun run mobile launch` (keeps the loop's launch arguments); `bun run mobile reload` after a phone edit                   |
+| start the phone app again      | `bun run mobile launch` (keeps the loop's launch arguments); `bun run mobile reload` after a native edit                  |
 | read the desktop               | `bun run mobile desktop shot /tmp/d.png` / `bun run mobile desktop aria`                                                  |
 | click, type on the desktop     | `bun run mobile desktop click button "Main menu"`, `bun run mobile desktop fill "Newframe password" …`                    |
 | hold a code up to the phone    | `bun run mobile show '<code>'` (several: a moving code); `bun run mobile putdown`                                         |

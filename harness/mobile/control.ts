@@ -1,10 +1,11 @@
-// The dev loop's hold on the desktop dev app, for `bun run mobile desktop …` (harness/mobile/cli.ts). Playwright owns
-// the app's DevTools connection, so a second client cannot attach; this answers for it, on the tray. Every route is
-// under /<token>, the run's random token (in the loop file):
+// The dev loop's hold on the desktop dev app, for `bun run mobile desktop …` and `stage` (harness/mobile/cli.ts).
+// Playwright owns the app's DevTools connection, so a second client cannot attach; this answers for it, on the tray.
+// Every route is under /<token>, the run's random token (in the loop file):
 //   POST /shot  {file}            a screenshot of the tray
 //   GET  /aria                     its ARIA snapshot
 //   POST /click {role, name}       press a control by its role and name
 //   POST /fill  {label, text}      type into a field by its label
+//   POST /stage {name}             run a phone stage on both apps as they are
 import { createServer, type Server } from 'node:http'
 
 import type { ElectronApplication, Page } from 'playwright-core'
@@ -18,14 +19,23 @@ export class DesktopControl implements HarnessService<string> {
   private server?: Server
   private readonly desktop: () => { app: ElectronApplication; tray: Page }
   private readonly token: string
+  private readonly stage: (name: string) => Promise<string>
 
   /** `desktop` is read on every command: the app is launched again when its source changes. */
-  constructor(desktop: () => { app: ElectronApplication; tray: Page }, token: string) {
+  constructor(
+    desktop: () => { app: ElectronApplication; tray: Page },
+    token: string,
+    stage: (name: string) => Promise<string>
+  ) {
     this.desktop = desktop
     this.token = token
+    this.stage = stage
   }
 
   private async answer(route: string, command: Command) {
+    if (route === '/stage') {
+      return this.stage(command.name ?? '')
+    }
     const { app, tray } = this.desktop()
     if (route === '/aria') {
       return tray.locator('body').ariaSnapshot()

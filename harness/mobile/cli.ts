@@ -2,7 +2,9 @@
 //   bun run mobile status                        the loop's state and what the phone's camera sees
 //   bun run mobile phone <agent-device args…>    any agent-device command on the loop's phone and session
 //   bun run mobile launch                        start the phone app again with the loop's launch arguments
-//   bun run mobile reload                        rebuild the phone app, install it over the old one (its data kept), launch
+//   bun run mobile reload                        after a native or config change: rebuild the phone app, install it over
+//                                                the old one (its data kept), launch; a JavaScript edit needs none
+//   bun run mobile stage <name>                  run one stage of the phone suite on the loop's apps, as they are
 //   bun run mobile desktop shot <file.png>       screenshot the desktop tray (`desktop aria` prints its ARIA snapshot)
 //   bun run mobile desktop click <role> <name>   press a control in the desktop tray by its role and name
 //   bun run mobile desktop fill <label> <text>   type into a desktop tray field by its label
@@ -45,6 +47,13 @@ function phone(...args: string[]) {
   process.exitCode = result.status ?? 1
 }
 
+/** A request to the loop's control (harness/mobile/control.ts); prints its answer. */
+async function control(route: string, body: Record<string, string | undefined> = {}) {
+  const response = await fetch(`${state.desktop}${route}`, { method: 'POST', body: JSON.stringify(body) })
+  console.log(await response.text())
+  process.exitCode = response.ok ? 0 : 1
+}
+
 async function desktop(action: string | undefined, args: string[]) {
   const commands: Record<string, [route: string, body?: Record<string, string | undefined>]> = {
     shot: ['/shot', { file: path.resolve(args[0] ?? 'desktop.png') }],
@@ -56,12 +65,7 @@ async function desktop(action: string | undefined, args: string[]) {
   if (!route) {
     throw new Error('desktop shot <file> | aria | click <role> <name> | fill <label> <text>')
   }
-  const response = await fetch(`${state.desktop}${route}`, {
-    method: 'POST',
-    body: JSON.stringify(body ?? {})
-  })
-  console.log(await response.text())
-  process.exitCode = response.ok ? 0 : 1
+  await control(route, body)
 }
 
 async function bridge(method: string, route: string, body?: string) {
@@ -82,14 +86,14 @@ if (command === 'status') {
     'reload builds for the Simulator; on an iPhone, stop the loop and start it again (it builds device-harness)'
   )
 } else if (command === 'reload') {
-  // A Simulator build: the app's data stays, so a phone edit is tried on the accounts already imported.
+  // The loop's debug build: the app's data stays, so a native edit is tried on the accounts already imported.
   const appDir = path.resolve(import.meta.dirname, '../../apps/newframe-mobile')
-  const built = spawnSync('bun', ['./scripts/build.ts', 'simulator'], { cwd: appDir, stdio: 'inherit' })
+  const built = spawnSync('bun', ['./scripts/build.ts', 'simulator-dev'], { cwd: appDir, stdio: 'inherit' })
   const installed =
     built.status === 0 &&
     spawnSync(
       'xcrun',
-      ['simctl', 'install', state.device, path.join(appDir, 'build/simulator/Newframe.app')],
+      ['simctl', 'install', state.device, path.join(appDir, 'build/simulator-dev/Newframe.app')],
       {
         stdio: 'inherit'
       }
@@ -99,6 +103,8 @@ if (command === 'status') {
   } else {
     process.exitCode = 1
   }
+} else if (command === 'stage') {
+  await control('/stage', { name: rest.join(' ') })
 } else if (command === 'desktop') {
   await desktop(rest[0], rest.slice(1))
 } else if (command === 'show') {

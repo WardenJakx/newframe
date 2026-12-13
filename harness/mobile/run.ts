@@ -2,7 +2,8 @@
 // iPhone, against the same Anvil, contracts and local Flash stand-in. The phone imports from the desktop's real Move to
 // phone code, read off the desktop window by the camera bridge.
 //   bun run visual:harness:mobile -- --device <udid> [--no-build] [--stage <name>]… [--host <address>] [--inject-scan]
-//   bun run dev:mobile -- --device <udid> [--no-build] [--stage import]   (the dev loop: stays up until Ctrl-C)
+//   bun run dev:mobile -- --device <udid> [--no-build] [--stage import]   (the dev loop: stays up until Ctrl-C; on a
+//   Simulator a debug build whose JavaScript comes from this checkout's Metro, so an edit lands by fast refresh)
 import { execFileSync, spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { chmodSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
@@ -10,7 +11,7 @@ import { networkInterfaces, tmpdir } from 'node:os'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
 
-import { elapsed, freePort } from '../newframe/core/utils.ts'
+import { elapsed, freePort, waitForHttpOk } from '../newframe/core/utils.ts'
 import type { VisualStage } from '../newframe/visual/types.ts'
 import type { MobileContext } from './types.ts'
 
@@ -84,6 +85,7 @@ const outputDir =
 process.env.NEWFRAME_HARNESS_OUTPUT_DIR = outputDir
 
 const { anvilRpcUrl, rootDir } = await import('../newframe/core/config.ts')
+const { ProcessService } = await import('../newframe/core/process-service.ts')
 const { runVisualHarness } = await import('../newframe/visual-harness.ts')
 const { CameraBridge } = await import('./bridge.ts')
 const { DesktopControl } = await import('./control.ts')
@@ -138,9 +140,32 @@ function buildPhoneRunner() {
   return { xctestrun: path.join(products, xctestrun), derivedData }
 }
 
-const build = isSimulator ? 'simulator' : 'device-harness'
+const simulatorBuild = values.loop ? 'simulator-dev' : 'simulator'
+const build = isSimulator ? simulatorBuild : 'device-harness'
 const appDir = path.join(rootDir, 'apps/newframe-mobile')
-// An old .app would test an old bundle: rebuild unless told not to (about 40 s when warm).
+// Metro for the debug build, on its own port so every checkout's loop loads its own JavaScript. Started now, beside
+// the desktop's build; its first bundle is made before the app first asks for it.
+const metroUrl = `http://127.0.0.1:${await freePort()}`
+const metro =
+  build === 'simulator-dev'
+    ? new ProcessService({
+        name: 'Metro',
+        command: 'bun',
+        args: ['expo', 'start', '--port', new URL(metroUrl).port],
+        spawn: {
+          cwd: appDir,
+          env: { ...process.env, EXPO_PUBLIC_NEWFRAME_HARNESS: '1' },
+          stdio: ['ignore', 'inherit', 'inherit']
+        },
+        ready: async () => {
+          await waitForHttpOk(`${metroUrl}/status`, 'Metro', 60_000)
+          await (await fetch(`${metroUrl}/.expo/.virtual-metro-entry.bundle?platform=ios&dev=true`)).text()
+        }
+      })
+    : undefined
+const metroReady = metro?.start()
+metroReady?.catch(() => undefined)
+// An old .app would test an old bundle: rebuild unless told not to (about a minute when warm).
 if (!values['no-build']) {
   log(`build ${build}`)
   const startedAt = Date.now()
@@ -181,7 +206,17 @@ const loopStage: VisualStage<MobileContext> = {
     // A person keeps the tray open while using the phone.
     await driver.executeCommand(driver.tray, { type: 'settings.update', setting: 'autohide', value: false })
     await phone.launch(launchArguments)
-    const desktop = await services.start(new DesktopControl(() => context, token))
+    // `bun run mobile stage <name>`: one stage, as the suite runs it, on the apps and services already up.
+    const stage = async (name: string) => {
+      const named = mobileStages.find((candidate) => candidate.name === name)
+      if (!named) {
+        throw new Error(`No stage ${name}; the stages: ${mobileStages.map((known) => known.name).join(', ')}`)
+      }
+      const startedAt = Date.now()
+      await runtime.runStage(context, asVisualStage(named))
+      return `${name} passed (${elapsed(startedAt)}); screenshots in ${runtime.screenshotDir}`
+    }
+    const desktop = await services.start(new DesktopControl(() => context, token, stage))
     await services.start(new DesktopWatch(context, log))
     const state = {
       device,
@@ -191,6 +226,7 @@ const loopStage: VisualStage<MobileContext> = {
       launchArguments,
       bridge: bridgeUrl,
       desktop,
+      ...(metro ? { metro: metroUrl } : {}),
       anvil: anvilRpcUrl,
       flash: `http://${macHost}:${tradePort}/v1`,
       screenshots: runtime.screenshotDir
@@ -221,6 +257,17 @@ try {
     visible: values.loop,
     stages: [
       ...desktopSetup,
+      ...(metro
+        ? [
+            {
+              name: 'Metro',
+              async run({ services }: MobileContext) {
+                await services.start(metro)
+                await metroReady
+              }
+            }
+          ]
+        : []),
       ...[...phoneSetup, ...chosen].map(asVisualStage),
       ...(values.loop ? [loopStage] : [])
     ],
@@ -239,13 +286,16 @@ try {
         launchArguments: {
           rpcUrl: `http://${urlHost}:${anvilPort}`,
           flashUrl: `http://${urlHost}:${tradePort}/v1`,
-          ...(target.feedOnPhone ? { scanFeed: `http://${urlHost}:${bridgePort}/${token}` } : {})
+          ...(target.feedOnPhone ? { scanFeed: `http://${urlHost}:${bridgePort}/${token}` } : {}),
+          // React Native's own setting for where its debug build finds Metro.
+          ...(metro ? { RCT_jsLocation: new URL(metroUrl).host } : {})
         }
       }
       return context
     }
   })
 } finally {
-  // Closes the phone's session when the run failed before the phone was registered with the run's services.
+  // Closes the phone's session and Metro when the run failed before they were registered with the run's services.
   await phone.stop()
+  await metro?.stop()
 }
