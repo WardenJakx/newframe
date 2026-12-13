@@ -37,7 +37,7 @@ export const yourNameStage: MobileStage = {
 
     await phone.tap('Close')
     await phone.tap('id=your-name')
-    await phone.waitForText(/People who scan your codes/)
+    await phone.waitForText(/codes you make with Set amount/)
     await phone.fill('id=your-name-input', ` ${NAME} `)
     await phone.step('your-name-editing')
     await phone.tap('id=save-your-name')
