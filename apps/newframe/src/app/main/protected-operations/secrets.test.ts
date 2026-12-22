@@ -14,10 +14,10 @@ it('exports only an account in the unlocked active profile', async () => {
       return { type: 'privateKey', value: 'secret' }
     }
   }
-  expect(exportProtectedPrivateKey('account', ports)).rejects.toThrow('Unlock')
+  await expect(exportProtectedPrivateKey('account', ports)).rejects.toThrow('Unlock')
   locked = false
   currentProfile = 'other'
-  expect(exportProtectedPrivateKey('account', ports)).rejects.toThrow('active profile')
+  await expect(exportProtectedPrivateKey('account', ports)).rejects.toThrow('active profile')
   expect(await exportProtectedPrivateKey('missing', ports)).toBeUndefined()
   expect(calls).toBe(0)
   currentProfile = 'profile'

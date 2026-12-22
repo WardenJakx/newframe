@@ -186,7 +186,7 @@ describe('#connect', () => {
 
     expect(ledger.addresses).toEqual(addresses)
     ethInstance.signMessage.mockResolvedValue(signature)
-    expect(queuedResult<string>((done) => ledger.signMessage(0, 'hello, Frame!', done))).resolves.toBe(
+    await expect(queuedResult<string>((done) => ledger.signMessage(0, 'hello, Frame!', done))).resolves.toBe(
       signature
     )
   })
@@ -257,7 +257,7 @@ describe('#verifyAddress', () => {
   it('verifies an address without changing status', async () => {
     let updates = 0
     ledger.on('update', () => updates++)
-    expect(
+    await expect(
       queuedResult<boolean>((done) => ledger.verifyAddress(9, addresses[0], false, done))
     ).resolves.toBeTrue()
     expect({ status: ledger.status, updates }).toEqual({ status: Status.OK, updates: 0 })
@@ -282,7 +282,7 @@ describe('#verifyAddress', () => {
   for (const [testCase, message, setup] of errors) {
     it(`fails if ${testCase}`, async () => {
       setup()
-      expect(
+      await expect(
         queuedResult((done) =>
           ledger.verifyAddress(1, '0xe9d6f5779cf6936de03c0bec631f3bb3e336d98d', false, done)
         )
@@ -308,7 +308,7 @@ for (const signingMethod of ['signMessage', 'signTransaction'] as const) {
           ? ledger.signMessage(3, 'hello, Frame!', done)
           : ledger.signTransaction(3, signingTransaction, done)
       )
-      expect(result).resolves.toBe(signature)
+      await expect(result).resolves.toBe(signature)
       expect({ status: ledger.status, updates }).toEqual({ status: Status.OK, updates: 0 })
     })
 
@@ -324,7 +324,7 @@ for (const signingMethod of ['signMessage', 'signTransaction'] as const) {
           ? ledger.signMessage(3, 'hello, Frame!', done)
           : ledger.signTransaction(3, signingTransaction, done)
       )
-      expect(result).rejects.toThrow('Sign request rejected by user')
+      await expect(result).rejects.toThrow('Sign request rejected by user')
       expect({ status: ledger.status, updates, closes }).toEqual({ status: Status.OK, updates: 0, closes: 0 })
     })
 
@@ -341,7 +341,7 @@ for (const signingMethod of ['signMessage', 'signTransaction'] as const) {
       expect(ledger.status).toBe(Status.DISCONNECTED)
 
       signing.reject({ statusCode: 27013 })
-      expect(result).rejects.toThrow('Sign request rejected by user')
+      await expect(result).rejects.toThrow('Sign request rejected by user')
       await result.catch(() => undefined)
       expect(ledger.status).toBe(Status.DISCONNECTED)
     })
@@ -361,7 +361,7 @@ for (const signingMethod of ['signMessage', 'signTransaction'] as const) {
             ? ledger.signMessage(3, 'hello, Frame!', done)
             : ledger.signTransaction(3, signingTransaction, done)
         )
-        expect(result).rejects.toThrow(`Sign ${signType} error`)
+        await expect(result).rejects.toThrow(`Sign ${signType} error`)
         expect(ledger.status).toBe(Status.NEEDS_RECONNECTION)
       })
     }
@@ -376,7 +376,7 @@ describe('#signTypedData', () => {
     let updates = 0
     ledger.on('update', () => updates++)
 
-    expect(queuedResult((done) => ledger.signTypedData(5, typedData, done))).resolves.toBe(signature)
+    await expect(queuedResult((done) => ledger.signTypedData(5, typedData, done))).resolves.toBe(signature)
     expect({ status: ledger.status, updates }).toEqual({ status: Status.OK, updates: 0 })
   })
 
@@ -414,7 +414,7 @@ describe('#signTypedData', () => {
   ] as const) {
     it(`fails if ${testCase}`, async () => {
       setup()
-      expect(queuedResult((done) => ledger.signTypedData(5, typedData, done))).rejects.toThrow(message)
+      await expect(queuedResult((done) => ledger.signTypedData(5, typedData, done))).rejects.toThrow(message)
       expect(ledger.status).toBe(Status[expectedStatus])
     })
   }

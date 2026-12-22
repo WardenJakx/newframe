@@ -37,14 +37,14 @@ export async function exerciseHotSignerContract(signer: HotSigner, vault: { lock
   expect(
     await callbackResult<boolean>((done) => signer.verifyAddress(0, signer.addresses[0], false, done))
   ).toBeTrue()
-  expect(callbackResult<boolean>((done) => signer.verifyAddress(0, '0xabcdef', false, done))).rejects.toThrow(
-    'Unable to verify address'
-  )
+  await expect(
+    callbackResult<boolean>((done) => signer.verifyAddress(0, '0xabcdef', false, done))
+  ).rejects.toThrow('Unable to verify address')
 
   const exported = await callbackResult<string>((done) => signer.exportPrivateKey(0, done))
   expect(exported).toMatch(/^0x[0-9a-f]{64}$/)
 
   vault.lock()
-  expect(callbackResult((done) => signer.signMessage(0, 'test', done))).rejects.toThrow('Signer locked')
+  await expect(callbackResult((done) => signer.signMessage(0, 'test', done))).rejects.toThrow('Signer locked')
   signer.close()
 }

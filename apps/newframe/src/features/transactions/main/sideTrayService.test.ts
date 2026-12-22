@@ -43,7 +43,7 @@ describe('side tray transaction service', () => {
   it('constructs fixed transaction RPC from the selected account', async () => {
     providerSend.mockResolvedValue({ result: `0x${'a'.repeat(64)}` })
 
-    expect(
+    await expect(
       service.submitCurrentAccountTransaction(
         {
           chainId: 1,
@@ -104,7 +104,7 @@ describe('side tray transaction service', () => {
   it('rejects unavailable chains before invoking a provider or Flash', async () => {
     chainAvailable = false
 
-    expect(
+    await expect(
       service.submitCurrentAccountTransaction(
         {
           chainId: 1,
@@ -114,7 +114,7 @@ describe('side tray transaction service', () => {
         requestSource
       )
     ).resolves.toEqual({ ok: false, error: 'provider_error', message: 'Chain is unavailable.' })
-    expect(
+    await expect(
       service.signCurrentAccountTypedData(
         {
           chainId: 1,
@@ -135,7 +135,9 @@ describe('side tray transaction service', () => {
     }
     providerSend.mockResolvedValue({ result: `0x${'b'.repeat(130)}` })
 
-    expect(service.signCurrentAccountTypedData({ chainId: 1, typedData }, requestSource)).resolves.toEqual({
+    await expect(
+      service.signCurrentAccountTypedData({ chainId: 1, typedData }, requestSource)
+    ).resolves.toEqual({
       ok: true,
       signature: `0x${'b'.repeat(130)}`
     })
@@ -150,7 +152,7 @@ describe('side tray transaction service', () => {
     )
 
     providerSend.mockClear()
-    expect(
+    await expect(
       service.signCurrentAccountTypedData(
         {
           chainId: 10,

@@ -96,7 +96,7 @@ it('rejects setChain when the desktop rejects the switch', async () => {
   const provider = new InjectedFrameProvider(connection)
   provider.connected = true
 
-  expect(provider.setChain('0x1234')).rejects.toEqual(error)
+  await expect(provider.setChain('0x1234')).rejects.toEqual(error)
 })
 
 it('forwards authoritative chainChanged events after a setChain request', async () => {

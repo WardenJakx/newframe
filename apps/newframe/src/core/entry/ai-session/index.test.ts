@@ -110,7 +110,7 @@ it('characterizes AI session prompt timeout, disconnect, approval idempotency, a
 
     const pending = Array.from({ length: 8 }, () => connect())
     await routedRequest.promise
-    expect(connect()).rejects.toMatchObject({ code: 'TOO_MANY_REQUESTS' })
+    await expect(connect()).rejects.toMatchObject({ code: 'TOO_MANY_REQUESTS' })
     for (const id of Object.keys(requests)) {
       service.resolveAiSessionRequest(id, true)
     }
@@ -125,7 +125,7 @@ it('characterizes AI session prompt timeout, disconnect, approval idempotency, a
         {} as never
       )
     )
-    expect(browser.aiSession.connect(input)).rejects.toMatchObject({ code: 'FORBIDDEN' })
+    await expect(browser.aiSession.connect(input)).rejects.toMatchObject({ code: 'FORBIDDEN' })
 
     const timedOutResponse = connect().catch((error: unknown) => error)
     await routedRequest.promise
@@ -193,7 +193,7 @@ it('characterizes AI session prompt timeout, disconnect, approval idempotency, a
       ['wallet_unknown', -32601],
       ['eth_blockNumber', 4001]
     ] as const) {
-      expect(caller.rpc({ method, params: [] })).rejects.toMatchObject({ cause: { rpc: { code } } })
+      await expect(caller.rpc({ method, params: [] })).rejects.toMatchObject({ cause: { rpc: { code } } })
     }
     expect(handleRpc).not.toHaveBeenCalled()
 
@@ -238,6 +238,6 @@ it.each(['safe', 'airgap'] as const)('rejects %s AI enablement and session readi
   const caller = createDesktopCaller(
     service.createContext({ headers: {} } as never, new EventEmitter() as never, {} as never)
   )
-  expect(caller.aiSession.connect(input)).rejects.toMatchObject({ code: 'FORBIDDEN' })
+  await expect(caller.aiSession.connect(input)).rejects.toMatchObject({ code: 'FORBIDDEN' })
   service.dispose()
 })

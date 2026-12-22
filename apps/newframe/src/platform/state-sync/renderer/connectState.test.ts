@@ -46,6 +46,6 @@ describe('connectTrayState', () => {
     const { client } = createTestRuntimeFixture()
     client.connectState.mockResolvedValue({ ok: false, error: 'unauthorized' })
 
-    expect(connectTrayState(client)).rejects.toThrow('State connection failed: unauthorized')
+    await expect(connectTrayState(client)).rejects.toThrow('State connection failed: unauthorized')
   })
 })

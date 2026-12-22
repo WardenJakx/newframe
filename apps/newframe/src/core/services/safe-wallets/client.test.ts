@@ -108,7 +108,7 @@ describe('Safe service client over HTTP', () => {
       const { client } = setup(async (_, response) =>
         Response.json({ ...(await response.json()), ...replacement })
       )
-      expect(client.configuration(31337, safe)).rejects.toThrow()
+      await expect(client.configuration(31337, safe)).rejects.toThrow()
     }
   })
   test('rejects malformed transaction fields without a partial result', async () => {
@@ -131,7 +131,7 @@ describe('Safe service client over HTTP', () => {
         return Response.json(page)
       })
       const configuration = await client.configuration(31337, safe)
-      expect(client.pending(31337, safe, configuration)).rejects.toThrow()
+      await expect(client.pending(31337, safe, configuration)).rejects.toThrow()
     }
   })
   test('deduplicates hashes without dropping alternative proposals', async () => {
@@ -151,7 +151,7 @@ describe('Safe service client over HTTP', () => {
       new URL(request.url).searchParams.has('offset') ? Response.json({}, { status: 503 }) : response
     )
     const configuration = await client.configuration(31337, safe)
-    expect(client.pending(31337, safe, configuration)).rejects.toThrow('HTTP 503')
+    await expect(client.pending(31337, safe, configuration)).rejects.toThrow('HTTP 503')
   })
   test('rejects foreign and repeated pagination links', async () => {
     for (const foreign of [true, false]) {
@@ -165,14 +165,16 @@ describe('Safe service client over HTTP', () => {
         })
       })
       const configuration = await client.configuration(31337, safe)
-      expect(client.pending(31337, safe, configuration)).rejects.toThrow(foreign ? 'Unsafe' : 'progress')
+      await expect(client.pending(31337, safe, configuration)).rejects.toThrow(
+        foreign ? 'Unsafe' : 'progress'
+      )
     }
   })
   test('enforces Retry-After without sending another request', async () => {
     const { client, handler } = setup()
     handler.failNext(429, '30')
-    expect(client.configuration(31337, safe)).rejects.toThrow('rate limited')
-    expect(client.configuration(31337, safe)).rejects.toThrow('rate limited')
+    await expect(client.configuration(31337, safe)).rejects.toThrow('rate limited')
+    await expect(client.configuration(31337, safe)).rejects.toThrow('rate limited')
     expect(handler.requests).toHaveLength(1)
   })
   test('timeout covers a delayed body, and external cancellation stops requests', async () => {
@@ -193,10 +195,10 @@ describe('Safe service client over HTTP', () => {
           })
         )
     )
-    expect(client.configuration(31337, safe)).rejects.toThrow()
+    await expect(client.configuration(31337, safe)).rejects.toThrow()
     const abort = new AbortController()
     abort.abort()
-    expect(client.configuration(31337, safe, abort.signal)).rejects.toThrow()
+    await expect(client.configuration(31337, safe, abort.signal)).rejects.toThrow()
   })
   test('resolves hosted services across the supported Safe chains', () => {
     const chains = safeServiceChains({ development: false })
@@ -219,7 +221,7 @@ describe('Safe service client over HTTP', () => {
         return Response.json({})
       }
     })
-    expect(
+    await expect(
       client.pending(999_999, safe, {
         owners,
         threshold: 2,
@@ -271,7 +273,7 @@ test('creates, reconciles, and reads an anonymous proposal with its exact retain
   })
   const signature = signer.signingKey.sign(proposal.safeTxHash).serialized
   const confirmation = { owner: signer.address, signature }
-  expect(client.propose(31337, proposal, confirmation, 'x'.repeat(201))).rejects.toThrow()
+  await expect(client.propose(31337, proposal, confirmation, 'x'.repeat(201))).rejects.toThrow()
   expect(await client.propose(31337, proposal, confirmation, 'NewFrame')).toMatchObject({
     safeTxHash: proposal.safeTxHash,
     confirmations: [signer.address]
@@ -311,13 +313,13 @@ test('rejects proposal signature, reconciliation, Safe identity, and service con
     chains: { 31337: 'http://safe.example/api' },
     request: (url, init) => handler.fetch(new Request(url, init))
   })
-  expect(
+  await expect(
     client.propose(31337, proposal, {
       owner: signer.address,
       signature: stranger.signingKey.sign(proposal.safeTxHash).serialized
     })
   ).rejects.toThrow('mismatch')
-  expect(
+  await expect(
     client.propose(31337, proposal, {
       signature: stranger.signingKey.sign(proposal.safeTxHash).serialized
     })
@@ -325,7 +327,9 @@ test('rejects proposal signature, reconciliation, Safe identity, and service con
 
   const signature = signer.signingKey.sign(proposal.safeTxHash).serialized
   await client.propose(31337, proposal, { signature })
-  expect(client.transaction(31337, owners[0], proposal.safeTxHash, configuration)).rejects.toThrow('identity')
+  await expect(client.transaction(31337, owners[0], proposal.safeTxHash, configuration)).rejects.toThrow(
+    'identity'
+  )
 
   for (const mutate of [
     (body: Record<string, unknown>) => ({ ...body, value: '2' }),
@@ -361,7 +365,7 @@ test('rejects proposal signature, reconciliation, Safe identity, and service con
         return Response.json(mutate((await response.json()) as Record<string, unknown>))
       }
     })
-    expect(mismatched.transaction(31337, safe, proposal.safeTxHash, configuration)).rejects.toThrow()
+    await expect(mismatched.transaction(31337, safe, proposal.safeTxHash, configuration)).rejects.toThrow()
   }
 
   const unsupportedDescription = createSafeClient({
@@ -449,7 +453,7 @@ test('rejects a foreign confirmation owner during queue refresh', async () => {
       })
   })
 
-  expect(
+  await expect(
     client.pending(31337, safe, {
       owners: [signer.address],
       threshold: 1,
@@ -477,7 +481,7 @@ test('rejects a malformed EOA confirmation during queue refresh', async () => {
       })
   })
 
-  expect(
+  await expect(
     client.pending(31337, safe, {
       owners: [signer.address],
       threshold: 1,
@@ -725,9 +729,9 @@ test('discovers contracts through the requested chain and imports configuration 
 
 test('rejects empty contract responses and bounds unresponsive chain probes', async () => {
   const client = createSafeClient({ request: fetch, call: async () => '0x' })
-  expect(client.discover(1, safe)).rejects.toThrow()
+  await expect(client.discover(1, safe)).rejects.toThrow()
   const hanging = createSafeClient({ request: fetch, timeoutMs: 5, call: () => new Promise(() => {}) })
-  expect(hanging.discover(1, safe)).rejects.toThrow('Safe chain request timed out')
+  await expect(hanging.discover(1, safe)).rejects.toThrow('Safe chain request timed out')
 })
 
 test('publishes real owner signatures over HTTP and retrieves the retained bytes across pages', async () => {
@@ -756,9 +760,9 @@ test('publishes real owner signatures over HTTP and retrieves the retained bytes
     { owner: signers[0].address, signature },
     { owner: signers[1].address, signature: signers[1].signingKey.sign(proposal.safeTxHash).serialized }
   ])
-  expect(client.confirm(31337, other.safeTxHash, signature)).rejects.toThrow('HTTP 400')
-  expect(client.confirm(31337, `0x${'00'.repeat(32)}`, signature)).rejects.toThrow('HTTP 404')
-  expect(
+  await expect(client.confirm(31337, other.safeTxHash, signature)).rejects.toThrow('HTTP 400')
+  await expect(client.confirm(31337, `0x${'00'.repeat(32)}`, signature)).rejects.toThrow('HTTP 404')
+  await expect(
     client.confirm(
       31337,
       proposal.safeTxHash,
@@ -790,10 +794,10 @@ test('confirmation pagination isolates malformed entries and rejects unsafe or r
     `?offset=1#fragment`
   ]) {
     next = unsafe
-    expect(client.confirmations(1, hash)).rejects.toThrow('Unsafe')
+    await expect(client.confirmations(1, hash)).rejects.toThrow('Unsafe')
   }
   next = '?offset=1'
-  expect(client.confirmations(1, hash)).rejects.toThrow('progress')
+  await expect(client.confirmations(1, hash)).rejects.toThrow('progress')
 })
 
 test('confirmation POST shares HTTP errors, cooldown, cancellation, redirect and body timeout handling', async () => {
@@ -812,12 +816,12 @@ test('confirmation POST shares HTTP errors, cooldown, cancellation, redirect and
       return Response.json({}, { status: 429, headers: { 'Retry-After': '30' } })
     }
   })
-  expect(client.confirm(1, hash, signature)).rejects.toThrow('rate limited')
-  expect(client.confirmations(1, hash)).rejects.toThrow('rate limited')
+  await expect(client.confirm(1, hash, signature)).rejects.toThrow('rate limited')
+  await expect(client.confirmations(1, hash)).rejects.toThrow('rate limited')
   expect(count).toBe(1)
   for (const status of [401, 403, 422, 500]) {
     const failing = createSafeClient({ request: async () => Response.json({}, { status }) })
-    expect(failing.confirm(1, hash, signature)).rejects.toThrow(`HTTP ${status}`)
+    await expect(failing.confirm(1, hash, signature)).rejects.toThrow(`HTTP ${status}`)
   }
   const aborted = new AbortController()
   aborted.abort()
@@ -826,7 +830,7 @@ test('confirmation POST shares HTTP errors, cooldown, cancellation, redirect and
       throw new Error('Must not send')
     }
   })
-  expect(unused.confirm(1, hash, signature, aborted.signal)).rejects.toThrow()
+  await expect(unused.confirm(1, hash, signature, aborted.signal)).rejects.toThrow()
   const { client: delayed } = setup(
     async () =>
       new Response(
@@ -843,7 +847,7 @@ test('confirmation POST shares HTTP errors, cooldown, cancellation, redirect and
         })
       )
   )
-  expect(delayed.confirm(31337, hash, signature)).rejects.toThrow()
+  await expect(delayed.confirm(31337, hash, signature)).rejects.toThrow()
 })
 
 test('creates, confirms, and retrieves locally verified Safe messages', async () => {
@@ -878,7 +882,7 @@ test('creates, confirms, and retrieves locally verified Safe messages', async ()
   expect(stored.message).toBe(message)
   expect(stored.confirmations.map(({ owner }) => owner).sort()).toEqual(configuration.owners.toSorted())
   expect(stored.preparedSignature).toHaveLength(2 + 130 * 2)
-  expect(
+  await expect(
     client.confirmMessage(
       31337,
       hash,
@@ -912,7 +916,7 @@ test('rejects service message identity, hash, confirmation, and prepared-signatu
       chains: { 1: 'https://safe.example/api' },
       request: async () => Response.json({ ...valid, ...replacement })
     })
-    expect(client.getMessage(1, safe, hash, configuration)).rejects.toThrow()
+    await expect(client.getMessage(1, safe, hash, configuration)).rejects.toThrow()
   }
 })
 

@@ -298,5 +298,5 @@ it('owns account creation and authorized hardware sessions while keeping all onb
   const pendingPhrase = production.secrets.generateSeedPhrase()
   production.dispose()
   phraseCallback(null, 'late phrase')
-  expect(pendingPhrase).rejects.toThrow('disposed before the operation completed')
+  await expect(pendingPhrase).rejects.toThrow('disposed before the operation completed')
 })

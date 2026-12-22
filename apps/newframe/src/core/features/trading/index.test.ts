@@ -554,7 +554,7 @@ describe('main Flash facade helpers', () => {
       requestId: 'request-123'
     }
     const { flash } = flashWithFetch(async () => jsonResponse(payload, 400, 'Bad Request'))
-    expect(flash.quote(quoteRequest())).rejects.toThrow(
+    await expect(flash.quote(quoteRequest())).rejects.toThrow(
       `Flash API 400 Bad Request: ${JSON.stringify(payload)}`
     )
   })

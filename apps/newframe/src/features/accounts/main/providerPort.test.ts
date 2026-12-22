@@ -35,9 +35,9 @@ it('delegates to the active capability and restores nested bindings on disconnec
   const disconnectFirst = deferred.connect(first)
   const disconnectSecond = deferred.connect(second)
 
-  expect(deferred.port.getL1GasCost({} as never)).resolves.toBe(2n)
+  await expect(deferred.port.getL1GasCost({} as never)).resolves.toBe(2n)
   disconnectSecond()
-  expect(deferred.port.getL1GasCost({} as never)).resolves.toBe(1n)
+  await expect(deferred.port.getL1GasCost({} as never)).resolves.toBe(1n)
   disconnectFirst()
   expect(() => deferred.port.send(payload, mock())).toThrow('Account chain RPC capability is not connected')
 })
