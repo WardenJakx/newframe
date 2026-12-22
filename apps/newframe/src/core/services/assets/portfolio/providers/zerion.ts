@@ -230,12 +230,7 @@ function getPositionToken(
   const address = implementation?.address?.toLowerCase()
   const decimals = implementation?.decimals
 
-  if (
-    !isEvmAddress(address) ||
-    address === NATIVE_CURRENCY ||
-    typeof decimals !== 'number' ||
-    decimals <= 0
-  ) {
+  if (!isEvmAddress(address) || address === NATIVE_CURRENCY || !validDecimals(decimals)) {
     return undefined
   }
 
@@ -250,6 +245,11 @@ function getPositionToken(
     decimals,
     logoURI: fungible?.icon?.url ?? ''
   }
+}
+
+/** An ERC-20 token's decimals are a uint8. */
+function validDecimals(decimals: number | undefined): decimals is number {
+  return Number.isInteger(decimals) && Number(decimals) > 0 && Number(decimals) <= 255
 }
 
 function quantityInt(position: ZerionPosition) {
@@ -301,7 +301,7 @@ function getPositionNativeBalance(
   }
 
   const nativeDecimals = position.attributes?.quantity?.decimals
-  const decimals = typeof nativeDecimals === 'number' && nativeDecimals > 0 ? nativeDecimals : 18
+  const decimals = validDecimals(nativeDecimals) ? nativeDecimals : 18
 
   return {
     address: NATIVE_CURRENCY,
@@ -494,6 +494,10 @@ export default class ZerionPortfolioProvider implements PortfolioProvider {
 
       positions.push(...(response.data ?? []))
       nextUrl = response.links?.next ?? undefined
+      // Every request carries the API key, so the next page must be on the same service.
+      if (nextUrl && new URL(nextUrl).origin !== new URL(this.baseUrl).origin) {
+        throw new Error('Zerion pointed to another service')
+      }
     } while (nextUrl)
 
     return positions

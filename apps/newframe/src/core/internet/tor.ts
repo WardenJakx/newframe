@@ -29,7 +29,7 @@ export interface RunningTor {
  * settings nor the expert bundle's browser defaults apply. `onExit` reports an
  * unexpected exit after Tor was ready; failures before that reject `ready`.
  */
-export function startTor(
+function startTor(
   options: { bundle: string; dataDirectory: string; bootstrapTimeoutMs?: number; onExit(error: Error): void },
   launch: TorLauncher = spawn
 ): RunningTor {

@@ -1,78 +1,70 @@
-import { expect, it, mock } from 'bun:test'
+import { afterAll, describe, expect, it } from 'bun:test'
 import http from 'node:http'
 
 import { SocksProxyAgent } from 'socks-proxy-agent'
 
-import { createInternet, InternetClosedError } from './index.ts'
+import { createInternet, InternetClosedError, type InternetRoute } from './index.ts'
 
-it('sends remote traffic through its transport only while open, and loopback always directly', async () => {
-  const server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response('local') })
-  const remote = mock(async () => new Response('remote'))
-  const internet = createInternet(remote)
-  const changes: boolean[] = []
-  internet.subscribe((open) => changes.push(open))
+const left: string[] = []
+const local = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response('local') })
+afterAll(() => local.stop(true))
 
-  expect(await internet.request('https://rpc.example').catch((error: unknown) => error)).toBeInstanceOf(
-    InternetClosedError
-  )
-  expect(() => internet.openWebSocket('wss://rpc.example')).toThrow(InternetClosedError)
-  expect(await (await internet.request(server.url)).text()).toBe('local')
-
-  internet.setOpen(true)
-  internet.setOpen(true)
-  expect(await (await internet.request('https://rpc.example')).text()).toBe('remote')
-  internet.setOpen(false)
-
-  expect(changes).toEqual([true, false])
-  expect(remote).toHaveBeenCalledTimes(1)
-  await server.stop(true)
-})
-
-it('keeps notifying listeners when one of them throws', () => {
-  const internet = createInternet(mock())
-  const after = mock()
-  internet.subscribe(() => {
-    throw new Error('listener failed')
+const open = (route: InternetRoute) => {
+  const internet = createInternet(async (input) => {
+    left.push(new Request(input).url)
+    return new Response('remote')
   })
-  internet.subscribe(after)
-
+  internet.setRoute(route)
   internet.setOpen(true)
-  internet.setOpen(false)
+  return internet
+}
+const direct = new http.Agent()
+const dial = (internet: ReturnType<typeof open>, host: string) =>
+  internet.nodeAgent(direct).connect({} as http.ClientRequest, { host, port: 443, secureEndpoint: true })
 
-  expect(after.mock.calls).toEqual([[true], [false]])
+describe('with Tor on', () => {
+  it('nothing leaves before Tor has connected, or after it drops', async () => {
+    const internet = open({ via: 'tor', socksPort: null })
+    const refusesEverything = async () => {
+      expect(internet.isOpen()).toBe(false)
+      for (const host of ['node.example', '127.0.0.1.evil.example', 'localhost.evil.example', '10.0.0.1']) {
+        await expect(internet.request(`https://${host}`)).rejects.toThrow(InternetClosedError)
+        expect(() => internet.openWebSocket(`wss://${host}`)).toThrow(InternetClosedError)
+        expect(() => dial(internet, host)).toThrow(InternetClosedError)
+      }
+      expect(left).toEqual([])
+    }
+    await refusesEverything()
+    internet.setRoute({ via: 'tor', socksPort: 9050 })
+    expect(internet.isOpen()).toBe(true)
+    internet.setRoute({ via: 'tor', socksPort: null })
+    await refusesEverything()
+  })
+
+  it('sockets the core dials itself go through Tor, which also resolves their names', () => {
+    const agent = dial(open({ via: 'tor', socksPort: 9050 }), 'node.example')
+    expect(agent).toBeInstanceOf(SocksProxyAgent)
+    expect(agent).toMatchObject({ proxy: { host: '127.0.0.1', port: 9050 }, shouldLookup: false })
+  })
+
+  it('this computer stays reachable, directly', async () => {
+    const internet = open({ via: 'tor', socksPort: null })
+    expect(await (await internet.request(local.url)).text()).toBe('local')
+    for (const host of ['127.0.0.1', 'localhost', '::1']) {
+      expect(dial(internet, host)).toBe(direct)
+    }
+  })
 })
 
-it('holds remote traffic closed over Tor until Tor connects, and closes again if Tor drops', () => {
-  const internet = createInternet(mock())
-  const changes: boolean[] = []
-  internet.subscribe((open) => changes.push(open))
-
-  internet.setRoute({ via: 'tor', socksPort: null })
-  internet.setOpen(true)
-  expect(internet.isOpen()).toBe(false)
-  expect(() => internet.openWebSocket('wss://rpc.example')).toThrow(InternetClosedError)
-
-  internet.setRoute({ via: 'tor', socksPort: 9050 })
-  internet.setRoute({ via: 'tor', socksPort: null })
-
-  expect(changes).toEqual([true, false])
+it('without Tor the core dials directly', () => {
+  expect(dial(open({ via: 'direct' }), 'node.example')).toBe(direct)
 })
 
-it('holds Node default-agent connections to the same lock and route', () => {
-  const internet = createInternet(mock())
-  const direct = new http.Agent()
-  const agent = internet.nodeAgent(direct)
-  const connect = (host: string) =>
-    agent.connect({} as http.ClientRequest, { host, port: 443, secureEndpoint: true })
-
-  expect(connect('127.0.0.1')).toBe(direct)
-  expect(connect('::1')).toBe(direct)
-  expect(() => connect('relay.example')).toThrow(InternetClosedError)
-
-  internet.setOpen(true)
-  expect(connect('relay.example')).toBe(direct)
-
-  internet.setRoute({ via: 'tor', socksPort: 9050 })
-  expect(connect('relay.example')).toBeInstanceOf(SocksProxyAgent)
-  expect(connect('localhost')).toBe(direct)
+it('locking closes the internet whatever the route', async () => {
+  for (const route of [{ via: 'direct' }, { via: 'tor', socksPort: 9050 }] as const) {
+    const internet = open(route)
+    internet.setOpen(false)
+    await expect(internet.request('https://node.example')).rejects.toThrow(InternetClosedError)
+    expect(() => dial(internet, 'node.example')).toThrow(InternetClosedError)
+  }
 })

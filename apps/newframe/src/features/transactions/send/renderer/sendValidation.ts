@@ -21,7 +21,7 @@ export function getAmountBaseUnits(amount: string, asset?: SendValidationAsset |
   return parseUnits(amount, asset?.decimals ?? 18)
 }
 
-export function getRecipientAddress({ recipient, recipientInput = '' }: SendRecipientState) {
+function getRecipientAddress({ recipient, recipientInput = '' }: SendRecipientState) {
   const selectedRecipient = recipient?.address ?? ''
   const input = recipientInput.trim()
 
@@ -52,34 +52,6 @@ export function canProceed({
     !!getRecipientAddress({ recipient, recipientInput }) || shouldResolveName(recipientInput)
 
   return !!asset && hasRecipient && !!amountBaseUnits && amountBaseUnits > 0n && amountBaseUnits <= balance
-}
-
-export function validateSendRequest({
-  account,
-  amount,
-  asset,
-  balance,
-  recipientAddress
-}: {
-  account?: SendValidationAccount | null
-  amount?: bigint
-  asset?: SendValidationAsset | null
-  balance: bigint
-  recipientAddress: string
-}) {
-  if (!account || !asset || !amount || amount <= 0n) {
-    return 'Enter an amount to send.'
-  }
-
-  if (amount > balance) {
-    return 'Amount exceeds available balance.'
-  }
-
-  if (!isAddress(recipientAddress)) {
-    return 'Enter a valid recipient.'
-  }
-
-  return ''
 }
 
 export function validateSendDraft({

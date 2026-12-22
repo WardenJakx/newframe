@@ -87,6 +87,4 @@ export function createCanonicalPersistenceService({ storage, scheduler }: Canoni
   return persistenceService
 }
 
-export type { CanonicalActions, CanonicalStore } from './actions.ts'
-export { default as createCanonicalStore } from './createCanonicalStore.ts'
 export default store

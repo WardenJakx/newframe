@@ -16,7 +16,7 @@ import {
 
 export { recoverSafeConfirmationOwner } from '../../../features/accounts/domain/safe.ts'
 
-export const EIP1271_MAGIC_VALUE = '0x1626ba7e'
+const EIP1271_MAGIC_VALUE = '0x1626ba7e'
 export const EIP1271_SIGNATURE =
   'function isValidSignature(bytes32 hash, bytes signature) view returns (bytes4)'
 

@@ -15,19 +15,5 @@
     "typeRoots": ["./node_modules/@types", "./src/types"]
   },
   "include": ["package.json", "./src/**/*.d.ts", "./src/**/*.ts"],
-  "exclude": [
-    "./src/preload/**",
-    "./src/renderer/**",
-    "./src/**/renderer/**",
-    "**/*.test.ts",
-    "**/*.test.tsx",
-    "**/*.spec.ts",
-    "**/*.spec.tsx",
-    "**/*.test-support.ts",
-    "**/*.test-support.tsx",
-    "**/*.test-fixture.ts",
-    "**/*.test-fixture.tsx",
-    "**/__mocks__/**",
-    "**/__tests__/**"
-  ]
+  "exclude": ["./src/preload/**", "./src/renderer/**", "./src/**/renderer/**", "**/*.test.ts"]
 }

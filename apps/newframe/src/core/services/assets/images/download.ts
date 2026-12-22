@@ -98,8 +98,9 @@ function isPrivateIPv6(address: string) {
   if (/^fe[89ab]/.test(normalized)) {
     return true
   }
-  const mapped = normalized.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/)
-  return mapped ? isPrivateIPv4(mapped[1]) : false
+  // An IPv4 address in IPv6 form. URLs rewrite its last part to hex, which is not worth decoding.
+  const mapped = normalized.match(/^::ffff:(.+)$/)
+  return mapped ? isIP(mapped[1]) !== 4 || isPrivateIPv4(mapped[1]) : false
 }
 
 function isPublicIpAddress(address: string) {

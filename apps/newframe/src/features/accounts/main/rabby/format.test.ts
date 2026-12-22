@@ -1,198 +1,139 @@
-import { expect, it } from 'bun:test'
+import { describe, expect, it } from 'bun:test'
 
 import { encrypt } from '@metamask/browser-passworder'
-import { HDNodeWallet, Mnemonic, Wallet } from 'ethers'
+import { HDNodeWallet } from 'ethers'
 
 import { decodeRabbySnapshot } from './format.ts'
 
 const phrase = 'test test test test test test test test test test test junk'
-const password = 'Rabby fixture password'
-const privateKey = '11'.repeat(32)
-const watch = '0x2222222222222222222222222222222222222222'
-const safe = '0x3333333333333333333333333333333333333333'
-const hardware = [4, 5, 6, 7].map((digit) => `0x${String(digit).repeat(40)}`)
-const standard = HDNodeWallet.fromPhrase(phrase, '', "m/44'/60'/0'/0/3")
-const legacy = HDNodeWallet.fromPhrase(phrase, '', "m/44'/60'/0'/2")
-const live = HDNodeWallet.fromPhrase(phrase, '', "m/44'/60'/2'/0/0")
+const password = 'Rabby password'
+const one = `0x${'11'.repeat(20)}`
+const two = `0x${'22'.repeat(20)}`
+const base = "m/44'/60'/0'/0"
+const account = HDNodeWallet.fromPhrase(phrase, '', `${base}/3`)
 
-async function envelope(keyrings: unknown[], metadata: Record<string, unknown> = {}, current = false) {
-  const vault = await encrypt(
-    password,
-    keyrings,
-    undefined,
-    undefined,
-    current ? undefined : { algorithm: 'PBKDF2', params: { iterations: 10_000 } }
-  )
-  return JSON.stringify({
-    vault: JSON.parse(vault) as unknown,
-    whitelist: [],
-    highligtedAddresses: [],
-    alianNames: [],
-    ...metadata
+/** What Rabby writes: its keyrings, encrypted by the library Rabby itself uses. */
+async function seal(keyrings: unknown, rest: object = {}, vault: object = {}) {
+  const sealed = await encrypt(password, keyrings, undefined, undefined, {
+    algorithm: 'PBKDF2',
+    params: { iterations: 10_000 }
   })
+  return JSON.stringify({ vault: { ...(JSON.parse(sealed) as object), ...vault }, ...rest })
 }
+const watch = { type: 'Watch Address', data: { accounts: [one] } }
+const seed = (accountDetails: object, extra: object = {}) => ({
+  type: 'HD Key Tree',
+  data: { mnemonic: phrase, accountDetails, ...extra }
+})
 
-async function rejection(promise: Promise<unknown>) {
-  return promise.then(
-    () => 'unexpected success',
-    (error: unknown) => (error instanceof Error ? error.message : 'unknown failure')
-  )
-}
-
-it('decodes all Rabby keyrings, restores derivations, and scopes aliases to exported accounts', async () => {
-  const data = await envelope(
-    [
-      {
-        type: 'HD Key Tree',
-        data: {
-          mnemonic: phrase,
-          publicKey: HDNodeWallet.fromPhrase(phrase, '', "m/44'/60'/0'/0").publicKey.slice(2),
-          accountDetails: {
-            [standard.address]: { hdPath: "m/44'/60'/0'/0", index: 3 },
-            [legacy.address]: { hdPath: "m/44'/60'/0'", index: 2 },
-            [live.address]: { hdPath: "m/44'/60'/0'/0/0", index: 2 }
-          }
-        }
-      },
-      { type: 'Simple Key Pair', data: [privateKey] },
-      { type: 'Watch Address', data: { accounts: [watch] } },
-      { type: 'Gnosis', data: { accounts: [safe], networkIdsMap: { [safe]: ['1', '137'] } } },
-      ...['Ledger Hardware', 'Trezor Hardware', 'Onekey Hardware'].map((type, index) => ({
-        type,
-        data: {
-          accounts: [hardware[index]],
-          ...(type === 'Trezor Hardware' || type === 'Onekey Hardware'
-            ? { paths: { [hardware[index]]: 8 } }
-            : {}),
-          accountDetails: { [hardware[index]]: { hdPath: "m/44'/60'/0'/0/8", index: 8 } }
-        }
-      })),
-      {
-        type: 'QR Hardware Wallet Device',
-        data: {
-          accounts: [hardware[3]],
-          hdPath: '',
-          keyringMode: 'pubkey',
-          paths: { [hardware[3]]: "m/44'/60'/0'/0/9" }
-        }
-      }
-    ],
-    {
+describe('a Rabby export', () => {
+  it('names accounts by their alias, and says what is left behind', async () => {
+    const data = await seal([watch, { type: 'Watch Address', data: { accounts: [two] } }], {
       alianNames: [
-        { address: standard.address, name: 'My savings' },
-        { address: '0x8888888888888888888888888888888888888888', name: 'Unselected' }
+        { address: one, name: 'Savings' },
+        { address: account.address, name: 'Not exported' }
       ],
-      whitelist: [watch],
-      highligtedAddresses: [{ address: watch, brandName: 'Watch Address' }]
-    },
-    true
-  )
-  const snapshot = await decodeRabbySnapshot(data, password)
-  expect(snapshot.accounts).toHaveLength(10)
-  expect(snapshot.accounts.find((account) => account.address === standard.address)).toMatchObject({
-    name: 'My savings',
-    source: { derivationPath: standard.path },
-    secret: { kind: 'seed', seed: Mnemonic.fromPhrase(phrase).computeSeed().slice(2), path: standard.path }
+      whitelist: [two]
+    })
+    const { accounts, unsupportedMetadata } = await decodeRabbySnapshot(data, password)
+    expect(accounts.map(({ name }) => name)).toEqual(['Savings', 'Rabby Watch Account'])
+    expect(unsupportedMetadata).toEqual(['Recipient whitelist'])
   })
-  expect(snapshot.accounts.find((account) => account.address === legacy.address)?.secret).toMatchObject({
-    path: legacy.path
-  })
-  expect(snapshot.accounts.find((account) => account.address === live.address)?.secret).toMatchObject({
-    path: live.path
-  })
-  expect(
-    snapshot.accounts.find((account) => account.address === new Wallet(`0x${privateKey}`).address)?.kind
-  ).toBe('private-key')
-  expect(snapshot.accounts.find((account) => account.address.toLowerCase() === safe)?.chainIds).toEqual([
-    1, 137
-  ])
-  expect(
-    snapshot.accounts
-      .filter((account) => account.kind === 'hardware')
-      .every((account) => Boolean(account.warning))
-  ).toBe(true)
-  expect(snapshot.accounts.at(-1)?.source?.derivationPath).toBe("m/44'/60'/0'/0/9")
-  expect(snapshot.unsupportedMetadata).toEqual(['Pinned accounts', 'Recipient whitelist'])
-})
 
-it('accepts OneKey and Trezor numeric path maps and restores older records without accountDetails', async () => {
-  const keyrings = ['Onekey Hardware', 'Trezor Hardware'].map((type, index) => ({
-    type,
-    data: {
-      hdPath: "m/44'/60'/0'/0",
-      accounts: [hardware[index]],
-      page: 0,
-      paths: { [hardware[index]]: index + 3 },
-      perPage: 5,
-      unlockedAccount: 0,
-      accountDetails:
-        index === 0
-          ? { [hardware[index]]: { hdPath: "m/44'/60'/0'/0/3", hdPathType: 'BIP44', index: 3 } }
-          : {}
-    }
-  }))
-  const snapshot = await decodeRabbySnapshot(await envelope(keyrings), password)
-  expect(snapshot.accounts.map((account) => account.source?.derivationPath)).toEqual([
-    "m/44'/60'/0'/0/3",
-    "m/44'/60'/0'/0/4"
-  ])
-  expect(snapshot.accounts.every((account) => account.kind === 'hardware' && Boolean(account.warning))).toBe(
-    true
-  )
-  const malformed = {
-    type: 'Onekey Hardware',
-    data: { accounts: [hardware[0]], paths: { [hardware[0]]: "m/44'/60'/0'/0/3" } }
-  }
-  expect(await rejection(decodeRabbySnapshot(await envelope([malformed]), password))).toContain(
-    'invalid account data'
-  )
-})
+  // Each hardware keyring of Rabby records the path of an account in its own way.
+  it.each<[string, object, string | undefined]>([
+    ['Ledger Hardware', { accountDetails: { [one]: { hdPath: `${base}/8`, index: 8 } } }, `${base}/8`],
+    ['Trezor Hardware', { hdPath: base, paths: { [one]: 4 } }, `${base}/4`],
+    ['Onekey Hardware', { hdPath: base, paths: { [one]: 5 }, accountDetails: {} }, `${base}/5`],
+    [
+      'QR Hardware Wallet Device',
+      { hdPath: "m/44'/60'/0'", keyringMode: 'hd', indexes: { [one]: 6 }, childrenPath: '0/*' },
+      `${base}/6`
+    ],
+    [
+      'QR Hardware Wallet Device',
+      { hdPath: '', keyringMode: 'pubkey', paths: { [one]: `${base}/7` } },
+      `${base}/7`
+    ],
+    ['QR Hardware Wallet Device', { hdPath: '', keyringMode: 'hd' }, undefined]
+  ])('keeps the path of a %s account, which can only be watched', async (type, record, derivationPath) => {
+    const data = await seal([{ type, data: { accounts: [one], ...record } }])
+    const [imported] = (await decodeRabbySnapshot(data, password)).accounts
+    expect(imported).toMatchObject({ address: one, kind: 'hardware' })
+    expect(imported.source?.derivationPath).toBe(derivationPath)
+    expect(imported.secret).toBeUndefined()
+  })
 
-it('rejects derived-address mismatches, malformed hardware/Safe records, and excessive KDF work', async () => {
-  for (const entry of [
-    {
-      type: 'HD Key Tree',
-      data: { mnemonic: phrase, accountDetails: { [watch]: { hdPath: "m/44'/60'/0'/0", index: 3 } } }
-    },
-    { type: 'Gnosis', data: { accounts: [safe], networkIdsMap: { [safe]: ['not-a-network'] } } },
-    { type: 'Ledger Hardware', data: { accounts: ['invalid-address'] } }
-  ]) {
-    expect(await rejection(decodeRabbySnapshot(await envelope([entry]), password))).toContain(
-      'invalid account data'
+  it('joins the networks of one Safe wallet', async () => {
+    const on = (chain: string) => ({
+      type: 'Gnosis',
+      data: { accounts: [one], networkIdsMap: { [one]: [chain, '1'] } }
+    })
+    const { accounts } = await decodeRabbySnapshot(await seal([on('137'), on('10')]), password)
+    expect(accounts.map(({ chainIds }) => chainIds)).toEqual([[137, 1, 10]])
+  })
+
+  it('that Rabby encrypted before it wrote down its key derivation still opens', async () => {
+    const old = JSON.parse(await seal([watch])) as { vault: { keyMetadata?: object } }
+    delete old.vault.keyMetadata
+    const { accounts } = await decodeRabbySnapshot(JSON.stringify(old), password)
+    expect(accounts.map(({ address }) => address)).toEqual([one])
+  })
+
+  it.each<[string, unknown, object?, object?]>([
+    ['an address its seed phrase does not give', [seed({ [one]: { hdPath: base, index: 3 } })]],
+    [
+      'a public key its seed phrase does not give',
+      [seed({ [account.address]: { hdPath: base, index: 3 } }, { publicKey: account.publicKey })]
+    ],
+    [
+      'a seed phrase that is none',
+      [seed({ [account.address]: { hdPath: base, index: 3 } }, { mnemonic: 'test' })]
+    ],
+    ['a seed phrase without accounts', [seed({})]],
+    ['an index outside BIP-32', [seed({ [account.address]: { hdPath: base, index: 2 ** 31 } })]],
+    ['a path that is none', [seed({ [account.address]: { hdPath: `${base}/x`, index: 3 } })]],
+    ['a private key that is none', [{ type: 'Simple Key Pair', data: ['11'.repeat(31)] }]],
+    ['a private key of zero', [{ type: 'Simple Key Pair', data: ['00'.repeat(32)] }]],
+    ['the same account twice', [watch, watch]],
+    ['an address that is none', [{ type: 'Watch Address', data: { accounts: ['0x1234'] } }]],
+    ['a Safe wallet on no network', [{ type: 'Gnosis', data: { accounts: [one] } }]],
+    [
+      'a Safe wallet on a network that is none',
+      [{ type: 'Gnosis', data: { accounts: [one], networkIdMap: { [one]: '-1' } } }]
+    ],
+    ['a kind of wallet we do not know', [watch, { type: 'Smart Wallet', data: {} }]],
+    ['no wallets', []],
+    ['something other than wallets', { type: 'Watch Address' }],
+    [
+      'a key derivation made to hang us',
+      [watch],
+      {},
+      { keyMetadata: { algorithm: 'PBKDF2', params: { iterations: 100_000_000 } } }
+    ],
+    ['a salt too short', [watch], {}, { salt: 'AAAA' }],
+    ['an IV too short', [watch], {}, { iv: 'AAAA' }],
+    ['a changed ciphertext', [watch], {}, { data: Buffer.alloc(64).toString('base64') }],
+    ['an alias too long to show', [watch], { alianNames: [{ address: one, name: 'a'.repeat(129) }] }]
+  ])('with %s is refused whole', async (...[, keyrings, rest, vault]) => {
+    await expect(decodeRabbySnapshot(await seal(keyrings, rest, vault), password)).rejects.toThrow(
+      'Rabby export'
     )
-  }
-  const encoded = JSON.parse(await envelope([{ type: 'Watch Address', data: { accounts: [watch] } }])) as {
-    vault: { keyMetadata: { params: { iterations: number } } }
-  }
-  encoded.vault.keyMetadata.params.iterations = 100_000_000
-  expect(await rejection(decodeRabbySnapshot(JSON.stringify(encoded), password))).toContain(
-    'invalid account data'
-  )
-})
+  })
 
-it('supports legacy vault derivation and lets a correct password retry after failure', async () => {
-  const encoded = JSON.parse(await envelope([{ type: 'Watch Address', data: { accounts: [watch] } }])) as {
-    vault: { keyMetadata?: unknown }
-  }
-  delete encoded.vault.keyMetadata
-  const data = JSON.stringify(encoded)
-  expect(await rejection(decodeRabbySnapshot(data, 'wrong'))).toContain('Check your Rabby password')
-  expect((await decodeRabbySnapshot(data, password)).accounts[0]?.address.toLowerCase()).toBe(watch)
-})
+  it.each([
+    ['nothing', ''],
+    ['no JSON', '{'],
+    ['no vault', '{}'],
+    ['more than it may hold', JSON.stringify({ padding: 'x'.repeat(2_000_000) })]
+  ])('that is %s is refused', async (_what, data) => {
+    await expect(decodeRabbySnapshot(data, password)).rejects.toThrow('Rabby export')
+  })
 
-it('rejects oversized Keystone paths before returning any signing account', async () => {
-  const data = await envelope([
-    { type: 'Simple Key Pair', data: [privateKey] },
-    {
-      type: 'QR Hardware Wallet Device',
-      data: {
-        accounts: [hardware[0]],
-        keyringMode: 'hd',
-        hdPath: `m/${Array<string>(120).fill('0').join('/')}`,
-        childrenPath: Array<string>(60).fill('0').join('/'),
-        indexes: { [hardware[0]]: 0 }
-      }
+  it('does not open with another password', async () => {
+    const data = await seal([watch])
+    for (const guess of ['', 'Rabby Password', `${password} `]) {
+      await expect(decodeRabbySnapshot(data, guess)).rejects.toThrow('Rabby export')
     }
-  ])
-  expect(await rejection(decodeRabbySnapshot(data, password))).toContain('invalid account data')
+  })
 })

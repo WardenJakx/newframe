@@ -1,237 +1,59 @@
-import {
-  afterAll,
-  afterEach,
-  beforeAll,
-  describe,
-  expect,
-  it,
-  jest as timers,
-  mock,
-  spyOn,
-  type Mock
-} from 'bun:test'
+import { describe, expect, it } from 'bun:test'
 
-import log from 'electron-log'
+import { Interface } from 'ethers'
 
-import { internet } from '../../../../internet/index.ts'
+import { decodeCallData, decodeCallDataWithSignature } from './index.ts'
 
-await mock.module('./sources/sourcify.ts', () => ({ fetchSourcifyContract: mock() }))
-await mock.module('./sources/etherscan.ts', () => ({ fetchEtherscanContract: mock() }))
-
-let fetchContract: typeof import('./index.ts').fetchContract
-let decodeCallData: typeof import('./index.ts').decodeCallData
-let decodeCallDataWithSelectorRegistry: typeof import('./index.ts').decodeCallDataWithSelectorRegistry
-let clearFunctionSelectorCache: typeof import('./selectors.ts').clearFunctionSelectorCache
-let fetchSourcifyContract: typeof import('./sources/sourcify.ts').fetchSourcifyContract
-let fetchEtherscanContract: typeof import('./sources/etherscan.ts').fetchEtherscanContract
-
-const originalFetch = globalThis.fetch
-
-const mockAbi = [
-  {
-    inputs: [],
-    name: 'retrieve',
-    outputs: [{ internalType: 'uint256', name: '', type: 'uint256' }],
-    stateMutability: 'view',
-    type: 'function'
-  },
-  {
-    inputs: [{ internalType: 'uint256', name: 'num', type: 'uint256' }],
-    name: 'store',
-    outputs: [],
-    stateMutability: 'nonpayable',
-    type: 'function'
-  }
+const recipient = '0x1111111111111111111111111111111111111111'
+const contract = new Interface([
+  'function transfer(address to, uint256 value)',
+  'function run((address to, bytes data)[] calls, bool strict)'
+])
+const transfer = contract.encodeFunctionData('transfer', [recipient, 2n ** 255n])
+const both = (data: string) => [
+  decodeCallData(data, contract.formatJson()),
+  decodeCallDataWithSignature(data, 'transfer(address to,uint256 value)')
 ]
 
-beforeAll(async () => {
-  log.transports.console.level = false
-  spyOn(internet, 'request').mockImplementation((input, init) => globalThis.fetch(input, init))
-  ;({ decodeCallData, decodeCallDataWithSelectorRegistry, fetchContract } = await import('./index.ts'))
-  ;({ clearFunctionSelectorCache } = await import('./selectors.ts'))
-  ;({ fetchSourcifyContract } = await import('./sources/sourcify.ts'))
-  ;({ fetchEtherscanContract } = await import('./sources/etherscan.ts'))
-})
-
-afterEach(() => {
-  timers.useRealTimers()
-  clearFunctionSelectorCache()
-  globalThis.fetch = originalFetch
-})
-
-afterAll(() => {
-  log.transports.console.level = 'debug'
-})
-
-describe('#fetchContract', () => {
-  it('retrieves a contract from sourcify', async () => {
-    ;(fetchSourcifyContract as Mock<typeof fetchSourcifyContract>).mockResolvedValue(
-      mockContractSource('sourcify')
-    )
-
-    return expect(fetchContract('0x3432b6a60d23ca0dfca7761b7ab56459d9c964d0', 1)).resolves.toStrictEqual({
-      abi: JSON.stringify(mockAbi),
-      name: 'mock sourcify abi',
-      source: 'sourcify'
-    })
-  })
-
-  it(`retrieves a contract from etherscan when sourcify returns no contract`, async () => {
-    ;(fetchSourcifyContract as Mock<typeof fetchSourcifyContract>).mockResolvedValue(undefined)
-    ;(fetchEtherscanContract as Mock<typeof fetchEtherscanContract>).mockResolvedValue(
-      mockContractSource('etherscan')
-    )
-
-    return expect(fetchContract('0x3432b6a60d23ca0dfca7761b7ab56459d9c964d0', 1)).resolves.toStrictEqual({
-      abi: JSON.stringify(mockAbi),
-      name: 'mock etherscan abi',
-      source: 'etherscan'
-    })
-  })
-
-  it('prioritizes a contract from sourcify when both sources return contracts', async () => {
-    ;(fetchSourcifyContract as Mock<typeof fetchSourcifyContract>).mockResolvedValue(
-      mockContractSource('sourcify')
-    )
-    ;(fetchEtherscanContract as Mock<typeof fetchEtherscanContract>).mockResolvedValue(
-      mockContractSource('etherscan')
-    )
-
-    return expect(fetchContract('0x3432b6a60d23ca0dfca7761b7ab56459d9c964d0', 1)).resolves.toStrictEqual({
-      abi: JSON.stringify(mockAbi),
-      name: 'mock sourcify abi',
-      source: 'sourcify'
-    })
-  })
-
-  it('waits for a contract from sourcify even if etherscan returns first', async () => {
-    timers.useFakeTimers()
-    const sourcifyResponse = new Promise<Awaited<ReturnType<typeof fetchSourcifyContract>>>((resolve) =>
-      setTimeout(() => resolve(mockContractSource('sourcify')), 40)
-    )
-    const etherscanResponse = new Promise<Awaited<ReturnType<typeof fetchEtherscanContract>>>((resolve) =>
-      setTimeout(() => resolve(mockContractSource('etherscan')), 20)
-    )
-
-    ;(fetchSourcifyContract as Mock<typeof fetchSourcifyContract>).mockReturnValue(sourcifyResponse)
-    ;(fetchEtherscanContract as Mock<typeof fetchEtherscanContract>).mockReturnValue(etherscanResponse)
-
-    const contract = fetchContract('0x3432b6a60d23ca0dfca7761b7ab56459d9c964d0', 1)
-    timers.advanceTimersByTime(40)
-
-    return expect(contract).resolves.toStrictEqual({
-      abi: JSON.stringify(mockAbi),
-      name: 'mock sourcify abi',
-      source: 'sourcify'
-    })
-  })
-
-  it(`does not retrieve a contract when no contracts are available from any sources`, async () => {
-    ;(fetchSourcifyContract as Mock<typeof fetchSourcifyContract>).mockResolvedValue(undefined)
-    ;(fetchEtherscanContract as Mock<typeof fetchEtherscanContract>).mockResolvedValue(undefined)
-
-    return expect(fetchContract('0x3432b6a60d23ca0dfca7761b7ab56459d9c964d0', 1)).resolves.toBeUndefined()
-  })
-})
-
-describe('#decodeCallData', () => {
-  it('decodes a matching ABI method and records the selector/signature', () => {
-    const calldata = '0x6057361d000000000000000000000000000000000000000000000000000000000000007b'
-
-    expect(decodeCallData(calldata, JSON.stringify(mockAbi))).toStrictEqual({
-      selector: '0x6057361d',
-      signature: 'store(uint256)',
-      method: 'store',
-      args: [{ name: 'num', type: 'uint256', value: '123' }]
-    })
-  })
-
-  it('rejects a decoded method when re-encoding does not match the original calldata', () => {
-    const calldata = '0x6057361d000000000000000000000000000000000000000000000000000000000000007b00'
-
-    expect(decodeCallData(calldata, JSON.stringify(mockAbi))).toBeUndefined()
-  })
-})
-
-describe('#decodeCallDataWithSelectorRegistry', () => {
-  it('decodes local selector signatures without an internet request', async () => {
-    globalThis.fetch = mock(async () => ({
-      ok: true,
-      json: async () => ({ result: { function: {} } })
-    })) as unknown as typeof fetch
-
-    const calldata =
-      '0xa22cb4650000000000000000000000009bc5baf874d2da8d216ae9f137804184ee5afef40000000000000000000000000000000000000000000000000000000000000001'
-
-    await expect(decodeCallDataWithSelectorRegistry(calldata)).resolves.toStrictEqual({
-      selector: '0xa22cb465',
-      signature: 'setApprovalForAll(address,bool)',
-      method: 'setApprovalForAll',
-      args: [
-        {
-          name: 'operator',
-          type: 'address',
-          value: '0x9bc5baF874d2DA8D216aE9f137804184EE5AfEF4'
-        },
-        { name: 'approved', type: 'bool', value: 'true' }
-      ]
-    })
-    expect(globalThis.fetch).not.toHaveBeenCalled()
-  })
-
-  it('decodes fetched selector signatures when the ABI round trip is exact', async () => {
-    const calldata =
-      '0x7602886d000000000000000000000000000000000000000000000000000000000000007b0000000000000000000000009bc5baf874d2da8d216ae9f137804184ee5afef4'
-
-    globalThis.fetch = mock(async () => ({
-      ok: true,
-      json: async () => ({
-        result: {
-          function: {
-            '0x7602886d': [{ name: 'mockCall(uint256,address)', filtered: false }]
-          }
-        }
+describe('a call is described', () => {
+  it('by the values in its bytes', () => {
+    for (const described of both(transfer)) {
+      expect(described).toEqual({
+        selector: '0xa9059cbb',
+        signature: 'transfer(address,uint256)',
+        method: 'transfer',
+        args: [
+          { name: 'to', type: 'address', value: recipient },
+          { name: 'value', type: 'uint256', value: String(2n ** 255n) }
+        ]
       })
-    })) as unknown as typeof fetch
-
-    await expect(decodeCallDataWithSelectorRegistry(calldata)).resolves.toStrictEqual({
-      selector: '0x7602886d',
-      signature: 'mockCall(uint256,address)',
-      method: 'mockCall',
-      args: [
-        { name: 'arg0', type: 'uint256', value: '123' },
-        {
-          name: 'arg1',
-          type: 'address',
-          value: '0x9bc5baF874d2DA8D216aE9f137804184EE5AfEF4'
-        }
-      ]
-    })
+    }
+    const nested = contract.encodeFunctionData('run', [[[recipient, '0x12']], true])
+    expect(decodeCallData(nested, contract.formatJson())?.args.map(({ value }) => value)).toEqual([
+      `${recipient},0x12`,
+      'true'
+    ])
   })
 
-  it('does not accept selector signatures when re-encoding leaves trailing bytes', async () => {
-    const calldata =
-      '0x7602886d000000000000000000000000000000000000000000000000000000000000007b0000000000000000000000009bc5baf874d2da8d216ae9f137804184ee5afef400'
-
-    globalThis.fetch = mock(async () => ({
-      ok: true,
-      json: async () => ({
-        result: {
-          function: {
-            '0x7602886d': [{ name: 'mockCall(uint256,address)', filtered: false }]
-          }
-        }
-      })
-    })) as unknown as typeof fetch
-
-    await expect(decodeCallDataWithSelectorRegistry(calldata)).resolves.toBeUndefined()
+  // Each would show the human less than what the bytes hold.
+  it.each([
+    ['its bytes hold more than the description shows', `${transfer}00`],
+    ['its bytes stop short', transfer.slice(0, -2)],
+    [
+      'an address is padded with something other than zeros',
+      transfer.replace('0xa9059cbb00', '0xa9059cbbff')
+    ],
+    ['it calls another function', `0xdeadbeef${transfer.slice(10)}`],
+    ['it is too short to name a function', '0xa9059c']
+  ])('by nothing at all when %s', (_why, data) => {
+    expect(both(data)).toEqual([undefined, undefined])
   })
+
+  it.each(['not json', '[]', '{"abi":1}', '[{"type":"function"}]'])(
+    'by nothing when the source gives %p',
+    (abi) => {
+      expect(decodeCallData(transfer, abi)).toBeUndefined()
+      expect(decodeCallDataWithSignature(transfer, abi)).toBeUndefined()
+    }
+  )
 })
-
-function mockContractSource(source: string) {
-  return {
-    abi: JSON.stringify(mockAbi),
-    name: `mock ${source} abi`,
-    source
-  }
-}

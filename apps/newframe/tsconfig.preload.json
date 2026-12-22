@@ -17,16 +17,5 @@
     "./src/features/**/contract/**/*.ts",
     "./src/platform/**/contract/**/*.ts"
   ],
-  "exclude": [
-    "**/*.test.ts",
-    "**/*.test.tsx",
-    "**/*.spec.ts",
-    "**/*.spec.tsx",
-    "**/*.test-support.ts",
-    "**/*.test-support.tsx",
-    "**/*.test-fixture.ts",
-    "**/*.test-fixture.tsx",
-    "**/__mocks__/**",
-    "**/__tests__/**"
-  ]
+  "exclude": ["**/*.test.ts"]
 }

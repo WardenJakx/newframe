@@ -7,21 +7,10 @@
     "scripts/*.ts",
     "scripts/*.mjs",
     "build/**/*.ts",
-    "{src,scripts}/**/*.{test,spec}.{ts,tsx}",
-    "test/extension/**/*.{test,spec}.{ts,tsx}",
-    "test/integration/**/*.{test,spec}.{ts,tsx}",
-    "test/support/dom.preload.ts"
+    "{src,scripts,test}/**/*.test.ts",
+    "test/preload.ts"
   ],
-  "project": [
-    "src/**!",
-    "!src/types/**",
-    "!src/**/*.{test,spec}.{ts,tsx}",
-    "!src/**/*.test-{support,fixture}.{ts,tsx}",
-    "!src/**/{__mocks__,__tests__}/**",
-    "scripts/**",
-    "build/**",
-    "test/**"
-  ],
+  "project": ["src/**!", "!src/types/**", "!src/**/*.test.ts", "scripts/**", "build/**", "test/**"],
   "ignoreDependencies": [
     "@ledgerhq/hw-app-eth",
     "@ledgerhq/hw-transport-node-hid-noevents",
@@ -32,5 +21,5 @@
     "node-gyp",
     "node-hid"
   ],
-  "ignoreBinaries": ["check", "fmt", "lint", "ditto", "forge", "spctl"]
+  "ignoreBinaries": ["check", "fmt", "lint", "ditto", "spctl"]
 }

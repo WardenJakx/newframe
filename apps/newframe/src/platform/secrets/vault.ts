@@ -168,18 +168,6 @@ class Vault {
     return this.create(password ?? '')
   }
 
-  changePassword(oldPassword: string, newPassword: string) {
-    const err = validatePassword(newPassword)
-    if (err) {
-      throw err
-    }
-
-    const vaultKey = Buffer.from(this.unlock(oldPassword), 'hex')
-    this.write(vaultKey, newPassword)
-
-    log.info('Vault password changed')
-  }
-
   summary() {
     return { exists: this.exists(), unlocked: this.isUnlocked() }
   }

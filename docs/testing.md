@@ -19,13 +19,26 @@ We do not write:
 
 - Tests that replace one of our own parts with a mock. A mock hides the places bugs live: the wiring between parts.
 - Component or markup tests for trays.
-- Line-coverage targets or test-count baselines.
+- Line-coverage targets or test-count baselines. To judge a suite, break the code on purpose and see whether a test notices.
+- A test for what the compiler, a code check or a visual harness screenshot already shows.
+
+Most tests are written by agents and few are read, so the rules are lint errors, not advice. In a test, lint refuses `mock` and `spyOn`, component rendering, timers and sleeps, and reading the clock.
+
+| Kind              | Where                          | Run                                                 |
+| ----------------- | ------------------------------ | --------------------------------------------------- |
+| Boundary tests    | `apps/newframe/test/boundary/` | `bun run newframe test:boundary`                    |
+| Integration tests | `harness/newframe/`            | `bun run visual:harness:newframe` and `…:extension` |
+| Unit tests        | `x.test.ts` beside `x.ts`      | `bun run newframe test:unit`                        |
+
+`TEST_LOG=1` shows the app's own log during a boundary or unit test.
 
 ## Boundary tests
 
 One suite per boundary in the [trust zones](architecture.md#trust-zones). A boundary's owner validates once, so its suite is the only place those rejections are asserted. Everything behind the boundary is real; nothing is stubbed to make a test pass.
 
 Each suite is mostly rejections. The accepting cases are covered by integration tests.
+
+A suite starts the core with `startCore()` from `apps/newframe/test/core`. That runs the desktop app's own entry point in the test process, with a virtual computer around it: Electron, a fresh profile directory, a clock that moves only when told to, and a node for every built-in chain. The test then speaks to the core as its clients do, over HTTP, WebSocket and tray IPC. No Electron, Anvil or network is needed, and a suite takes a second or two.
 
 | Boundary                   | Driven through                             | Must prove                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | -------------------------- | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -39,7 +52,7 @@ Each suite is mostly rejections. The accepting cases are covered by integration 
 | Disk → core                | Stored state on disk                       | Malformed or outdated stored state is refused or migrated, never loaded as is                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | Core → tray                | A tray's projection                        | No secret appears in a projection. Each tray receives only its own                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 
-The request → feature suite is generated from the operation catalog, so a new gateway operation is covered without writing a test, and one with no policy fails.
+The request → feature suite is generated from the operation catalog: a new gateway operation does not compile until it has one example input there, and is then covered by every check in the suite.
 
 ## Virtual services
 
@@ -54,16 +67,19 @@ Rules:
 - **Effects are checked on it.** An integration test that sends, trades or confirms asserts the effect where it lands, not only what the tray shows.
 - **Its coverage is written down.** Each records which documented requests, responses and failures of the real remote service it models. A virtual service proves Newframe works with the modelled protocol; it is only as good as that record.
 
-| Outside thing                | Virtual service                                         | Status                                                                                   |
-| ---------------------------- | ------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| Network node                 | Anvil, with test contracts deployed                     | Exists                                                                                   |
-| Trading service              | Local trading service                                   | Exists                                                                                   |
-| Safe transaction service     | Local Safe service, with Safe wallets deployed on Anvil | Exists                                                                                   |
-| Portfolio and price sources  | Local portfolio service                                 | Missing                                                                                  |
-| Contract description sources | Local description service                               | Missing                                                                                  |
-| Dapp, through the extension  | Scripted dapp page and the built extension in Chromium  | Exists. The desktop suite relays through a Node stand-in for the extension instead       |
-| Local API client             | The Newframe CLI and scripts using the real client      | Exists                                                                                   |
-| Hardware wallet              | None                                                    | Not virtualized. Integration tests use hot wallets; hardware wallets are checked by hand |
+| Outside thing                | Virtual service                                         | Status                                                                                                 |
+| ---------------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| Electron and the computer    | `apps/newframe/test/core/desktop.ts`                    | Boundary tests only. Models IPC, windows, the profile directory and the system lock, not appearance    |
+| Network node, idle           | `apps/newframe/test/core/node.ts`                       | Boundary tests only. Answers for a synced chain with no contracts; any method can be made to misbehave |
+| Network node                 | Anvil, with test contracts deployed                     | Exists                                                                                                 |
+| Trading service              | Local trading service                                   | Exists                                                                                                 |
+| Safe transaction service     | Local Safe service, with Safe wallets deployed on Anvil | Exists                                                                                                 |
+| Portfolio and price sources  | Local portfolio service                                 | Missing                                                                                                |
+| Contract description sources | Local description service                               | Missing                                                                                                |
+| Dapp, through the extension  | Scripted dapp page and the built extension in Chromium  | Exists. The desktop suite relays through a Node stand-in for the extension instead                     |
+| Local API client             | The Newframe CLI and scripts using the real client      | Exists                                                                                                 |
+| Hardware wallet, by QR code  | In `airgap.test.ts`                                     | Boundary tests only                                                                                    |
+| Hardware wallet, by USB      | None                                                    | Not virtualized. Integration tests use hot wallets; hardware wallets are checked by hand               |
 
 The human is not virtualized either. The visual harness acts as the human by driving the trays through their accessible controls.
 

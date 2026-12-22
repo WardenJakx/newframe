@@ -80,7 +80,7 @@ const getHmacSecretOutput = (results: unknown) => {
   return null
 }
 
-export const getCredentialExtensionResults = (credential: unknown): Record<string, unknown> => {
+const getCredentialExtensionResults = (credential: unknown): Record<string, unknown> => {
   if (!isRecord(credential)) {
     return {}
   }

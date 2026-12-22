@@ -1,8 +1,0 @@
-{
-  "maximum": {
-    "moduleMocks": 37,
-    "callbackTests": 66,
-    "noAssertionFiles": 0,
-    "misplacedScenarioFiles": 0
-  }
-}

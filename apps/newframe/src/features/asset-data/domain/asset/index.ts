@@ -15,11 +15,11 @@ const CURATED_TOKEN_ASSETS = Object.freeze(
   )
 )
 
-export function toErc20AssetId(chainId: number, address: Address) {
+function toErc20AssetId(chainId: number, address: Address) {
   return `${chainId}:${address.toLowerCase()}`
 }
 
-export function toNativeAssetId(chainId: number, ticker: string) {
+function toNativeAssetId(chainId: number, ticker: string) {
   return `${chainId}:${ticker.toUpperCase()}`
 }
 
@@ -29,14 +29,6 @@ export function toAssetId(asset: AssetRateReference, nativeTicker = asset.native
   }
 
   return toErc20AssetId(asset.chainId, asset.address)
-}
-
-export function getAssetLabel(asset: AssetRateReference, nativeTicker = asset.nativeTicker) {
-  if (asset.address === NATIVE_CURRENCY) {
-    return 'native' as const
-  }
-  const assetId = toAssetId(asset, nativeTicker)
-  return assetId ? getCuratedAsset(assetId)?.assetLabel : undefined
 }
 
 export function getCuratedAsset(assetId: string) {

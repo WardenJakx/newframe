@@ -222,7 +222,7 @@ const WalletRecognizedActionSchema = z
 // Requests are canonical main-owned state, but trays receive only the
 // explicitly supported presentation fields. Unknown future fields are
 // discarded instead of silently becoming tray capabilities.
-export const WalletRequestSchema = z
+const WalletRequestSchema = z
   .object({
     type: z.enum([
       'sign',
@@ -386,7 +386,7 @@ const WalletSignerSchema = z
   })
   .strip()
 
-export const WalletActivityRecordSchema = z
+const WalletActivityRecordSchema = z
   .object({
     ...ActivityRecordSchema.shape,
     decodedData: z

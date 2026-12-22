@@ -106,12 +106,6 @@ function setCachedSelectorSignatures(
   selectorCache[selector] = { signatures, status, updatedAt: Date.now() }
 }
 
-export function clearFunctionSelectorCache() {
-  Object.keys(selectorCache).forEach((selector) => {
-    delete selectorCache[selector]
-  })
-}
-
 export function getLocalFunctionSelectorSignatures(selector: string) {
   return localSignaturesBySelector[normalizeSelector(selector)] ?? []
 }

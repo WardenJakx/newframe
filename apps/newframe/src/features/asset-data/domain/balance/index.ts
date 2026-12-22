@@ -118,7 +118,7 @@ export function formatUsdRate(rate: number, decimals = 2) {
       }).format(floorTo(rate, decimals))
 }
 
-export function createBalance(
+function createBalance(
   rawBalance: Balance & { decimals: number; logoURI?: string | undefined; name: string; symbol: string },
   rate?: ResolvedAssetRate
 ): DisplayedBalance {
@@ -287,15 +287,6 @@ export function createBalanceTokenSelectorItem(balance: BalanceSummary) {
 
 export function hasPositiveBalance(balance: { balance?: string }) {
   return (toBigInt(balance.balance ?? 0) ?? 0n) > 0n
-}
-
-export const sortByTotalValue = (a: DisplayedBalance, b: DisplayedBalance) => {
-  const difference = b.totalValue - a.totalValue
-  if (difference !== 0) {
-    return difference
-  }
-
-  return balanceValue(b) - balanceValue(a)
 }
 
 const sortBalanceSummariesByTotalValue = (a: BalanceSummary, b: BalanceSummary) => {

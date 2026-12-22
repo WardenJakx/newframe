@@ -86,7 +86,7 @@ interface RpcRequestContext {
   respond(response: RPCResponsePayload, reason?: RpcResponseReason): void
 }
 
-export interface RpcRequestDescription {
+interface RpcRequestDescription {
   rawPayload: JSONRPCRequestPayload
   origin: string
   chainHint?: string
@@ -113,7 +113,7 @@ export interface RpcRequestHandler {
 }
 
 const RPC_REQUESTS_PER_SECOND = 20
-export const RPC_REQUEST_BURST = 40
+const RPC_REQUEST_BURST = 40
 
 export function createRpcRequestHandler({
   provider,

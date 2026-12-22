@@ -72,6 +72,10 @@ export default class FlashPortfolioProvider implements PortfolioProvider {
     balances.forEach((row) => {
       const chainId = chainIdsBySlug.get(row.chain)
       const address = rowAddress(row)
+      // An ERC-20 token's decimals are a uint8.
+      if (row.tokenDecimals > 255) {
+        return
+      }
       const quantity = parseUnits(row.balance, row.tokenDecimals)
       if (!chainId || !address || quantity === undefined || quantity <= 0n) {
         return

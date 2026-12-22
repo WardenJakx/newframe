@@ -79,7 +79,7 @@ export interface OriginsServiceDependencies {
   development(): boolean
 }
 
-export function createOriginsService(dependencies: OriginsServiceDependencies) {
+function createOriginsService(dependencies: OriginsServiceDependencies) {
   const activeExtensionChecks = new Map<string, Promise<boolean>>()
   const activeGrantChecks = new Map<string, Promise<Address | undefined>>()
 

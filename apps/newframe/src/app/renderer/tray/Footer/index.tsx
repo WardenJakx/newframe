@@ -57,7 +57,7 @@ const selectFooterState = (state: MainTrayProjection): FooterSharedState => {
   return { crumb, req: requestId ? account?.requests[requestId] : undefined }
 }
 
-export function Footer({ capabilities, notify, shared, step, onContinue }: FooterProps) {
+function Footer({ capabilities, notify, shared, step, onContinue }: FooterProps) {
   const footerRef = useRef<HTMLElement>(null)
   const { crumb, req } = shared
   const signingAccount = useAccountIdentity(req?.account)

@@ -7,7 +7,7 @@ export const AiSessionDescriptorSchema = z.strictObject({
   name: z.string().trim().min(1).max(128),
   description: z.string().trim().max(512).optional(),
   url: z
-    .url({ protocol: /^https?:$/ })
+    .url({ protocol: /^https?$/ })
     .max(2048)
     .optional()
 })

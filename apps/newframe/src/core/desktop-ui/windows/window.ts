@@ -78,7 +78,8 @@ const externalWhitelist = [
   'https://shop.trezor.io/?offer_id=10&aff_id=3270',
   // 'https://discord.gg/UH7NGqY',
   // 'https://feedback.newframe.sh',
-  'https://opensea.io'
+  'https://opensea.io',
+  'https://app.safe.global'
 ]
 
 const isValidReleasePage = (url: string) =>

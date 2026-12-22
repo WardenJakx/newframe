@@ -164,7 +164,7 @@ const isTokenSpendData = (value: unknown): value is TokenSpendData =>
   isIdentity(value.contract) &&
   isSourceValue(value.amount)
 
-export function TransactionRequest(props: TransactionRequestProps) {
+function TransactionRequest(props: TransactionRequestProps) {
   const { actionId, req, step } = props
 
   if (req.safeTxHash) {

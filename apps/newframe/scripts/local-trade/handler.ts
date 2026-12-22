@@ -1159,12 +1159,6 @@ function filterOrders(url: URL) {
     .slice(0, pageSize)
 }
 
-export function resetLocalTradeState() {
-  quotes.clear()
-  orders.clear()
-  idempotentOrders.clear()
-}
-
 export async function handleLocalTradeRequest(req: Request) {
   try {
     const url = new URL(req.url)

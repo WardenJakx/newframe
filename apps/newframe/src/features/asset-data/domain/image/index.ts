@@ -49,7 +49,7 @@ export function imageSource(target?: string) {
   return isEmbeddedImage(source) ? source : ''
 }
 
-export function isEmbeddedImage(target?: string) {
+function isEmbeddedImage(target?: string) {
   return /^data:image\/[a-z0-9.+-]+;base64,/i.test(target ?? '')
 }
 

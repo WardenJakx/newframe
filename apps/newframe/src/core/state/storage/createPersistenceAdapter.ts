@@ -55,7 +55,8 @@ export function createPersistenceAdapter({
   const storageKey = (name: string) => `zustand.${name}`
 
   const quarantine = (key: string, value: unknown, reason: unknown) => {
-    const quarantineKey = `${key}.invalid.${clock.now()}`
+    // Beside the original, not under it: storage reads dots as nesting, and the original is deleted below.
+    const quarantineKey = `${key}-invalid-${clock.now()}`
     logger.error('Quarantined invalid canonical state persistence', {
       key,
       quarantineKey,

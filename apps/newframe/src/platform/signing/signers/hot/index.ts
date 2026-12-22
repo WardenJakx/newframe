@@ -13,8 +13,6 @@ import RingSigner from './RingSigner/index.ts'
 import SeedSigner from './SeedSigner/index.ts'
 import { StoredHotSignerSchema } from './stored.ts'
 
-export { StoredHotSignerSchema } from './stored.ts'
-
 type VaultPort = VaultAccess & { acquireKey(password?: string): string }
 type SignerCollection = { add(signer: Signer): void; exists(id: string): boolean }
 
@@ -24,7 +22,7 @@ const USER_DATA = electronApp
   : path.resolve(import.meta.dirname, '../.userData')
 const SIGNERS_PATH = path.resolve(USER_DATA, 'signers')
 
-export const newPhrase = (cb: Callback<string>) => {
+const newPhrase = (cb: Callback<string>) => {
   cb(null, Mnemonic.fromEntropy(randomBytes(16)).phrase)
 }
 
@@ -36,7 +34,7 @@ const acquireVaultKey = <T>(vault: VaultPort, password: string, cb: Callback<T>)
   }
 }
 
-export const createFromSeed = (
+const createFromSeed = (
   vault: VaultPort,
   signers: SignerCollection,
   seed: string,
@@ -60,7 +58,7 @@ export const createFromSeed = (
   })
 }
 
-export const createFromPhrase = (
+const createFromPhrase = (
   vault: VaultPort,
   signers: SignerCollection,
   phrase: string,
@@ -84,7 +82,7 @@ export const createFromPhrase = (
   })
 }
 
-export const createFromPrivateKey = (
+const createFromPrivateKey = (
   vault: VaultPort,
   signers: SignerCollection,
   privateKey: string,
@@ -109,7 +107,7 @@ export const createFromPrivateKey = (
   })
 }
 
-export const createFromKeystore = (
+const createFromKeystore = (
   vault: VaultPort,
   signers: SignerCollection,
   keystore: string | Record<string, unknown>,
@@ -137,7 +135,7 @@ export const createFromKeystore = (
   })
 }
 
-export const load = (signers: SignerCollection, vault: VaultAccess) => {
+const load = (signers: SignerCollection, vault: VaultAccess) => {
   fs.mkdirSync(SIGNERS_PATH, { recursive: true })
   const files = fs.readdirSync(SIGNERS_PATH)
 

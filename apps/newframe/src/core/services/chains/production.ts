@@ -14,7 +14,7 @@ type ChainlistEntry = {
 
 type ChainlistFetch = (url: string, init: RequestInit) => Promise<Pick<Response, 'json' | 'ok'>>
 
-export function createChainlistIconLookup(
+function createChainlistIconLookup(
   fetchCatalog: ChainlistFetch = internet.request,
   loadImage: typeof downloadImage = downloadImage
 ) {
