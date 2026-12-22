@@ -37,11 +37,20 @@ export interface ClientOptions {
   receiptTimeoutMs?: number
 }
 
-function requireAddress(address: string) {
+function requireAddress(address: string, label = 'account') {
   if (!addressPattern.test(address)) {
-    throw new Error('Invalid account address')
+    throw new Error(`Invalid ${label} address`)
   }
   return address.toLowerCase()
+}
+
+function assertSessionRecipient(request: FlashQuoteRequest, account: string) {
+  if (
+    request.recipientAddress !== undefined &&
+    requireAddress(request.recipientAddress, 'recipient') !== requireAddress(account)
+  ) {
+    throw new Error('Quote recipient does not match the approved session account')
+  }
 }
 
 function parseQuoteEnvelope(value: unknown): QuoteEnvelope {
@@ -217,6 +226,7 @@ export class NewframeClient {
     ) {
       throw new Error('Quote account does not match the approved session account')
     }
+    assertSessionRecipient(request, session.account)
     const boundRequest = { ...request, accountAddress: session.account }
     const { quote, flash } = await this.flash.quote(boundRequest)
     return { request: boundRequest, quote, flash }
@@ -257,6 +267,7 @@ export class NewframeClient {
     if (!request.accountAddress || requireAddress(request.accountAddress) !== account) {
       throw new Error('Quote account does not match the approved session account')
     }
+    assertSessionRecipient(request, account)
     const idempotencyKey = createHash('sha256')
       .update(JSON.stringify({ account, request, quoteId: quote.id, flash }))
       .digest('hex')

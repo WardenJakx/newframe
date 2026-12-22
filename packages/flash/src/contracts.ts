@@ -1,6 +1,12 @@
 import { z } from 'zod'
 
-import { FlashAssetSchema, FlashOrderTypeSchema, FlashQuoteSchema, FlashTradeSideSchema } from './schemas.ts'
+import {
+  FlashAddressSchema,
+  FlashAssetSchema,
+  FlashOrderTypeSchema,
+  FlashQuoteSchema,
+  FlashTradeSideSchema
+} from './schemas.ts'
 
 const NumberOrStringSchema = z.union([z.number(), z.string()])
 const FlashPriceTriggerInputSchema = z.object({
@@ -15,7 +21,7 @@ const FlashChainInputSchema = z.union([
 
 export const FlashQuoteRequestSchema = z.object({
   accountAddress: z.string().optional(),
-  recipientAddress: z.string().optional(),
+  recipientAddress: FlashAddressSchema.optional(),
   targetChain: FlashChainInputSchema.optional(),
   contraChain: FlashChainInputSchema.optional(),
   chainId: NumberOrStringSchema.optional(),

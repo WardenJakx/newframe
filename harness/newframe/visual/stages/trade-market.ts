@@ -1,3 +1,4 @@
+import { localTradeServiceUrl } from '../../core/config.ts'
 import type { VisualStage } from '../types.ts'
 
 export const tradeMarketStage: VisualStage = {
@@ -98,6 +99,15 @@ export const tradeMarketStage: VisualStage = {
         `Market Flash order ${orderId} ended ${order.status}: ${JSON.stringify(order.rawStatusPayload ?? order.rawPayload)}`
       )
     }
+    const accountAddress = (order.accountAddress as string).toLowerCase()
+    const placed = (await (
+      await fetch(
+        `${localTradeServiceUrl}/v1/orders/${encodeURIComponent(orderId)}?funderAddress=${accountAddress}`
+      )
+    ).json()) as { recipientAddress?: string }
+    if (placed.recipientAddress?.toLowerCase() !== accountAddress) {
+      return driver.fail(`Market Flash order ${orderId} did not pay the trading account`)
+    }
     const terminalState = await driver.waitForState(
       (state) => {
         const status = state.operations?.[marketOperationId]?.operation?.status
@@ -129,6 +139,8 @@ export const tradeMarketStage: VisualStage = {
     runtime.evidence('marketOperationId', marketOperationId)
     runtime.evidence('marketOrderId', orderId)
     runtime.evidence('marketOrderStatus', String(order.status))
+    runtime.evidence('marketOrderAccount', accountAddress)
+    runtime.evidence('marketOrderRecipient', placed.recipientAddress)
     runtime.evidence('marketApprovalTransactionHash', transactionHash)
     runtime.evidence('marketApprovalActivityStatus', activity.status ?? null)
     await driver.assertFlashOrderVisible(orderId)
