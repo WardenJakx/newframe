@@ -2,6 +2,8 @@ import { forwardRef, type MouseEvent, type ReactNode } from 'react'
 
 import { cva } from '../styled-system/css/cva.js'
 import type { RecipeVariantProps } from '../styled-system/types/recipe.js'
+import type { SystemStyleObject } from '../styled-system/types/system-types.js'
+import type { ButtonAppearance, ButtonSize } from '../variants.ts'
 
 export const buttonRecipe = cva({
   base: {
@@ -165,14 +167,14 @@ export const buttonRecipe = cva({
         _disabled: { opacity: 'full' },
         _hover: { background: 'border.subtle' }
       }
-    },
+    } satisfies Record<ButtonAppearance, SystemStyleObject>,
     size: {
       compact: { minHeight: 'button-compact' },
       small: { minHeight: 'button-small' },
       medium: { minHeight: 'button-medium' },
       large: { minHeight: 'button-large' },
       list: { minHeight: 'list-row' }
-    },
+    } satisfies Record<ButtonSize, SystemStyleObject>,
     shape: {
       rounded: { borderRadius: 'default' },
       control: { borderRadius: 'control' },

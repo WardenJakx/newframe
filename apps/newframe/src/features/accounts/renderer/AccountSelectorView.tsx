@@ -21,7 +21,7 @@ const accountRowRecipe = cva({
     minHeight: 'menu-row-min',
     alignItems: 'center',
     gap: '4',
-    padding: '5 6',
+    padding: 'token(spacing.3) 6px',
     borderWidth: 'thin',
     borderStyle: 'solid',
     borderColor: 'transparent',

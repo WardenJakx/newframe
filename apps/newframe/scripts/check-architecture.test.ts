@@ -113,7 +113,7 @@ const sourceCases: SourceCase[] = [
   ['application-shaped variant', 'packages/ui/src/primitives/Button.tsx', 'type Mode = PanelVariant', 'UI primitives cannot expose application-shaped variant registries', 'packages/ui/src/primitives/Button.tsx', "type Mode = 'primary'"],
   ['inherited native props', 'packages/ui/src/primitives/Button.tsx', 'interface Props extends ButtonHTMLAttributes<HTMLButtonElement> {}', 'UI props must opt into supported behavior', 'packages/ui/src/primitives/Button.tsx', 'interface Props { disabled?: boolean }'],
   ['legacy recipe runtime', 'packages/ui/src/primitives/Button.tsx', "import { cva } from 'class-variance-authority'", 'UI recipes must use the token-aware Panda runtime', 'packages/ui/src/primitives/Button.tsx', "import { cva } from '../styled-system/css'"],
-  ['raw design unit', 'packages/ui/src/primitives/Button.tsx', "const style = { width: '12px' }", 'UI recipes must reference typed design tokens', 'packages/ui/src/primitives/Icon.tsx', "const style = { width: '12px' }"],
+  ['raw design unit', 'packages/ui/src/primitives/Button.tsx', "const style = { width: '12px' }", 'UI recipes must reference typed design tokens', 'packages/ui/src/icons.ts', "const style = { width: '12px' }"],
   ['local primitive typography', 'packages/ui/src/primitives/Button.tsx', "const style = { fontWeight: 'bold' }", 'primitives must compose the shared Text recipe', 'packages/ui/src/primitives/Text.tsx', "const style = { fontWeight: 'bold' }"],
   ['Stylus source', 'apps/newframe/src/app/renderer/legacy.styl', '.view\n  color red', 'Stylus is forbidden', 'apps/newframe/src/app/renderer/legacy.ts', 'export const view = true']
 ]

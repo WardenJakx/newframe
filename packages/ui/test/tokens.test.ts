@@ -11,21 +11,20 @@ describe('design tokens', () => {
     expect(token.var('colors.shadow')).toBe('var(--colors-shadow)')
     expect(token.var('colors.action.primary')).toBe('var(--colors-action-primary)')
     expect(token.var('colors.action.primary.text')).toBe('var(--colors-action-primary-text)')
-    expect(token.var('colors.status.warning.border')).toBe('var(--colors-status-warning-border)')
+    expect(token.var('colors.status.danger.subtle')).toBe('var(--colors-status-danger-subtle)')
     expect(token.var('colors.qr.foreground')).toBe('var(--colors-qr-foreground)')
     expect(token.var('colors.scrim')).toBe('var(--colors-scrim)')
   })
 
   it('uses only registered font weights', () => {
-    expect(typographyTokens['nf-font-weight-body']).toBe('300')
-    expect(typographyTokens['nf-font-weight-regular']).toBe('300')
-    expect(typographyTokens['nf-font-weight-medium']).toBe('400')
-    expect(typographyTokens['nf-font-weight-bold']).toBe('500')
+    expect(typographyTokens['nf-font-weight-regular']).toBe(300)
+    expect(typographyTokens['nf-font-weight-medium']).toBe(400)
+    expect(typographyTokens['nf-font-weight-bold']).toBe(500)
   })
 })
 
 describe('layer tokens', () => {
   it('keeps blocking dialogs above app overlays', () => {
-    expect(Number(layerTokens['nf-layer-modal'])).toBeGreaterThan(Number(layerTokens['nf-layer-overlay']))
+    expect(layerTokens['nf-layer-modal']).toBeGreaterThan(layerTokens['nf-layer-overlay'])
   })
 })
