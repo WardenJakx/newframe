@@ -6385,7 +6385,7 @@ var HashSchema = string2().regex(/^0x[0-9a-f]{64}$/i);
 var AiSessionDescriptorSchema = strictObject({
   name: string2().trim().min(1).max(128),
   description: string2().trim().max(512).optional(),
-  url: url({ protocol: /^https?:$/ }).max(2048).optional()
+  url: url({ protocol: /^https?$/ }).max(2048).optional()
 });
 var AiSessionConnectSchema = strictObject({
   descriptor: AiSessionDescriptorSchema,

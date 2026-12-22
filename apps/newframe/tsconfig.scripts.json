@@ -11,16 +11,5 @@
     "typeRoots": ["./node_modules/@types", "./src/types"]
   },
   "include": ["./src/types/**/*.d.ts", "./build/**/*.ts", "./panda.config.ts", "./scripts/**/*.ts"],
-  "exclude": [
-    "**/*.test.ts",
-    "**/*.test.tsx",
-    "**/*.spec.ts",
-    "**/*.spec.tsx",
-    "**/*.test-support.ts",
-    "**/*.test-support.tsx",
-    "**/*.test-fixture.ts",
-    "**/*.test-fixture.tsx",
-    "**/__mocks__/**",
-    "**/__tests__/**"
-  ]
+  "exclude": ["**/*.test.ts"]
 }

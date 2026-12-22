@@ -186,7 +186,6 @@
     "build": "bun run clean && bun run styles:generate && tsc --project tsconfig.build.json && bun run assets:copy",
     "artifacts:check": "bun ./scripts/check-artifacts.ts",
     "typecheck": "bun run build && bun check",
-    "test": "bun test --preload ./test/setup.ts",
     "watch:types": "tsc --project tsconfig.build.json --watch --preserveWatchOutput",
     "watch:assets": "bun ./scripts/watch-assets.ts",
     "watch": "bun run styles:generate && bun run assets:copy && bun run --parallel watch:types watch:assets styles:watch"
@@ -197,10 +196,7 @@
     "react-dom": "catalog:"
   },
   "devDependencies": {
-    "@happy-dom/global-registrator": "catalog:",
     "@pandacss/dev": "catalog:",
-    "@testing-library/react": "catalog:",
-    "@testing-library/user-event": "catalog:",
     "@types/bun": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",

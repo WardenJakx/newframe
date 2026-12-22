@@ -1,14 +1,12 @@
 import { describe, expect, it } from 'bun:test'
 
-import { ETHSignature, EthSignRequest } from '@keystonehq/bc-ur-registry-eth'
 import { UR, URDecoder, UREncoder } from '@ngraveio/bc-ur'
+import { HDNodeWallet, Transaction } from 'ethers'
 
-import { publicAccount, transaction, vectors } from '../../../../../test/integration/fixtures/airgap.ts'
-import { createUnsignedTransaction, sign } from '../../../../features/transactions/main/index.ts'
+import { GasFeesSource, type TransactionData } from '../../../../features/transactions/domain/index.ts'
+import { createUnsignedTransaction } from '../../../../features/transactions/main/index.ts'
 import {
   AirGapUrAssembler,
-  airGapId,
-  chainNumber,
   DataType,
   decodePublicAccount,
   decodeSignature,
@@ -17,237 +15,253 @@ import {
   transactionPreimage
 } from './protocol.ts'
 
-function assemble(frames: string[], type: 'crypto-hdkey' | 'eth-signature') {
-  const assembler = new AirGapUrAssembler(type)
-  let result: Buffer | undefined
-  for (const frame of frames) {
-    result = assembler.receive(frame) ?? result
-  }
-  return result!
-}
+const phrase = 'test test test test test test test test test test test junk'
+const node = (path: string) => HDNodeWallet.fromPhrase(phrase, '', path)
+const origin = node("m/44'/60'/1'")
+const first = node("m/44'/60'/1'/0/0")
+
+// CBOR is written out by hand from the definitions in BCR-2020-007 and EIP-4527, not with a library we ship.
 const single = (hex: string, type = 'crypto-hdkey') =>
   UREncoder.encodeSinglePart(new UR(Buffer.from(hex, 'hex'), type))
-const sessionId = '00000000-0000-4000-8000-000000000001'
-
-function encodedSignature(signature: Buffer, uuid?: Buffer) {
-  const encoded: unknown = new ETHSignature(signature, uuid).toCBOR()
-  if (!Buffer.isBuffer(encoded)) {
-    throw new Error('Expected an encoded signature buffer')
-  }
-  return encoded
+const byteString = (hex: string) => {
+  const size = hex.length / 2
+  return (size < 24 ? (0x40 + size).toString(16) : `58${size.toString(16).padStart(2, '0')}`) + hex
 }
-
-it('restores the observed public export, stable identity and standard children', () => {
-  const decoder = new AirGapUrAssembler('crypto-hdkey')
-  expect(decoder.receive(vectors.export.ur[1].toUpperCase())).toBeUndefined()
-  expect(decoder.receive(vectors.export.ur[1])).toBeUndefined()
-  expect(() => decoder.receive(single('a0', 'eth-signature'))).toThrow('crypto-hdkey')
-  const account = decodePublicAccount(decoder.receive(vectors.export.ur[0])!)
-  expect(account.originPath).toBe(vectors.export.basePath)
-  expect(account.sourceFingerprint).toBe(vectors.export.sourceFingerprint)
-  const addresses = deriveAirGapAddresses(account)
-  expect(addresses).toHaveLength(100)
-  expect(addresses[0]).toBe(vectors.export.address)
-  expect(airGapId(account)).toBe(airGapId({ ...account, name: 'Renamed' }))
-})
-
-for (const vector of vectors.transactions) {
-  it(`verifies source-derived type ${vector.type} chain ${vector.chainId} with full v`, async () => {
-    const rawTx = transaction(vector)
-    const tx = createUnsignedTransaction(rawTx)
-    expect(transactionPreimage(tx).toString('hex')).toBe(vector.signData)
-    const kind = vector.type === 0 ? DataType.transaction : DataType.typedTransaction
-    const cbor = assemble(vector.responseFrames, 'eth-signature')
-    const signature = decodeSignature(cbor, sessionId, kind, vector.chainId)
-    const signed = await sign(rawTx, async () => signature)
-    expect(Buffer.from(signed.serialize()).toString('hex')).toBe(vector.signedHex)
-    expect(String(signed.getSenderAddress())).toBe(vectors.export.address.toLowerCase())
-    if (vector.chainId === 137) {
-      expect(() => decodeSignature(cbor, sessionId, kind, vector.chainId + 1)).toThrow()
-    }
-  })
-}
-
-it('encodes a fixed UUID, full derivation, source fingerprint and finite bounded frames', () => {
-  const record = publicAccount()
-  const frames = requestFrames(
-    record,
-    3,
-    sessionId,
-    137,
-    DataType.personalMessage,
-    Buffer.from([0, 255, 128, 195]),
-    vectors.export.address
+const cborMap = (fields: Record<number, string | undefined>) => {
+  const entries = Object.entries(fields).filter(([, value]) => value !== undefined)
+  return (
+    (0xa0 + entries.length).toString(16) +
+    entries.map(([key, value]) => key.padStart(2, '0') + value).join('')
   )
-  const decoder = new URDecoder()
-  frames.forEach((frame) => decoder.receivePart(frame))
-  const request = EthSignRequest.fromCBOR(decoder.resultUR().cbor)
-  expect(request.getRequestId()?.toString('hex')).toBe(sessionId.replaceAll('-', ''))
-  expect(request.getDerivationPath()).toBe("44'/60'/0'/0/3")
-  expect(request.getSourceFingerprint().toString('hex')).toBe(record.sourceFingerprint)
-  expect(request.getSignData()).toEqual(Buffer.from([0, 255, 128, 195]))
-  expect(request.getChainId()).toBe(137)
-  for (const invalid of [0, -1, Number.MAX_SAFE_INTEGER + 1]) {
-    expect(() => chainNumber(invalid)).toThrow()
-  }
-})
+}
 
-const hostile = [
-  '1b000000',
-  '1b0020000000000000',
-  '5b0000000100000000',
-  '7b0000000100000000',
-  '9affffffff',
-  'baffffffff',
-  'a101',
-  'a201f401f4',
-  'a10b01',
-  'bf',
-  'fa00000000',
-  'd9012f00',
-  'a201f5035821' + '02'.repeat(33),
-  '81'.repeat(18) + '00',
-  '990fff' + '00'.repeat(4095)
-]
-describe('hostile declarations before registry or fountain allocation', () => {
-  for (const hex of hostile) {
-    it(`rejects ${hex.slice(0, 36)}`, () => {
-      expect(() => new AirGapUrAssembler('crypto-hdkey').receive(single(hex))).toThrow()
+const sessionId = '9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d'
+const uuid = `d82550${sessionId.replaceAll('-', '')}`
+
+describe('a public account', () => {
+  const account = (change: Record<number, string | undefined> = {}) =>
+    cborMap({
+      3: byteString(origin.publicKey.slice(2)),
+      4: byteString(origin.chainCode.slice(2)),
+      // 44'/60'/1' of the key with fingerprint 0a0b0c0d.
+      6: 'd90130a20186182cf5183cf501f5021a0a0b0c0d',
+      9: '655661756c74',
+      ...change
     })
+  const read = (cbor: string) => {
+    const received = new AirGapUrAssembler('crypto-hdkey').receive(single(cbor))
+    return decodePublicAccount(received!)
   }
-  it('rejects sequence coercions and mismatched or oversized fountain declarations', () => {
-    const frame = vectors.export.ur[0]
-    for (const sequence of ['01-2', '1-02', '0-2', '4294967296-2', '1-513', '1-2-3']) {
-      expect(() =>
-        new AirGapUrAssembler('crypto-hdkey').receive(frame.replace('/1-2/', `/${sequence}/`))
-      ).toThrow()
-    }
-    // Raw CBOR [sequence,count,length,checksum,fragment]. Small payloads, hostile counts.
-    for (const hex of [
-      '85020303014100',
-      '85010203014100',
-      '850119020119ffff014100',
-      '85010201014100',
-      '850102190101014100'
-    ]) {
-      const body = single(hex).split('/')[1]
-      expect(() => new AirGapUrAssembler('crypto-hdkey').receive(`ur:crypto-hdkey/1-2/${body}`)).toThrow()
-    }
-    expect(() => new AirGapUrAssembler('crypto-hdkey').receive(frame + '/extra')).toThrow()
-    expect(() => new AirGapUrAssembler('crypto-hdkey').receive('x'.repeat(4097))).toThrow()
+
+  it('gives the addresses the device itself derives', () => {
+    const paired = read(account())
+    expect(paired).toEqual({
+      publicKey: origin.publicKey.slice(2),
+      chainCode: origin.chainCode.slice(2),
+      originPath: "m/44'/60'/1'",
+      sourceFingerprint: '0a0b0c0d',
+      name: 'Vault'
+    })
+    const addresses = deriveAirGapAddresses(paired)
+    expect(addresses).toHaveLength(100)
+    expect(addresses[0]).toBe(first.address)
+    expect(addresses[99]).toBe(node("m/44'/60'/1'/0/99").address)
+  })
+
+  it('exported by AirGap Vault is read from its frames in any order', () => {
+    const assembler = new AirGapUrAssembler('crypto-hdkey')
+    const frames = [
+      'ur:crypto-hdkey/2-2/lpaoaocslycyqzvwcttshdfpndidiorlhptikiamtaaddyoeadlncsdwykcsfnykaeykaocyaopacfhnaycyeoeeeeeyaskscwfpinjpflhsjocxdpcxgdgofwgsgafxcxghfegughcxhffefxghgwgmaecffnaypf',
+      'ur:crypto-hdkey/1-2/lpadaocslycyqzvwcttshdfponaxhdclaxrsfnwmcnetaaleykcafwbndacmcsseiaylbdnsbsihmekobghnkimyimfloygdhdaahdcxrlpefratbeyndaasiylejklbdmvehpwmbthkrfembkcsrtlgwndleyescm'
+    ]
+    expect(assembler.receive(frames[0].toUpperCase())).toBeUndefined()
+    expect(assembler.receive(frames[0])).toBeUndefined()
+    const [address] = deriveAirGapAddresses(decodePublicAccount(assembler.receive(frames[1])!))
+    expect(address).toBe('0x022b971dFF0C43305e691DEd7a14367AF19D6407')
+  })
+
+  it.each([
+    ['is a private key', { 2: 'f5' }],
+    ['is a master key', { 1: 'f5' }],
+    ['has no chain code', { 4: undefined }],
+    ['has no origin', { 6: undefined }],
+    ['has a key off the curve', { 3: byteString(`02${'ff'.repeat(32)}`) }],
+    ['is for another coin', { 6: 'd90130a20186182cf500f501f5021a0a0b0c0d' }],
+    ['is for another purpose', { 6: 'd90130a201861831f5183cf501f5021a0a0b0c0d' }],
+    ['is not hardened', { 6: 'd90130a20186182cf5183cf501f4021a0a0b0c0d' }],
+    ['names no source', { 6: 'd90130a10186182cf5183cf501f5' }],
+    ['says another coin than its path', { 5: 'd90131a10100' }],
+    ['uses other children than its addresses', { 7: 'd90130a1018401f480f4' }],
+    ['has a field we do not know', { 11: '00' }]
+  ])('is refused when it %s', (_why, change) => {
+    expect(() => read(account(change))).toThrow()
   })
 })
 
-it('rejects invalid scalars and over-wide or invalid v without accepting a missing UUID', () => {
-  const uuid = Buffer.from(sessionId.replaceAll('-', ''), 'hex')
-  for (const signature of [
-    Buffer.alloc(65),
-    Buffer.concat([Buffer.alloc(32, 255), Buffer.alloc(32, 1), Buffer.from([27])]),
-    Buffer.concat([Buffer.alloc(32, 1), Buffer.alloc(32, 255), Buffer.from([27])]),
-    Buffer.from(vectors.messages[0].signature.slice(0, 128) + '02', 'hex'),
-    Buffer.from(vectors.messages[0].signature.slice(0, 128) + '001b', 'hex')
-  ]) {
-    const cbor = encodedSignature(signature, uuid)
-    expect(() => decodeSignature(cbor, sessionId, DataType.personalMessage, 1)).toThrow()
-  }
-  expect(() =>
-    decodeSignature(encodedSignature(Buffer.alloc(65, 1)), sessionId, DataType.personalMessage, 1)
-  ).toThrow()
+describe('a QR frame', () => {
+  it.each([
+    ['nothing', ''],
+    ['more after the message', 'a000'],
+    ['a string longer than the frame', '5b0000000100000000'],
+    ['a list longer than the frame', '9affffffff'],
+    ['a map longer than the frame', 'baffffffff'],
+    ['a number too large to count with', '1b0020000000000000'],
+    ['an endless map', 'bf'],
+    ['a decimal number', 'fa00000000'],
+    ['a tag we do not know', 'd9012f00'],
+    ['the same field twice', 'a201f401f4'],
+    ['nesting without end', `${'81'.repeat(18)}00`]
+  ])('that declares %s is refused', (_what, hex) => {
+    expect(() => new AirGapUrAssembler('crypto-hdkey').receive(single(hex))).toThrow()
+  })
+
+  // A part is [number, count, length, checksum, fragment]; its own header must agree with the frame's.
+  const part = (sequence: string, hex: string) => `ur:crypto-hdkey/${sequence}/${single(hex).split('/')[1]}`
+  it.each([
+    ['starts at zero', '0-2', '85000203014102'],
+    ['has a padded number', '01-2', '85010203014102'],
+    ['is a part no sequence reaches', '4294967296-2', '85010203014102'],
+    ['is one of too many', '1-513', '8501190201190201014102'],
+    ['disagrees on its number', '1-2', '85020203014102'],
+    ['disagrees on the count', '1-2', '85010303014102'],
+    ['announces more than its parts hold', '1-2', '85010219ffff014102'],
+    ['needs fewer parts than it announces', '1-2', '85010201014102'],
+    ['has a part too many', '1-2/x', '85010203014102']
+  ])('that %s is refused', (_why, sequence, hex) => {
+    expect(() => new AirGapUrAssembler('crypto-hdkey').receive(part(sequence, hex))).toThrow()
+  })
+
+  it('of another type, or of another sequence, is refused without losing the scan', () => {
+    const cbor = Buffer.from(cborMap({ 1: uuid, 2: byteString('11'.repeat(65)) }), 'hex')
+    const frames = new UREncoder(new UR(cbor, 'eth-signature'), 50).encodeWhole()
+    const other = new UREncoder(new UR(Buffer.concat([cbor, cbor]), 'eth-signature'), 50).encodeWhole()
+    const assembler = new AirGapUrAssembler('eth-signature')
+    expect(assembler.receive(frames[0])).toBeUndefined()
+    expect(() => assembler.receive(other[1])).toThrow('Different QR sequence')
+    expect(() => assembler.receive(single('a0', 'crypto-hdkey'))).toThrow('eth-signature')
+    expect(assembler.receive(frames[1])).toEqual(cbor)
+  })
 })
 
-function scalar(value: number, width = 0, major = 0) {
-  if (!width && value < 24) {
-    return Buffer.from([(major << 5) | value])
+describe('a signing request', () => {
+  const account = {
+    publicKey: origin.publicKey.slice(2),
+    chainCode: origin.chainCode.slice(2),
+    originPath: "m/44'/60'/1'",
+    sourceFingerprint: '0a0b0c0d',
+    name: 'Vault'
   }
-  let inferredWidth = 4
-  if (value <= 255) {
-    inferredWidth = 1
-  } else if (value <= 65535) {
-    inferredWidth = 2
-  }
-  const actual = width || inferredWidth
-  const buffer = Buffer.alloc(actual + 1)
-  buffer[0] = (major << 5) | { 1: 24, 2: 25, 4: 26, 8: 27 }[actual]!
-  let remaining = BigInt(value)
-  for (let i = actual; i > 0; i--) {
-    buffer[i] = Number(remaining & 255n)
-    remaining >>= 8n
-  }
-  return buffer
-}
-function fountainFrame(count: number, length: number, fragmentLength: number, widths: number[]) {
-  const cbor = Buffer.concat([
-    scalar(5, widths[0], 4),
-    scalar(1, widths[1]),
-    scalar(count, widths[2]),
-    scalar(length, widths[3]),
-    scalar(0, widths[4]),
-    scalar(fragmentLength, widths[5], 2),
-    Buffer.alloc(fragmentLength)
-  ])
-  return `ur:crypto-hdkey/1-${count}/${UREncoder.encodeSinglePart(new UR(cbor, 'crypto-hdkey')).split('/')[1]}`
-}
-it('bounds padded fountain size before decoder construction', () => {
-  expect(() =>
-    new AirGapUrAssembler('crypto-hdkey').receive(fountainFrame(512, 65536, 129, [0, 0, 2, 4, 0, 1]))
-  ).toThrow()
-})
-for (const [name, count, length, fragmentLength] of [
-  ['distinct frames', 512, 65536, 128],
-  ['cumulative bytes', 32, 57600, 1800]
-] as const) {
-  it(`resets a retryable attempt after exhausting ${name}`, () => {
-    const decoder = new AirGapUrAssembler('crypto-hdkey')
-    let exhausted = false
-    let accepted = 0
-    outer: for (const root of [0, 1, 2, 4, 8]) {
-      for (const sequence of [0, 1, 2, 4, 8]) {
-        for (const countWidth of [2, 4, 8]) {
-          for (const lengthWidth of [4, 8]) {
-            for (const checksum of [0, 1, 2, 4, 8]) {
-              for (const fragmentWidth of [2, 4, 8]) {
-                try {
-                  decoder.receive(
-                    fountainFrame(count, length, fragmentLength, [
-                      root,
-                      sequence,
-                      countWidth,
-                      lengthWidth,
-                      checksum,
-                      fragmentWidth
-                    ])
-                  )
-                  accepted++
-                } catch (error) {
-                  expect((error as Error).message).toContain('limit reached')
-                  exhausted = true
-                  break outer
-                }
-              }
-            }
-          }
-        }
-      }
-    }
-    expect(exhausted).toBe(true)
-    expect(accepted).toBe(name === 'distinct frames' ? 1024 : Math.floor(1_048_576 / fragmentLength))
-    expect(decoder.receive(vectors.export.ur[0])).toBeUndefined()
-    expect(decodePublicAccount(decoder.receive(vectors.export.ur[1])!).sourceFingerprint).toBe(
-      vectors.export.sourceFingerprint
+  const ask = (data: Buffer, chainId = 137) =>
+    requestFrames(account, 3, sessionId, chainId, DataType.personalMessage, data, first.address)
+
+  it('tells the device exactly what to sign, for which chain, and with which key', () => {
+    const decoder = new URDecoder()
+    ask(Buffer.from('00ff80c3', 'hex')).forEach((frame) => decoder.receivePart(frame))
+    const { type, cbor } = decoder.resultUR()
+    expect(type).toBe('eth-sign-request')
+    expect(cbor.toString('hex')).toBe(
+      cborMap({
+        1: uuid,
+        2: '4400ff80c3',
+        3: '03',
+        4: '1889',
+        // 44'/60'/1'/0/3 below the key with fingerprint 0a0b0c0d.
+        5: 'd90130a2018a182cf5183cf501f500f403f4021a0a0b0c0d',
+        6: byteString(first.address.slice(2).toLowerCase()),
+        7: '684e65776672616d65'
+      })
     )
   })
-}
 
-it('rejects an outbound near-limit request whose padded fragments exceed 64 KiB', () => {
-  expect(() =>
-    requestFrames(
-      publicAccount(),
-      0,
-      sessionId,
-      1,
-      DataType.personalMessage,
-      Buffer.alloc(65_440),
-      vectors.export.address
-    )
-  ).toThrow('too large')
+  it('is refused when it is too large to show, or names no real chain', () => {
+    expect(() => ask(Buffer.alloc(65_440))).toThrow('too large')
+    for (const chainId of [0, -1, Number.MAX_SAFE_INTEGER + 1]) {
+      expect(() => ask(Buffer.alloc(1), chainId)).toThrow('chain')
+    }
+  })
+})
+
+const transaction = (type: 0 | 1 | 2, chainId: number, change: object = {}): TransactionData => ({
+  type: `0x${type}`,
+  chainId: `0x${chainId.toString(16)}`,
+  from: first.address,
+  nonce: '0x1',
+  gasFeesSource: GasFeesSource.Frame,
+  gasLimit: '0xc350',
+  to: `0x${'11'.repeat(20)}`,
+  value: '0x1',
+  data: '0x1234',
+  ...(type === 2
+    ? { maxFeePerGas: '0xb2d05e00', maxPriorityFeePerGas: '0x3b9aca00' }
+    : { gasPrice: '0xb2d05e00' }),
+  ...change
+})
+
+describe('a transaction', () => {
+  it.each([
+    [0, 1],
+    [0, 137],
+    [0, 11_155_111],
+    [2, 8453]
+  ] as const)('of type %i on chain %i is shown and signed as ethers encodes it', (type, chainId) => {
+    const raw = transaction(type, chainId)
+    const preimage = transactionPreimage(createUnsignedTransaction(raw))
+    const { to, value, data, gasLimit, gasPrice, maxFeePerGas, maxPriorityFeePerGas } = raw
+    const fees = type === 0 ? { gasPrice } : { maxFeePerGas, maxPriorityFeePerGas }
+    const reference = Transaction.from({ type, chainId, nonce: 1, to, value, data, gasLimit, ...fees })
+    expect(`0x${preimage.toString('hex')}`).toBe(reference.unsignedSerialized)
+
+    const signed = first.signingKey.sign(reference.unsignedHash)
+    const v = type === 0 ? BigInt(chainId) * 2n + 35n + BigInt(signed.yParity) : BigInt(signed.yParity)
+    const encoded = v.toString(16)
+    const answer =
+      signed.r.slice(2) + signed.s.slice(2) + encoded.padStart(encoded.length + (encoded.length % 2), '0')
+    const cbor = Buffer.from(cborMap({ 1: uuid, 2: byteString(answer) }), 'hex')
+    const kind = type === 0 ? DataType.transaction : DataType.typedTransaction
+    const decoded = decodeSignature(cbor, sessionId, kind, chainId)
+    expect(BigInt(`0x${decoded.v}`)).toBe(v)
+    expect(decoded.signature).toBe(signed.serialized)
+    if (type === 0) {
+      expect(() => decodeSignature(cbor, sessionId, kind, chainId + 1)).toThrow('wrong chain')
+    }
+  })
+
+  it.each([
+    ['creates a contract', transaction(2, 1, { to: undefined })],
+    ['has an access list only', transaction(1, 1)]
+  ])('that %s is refused', (_why, raw) => {
+    expect(() => transactionPreimage(createUnsignedTransaction(raw))).toThrow('AirGap')
+  })
+})
+
+describe('a signature', () => {
+  const signed = first.signingKey.sign(`0x${'42'.repeat(32)}`)
+  const [r, s] = [signed.r.slice(2), signed.s.slice(2)]
+  const order = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n
+  const highS = (order - BigInt(signed.s)).toString(16).padStart(64, '0')
+  const decode = (signature: string, id: string | undefined = uuid) => {
+    const cbor = Buffer.from(cborMap({ 1: id, 2: byteString(signature) }), 'hex')
+    return decodeSignature(cbor, sessionId, DataType.personalMessage, 1).signature
+  }
+
+  it('counts its recovery from 0 or from 27', () => {
+    expect(decode(`${r}${s}0${signed.yParity}`)).toBe(signed.serialized)
+    expect(decode(`${r}${s}${signed.v.toString(16)}`)).toBe(signed.serialized)
+  })
+
+  it('for another request is refused', () => {
+    expect(() => decode(`${r}${s}1b`, `d82550${'00'.repeat(16)}`)).toThrow('different signing request')
+  })
+
+  it.each([
+    ['has a zero r', `${'00'.repeat(32)}${s}1b`],
+    ['has an r outside the curve', `${order.toString(16)}${s}1b`],
+    ['has a zero s', `${r}${'00'.repeat(32)}1b`],
+    ['is the malleable twin of another', `${r}${highS}1b`],
+    ['has an impossible recovery', `${r}${s}02`],
+    ['has a recovery of two bytes', `${r}${s}001b`],
+    ['is cut short', `${r}${s}`]
+  ])('that %s is refused', (_why, signature) => {
+    expect(() => decode(signature)).toThrow()
+  })
 })

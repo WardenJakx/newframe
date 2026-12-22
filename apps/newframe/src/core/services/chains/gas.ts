@@ -81,7 +81,7 @@ function calculateReward(blocks: Block[], opts: CalcOpts = {}) {
   return (
     eligibleRewardsBlocks
       .map((block) => block.rewards[Math.min(percentileBand, block.rewards.length - 1)])
-      .sort()[Math.floor(eligibleRewardsBlocks.length / 2)] || lastBlockFee
+      .sort((a, b) => a - b)[Math.floor(eligibleRewardsBlocks.length / 2)] || lastBlockFee
   )
 }
 

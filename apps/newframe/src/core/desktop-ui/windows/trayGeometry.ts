@@ -1,7 +1,7 @@
 import type { BrowserWindow } from 'electron'
 
 export const TRAY_WIDTH = 400
-export const TRAY_GAP = 5
+const TRAY_GAP = 5
 
 const DEV_TRAY_HEIGHT = 800
 const isDev = process.env.NODE_ENV === 'development'
@@ -15,7 +15,7 @@ type WorkArea = {
   width: number
 }
 
-export function trayHeight(workAreaHeight: number) {
+function trayHeight(workAreaHeight: number) {
   return isDev && !fullHeight ? DEV_TRAY_HEIGHT : workAreaHeight
 }
 

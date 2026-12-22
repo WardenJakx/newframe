@@ -93,22 +93,22 @@ export type RequestCommandNotifier = (notification: RequestCommandNotification) 
 
 const EMPTY_CHAIN = {}
 
-export const approveRequest = (
+const approveRequest = (
   capability: Pick<RequestReviewCapability, 'approve'>,
   requestId: string,
   ownerId?: string
 ) => void capability.approve({ requestId, ...(ownerId ? { ownerId } : {}) })
 
-export const declineRequest = (capability: Pick<RequestReviewCapability, 'reject'>, req: RequestReference) =>
+const declineRequest = (capability: Pick<RequestReviewCapability, 'reject'>, req: RequestReference) =>
   void capability.reject({ requestId: req.requestId })
 
-export const runWhenAppUnlocked = (appLocked: boolean, next: () => void) => {
+const runWhenAppUnlocked = (appLocked: boolean, next: () => void) => {
   if (!appLocked) {
     next()
   }
 }
 
-export function RequestCommand(props: RequestCommandProps) {
+function RequestCommand(props: RequestCommandProps) {
   const [approvalError, setApprovalError] = useState('')
   const [noticeDismissed, setNoticeDismissed] = useState(false)
   const [replacing, setReplacing] = useState(false)

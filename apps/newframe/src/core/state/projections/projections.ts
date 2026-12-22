@@ -528,7 +528,7 @@ let previousAddressNamesInput: AddressNamesInput | undefined
 let previousAddressNames: MainTrayProjection['addressNames'] | undefined
 
 // The one place a tray learns which name the active profile gives an address.
-export function projectAddressNames(main: AddressNamesInput): MainTrayProjection['addressNames'] {
+function projectAddressNames(main: AddressNamesInput): MainTrayProjection['addressNames'] {
   const input: AddressNamesInput = {
     accounts: main.accounts,
     addressBook: main.addressBook,
@@ -560,10 +560,7 @@ export function projectAddressNames(main: AddressNamesInput): MainTrayProjection
   return addressNames
 }
 
-export function projectWalletState(
-  state: CanonicalState,
-  audience?: TrayProjectionAudience
-): MainTrayProjection {
+function projectWalletState(state: CanonicalState, audience?: TrayProjectionAudience): MainTrayProjection {
   const { main } = state
   const { accounts, accountOrder } = projectWalletAccounts(main)
   const projection: MainTrayProjection = {
@@ -884,10 +881,7 @@ function projectSideTrayTokens(
   return previousSideTrayTokens
 }
 
-export function projectSideTrayState(
-  state: CanonicalState,
-  audience?: TrayProjectionAudience
-): SideTrayProjection {
+function projectSideTrayState(state: CanonicalState, audience?: TrayProjectionAudience): SideTrayProjection {
   const { main } = state
   const { accounts, accountOrder } = projectSideTrayAccounts(main)
   const chains = projectSideTrayChains(main.chains)

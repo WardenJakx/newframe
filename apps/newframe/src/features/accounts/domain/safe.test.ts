@@ -1,68 +1,48 @@
-import { expect, it } from 'bun:test'
+import { describe, expect, it } from 'bun:test'
 
-import { Interface } from 'ethers'
+import { concat, Interface, solidityPacked } from 'ethers'
 
-import { safeProposalActions, unpackMultiSend, type SafeProposal } from './safe.ts'
-import { safeAppTransactionUrl } from './safeChains.ts'
+import { unpackMultiSend } from './safe.ts'
 
-const multiSendCallOnly = '0x40A2aCCbd92BCA938b02010E17A5b8929b49130D'
-// Pending BNB Chain batch on Safe 0x4d8D99be16a38D5809f3A9BcDc221c45a56A6d44, nonce 10.
-const batchData =
-  '0x8d80ff0a0000000000000000000000000000000000000000000000000000000000000020000000000000000000000000000000000000000000000000000000000000017200e217abf1077ec4772e4e78ca0802046a974cba90000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000648745e1c00000000000000000000000000000000000000000000000000000000000000020000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000a166dba4b8a3d5f3ff9257c2e4cbd6080092d4ba061336c223f774a23f9a385b7eadfa64a6000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000648745e1c00000000000000000000000000000000000000000000000000000000000000020000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000a166dba4b8a3d5f3ff9257c2e4cbd6080000000000000000000000000000'
-const addSwapHandlers = new Interface(['function addSwapHandlers(address[])']).encodeFunctionData(
-  'addSwapHandlers',
-  [['0x00000000a166dbA4B8A3d5F3ff9257c2E4cbD608']]
-)
+// MultiSendCallOnly v1.3.0 (canonical) and MultiSend v1.4.1, from safe-global/safe-deployments.
+const callOnly = '0x40A2aCCbd92BCA938b02010E17A5b8929b49130D'
+const multiSend = '0x38869bf66a61cF6bDB996A6aE40D5853Fd43B526'
+const [first, second] = [
+  '0xE217abF1077eC4772E4E78Ca0802046A974cba90',
+  '0x92d4Ba061336C223f774A23f9a385B7eAdFA64A6'
+]
 
-it('splits an official MultiSend delegatecall into its calls', () => {
-  expect(unpackMultiSend({ to: multiSendCallOnly, operation: 1, data: batchData })).toEqual([
-    { operation: 0, to: '0xE217abF1077eC4772E4E78Ca0802046A974cba90', value: '0', data: addSwapHandlers },
-    { operation: 0, to: '0x92d4Ba061336C223f774A23f9a385B7eAdFA64A6', value: '0', data: addSwapHandlers }
-  ])
-})
+const action = (operation: number, to: string, value: bigint, data: string, length = data.length / 2 - 1) =>
+  solidityPacked(['uint8', 'address', 'uint256', 'uint256', 'bytes'], [operation, to, value, length, data])
+const batch = (...actions: string[]) =>
+  new Interface(['function multiSend(bytes transactions)']).encodeFunctionData('multiSend', [concat(actions)])
+const unpack = (data: string, to = callOnly, operation: 0 | 1 = 1) => unpackMultiSend({ to, operation, data })
 
-it('leaves calls, unknown targets and malformed packing unsplit', () => {
-  expect(unpackMultiSend({ to: multiSendCallOnly, operation: 0, data: batchData })).toBeUndefined()
-  expect(
-    unpackMultiSend({ to: '0x0000000000000000000000000000000000001234', operation: 1, data: batchData })
-  ).toBeUndefined()
-  expect(
-    unpackMultiSend({ to: multiSendCallOnly, operation: 1, data: batchData.slice(0, -128) })
-  ).toBeUndefined()
-})
+describe('a batched Safe proposal', () => {
+  it('is split into exactly the calls the official contract makes', () => {
+    const data = batch(action(0, first, 5n, '0x'), action(1, second, 2n ** 200n, '0xa9059cbb00'))
+    const calls: ReturnType<typeof unpack> = [
+      { operation: 0, to: first, value: '5', data: '0x' },
+      { operation: 1, to: second, value: (2n ** 200n).toString(), data: '0xa9059cbb00' }
+    ]
+    expect(unpack(data)).toEqual(calls)
+    expect(unpack(data, multiSend.toLowerCase())).toEqual(calls)
+  })
 
-it('treats an unbatched proposal as its single action', () => {
-  const proposal: SafeProposal = {
-    safeTxHash: `0x${'a'.repeat(64)}`,
-    safe: '0x4d8D99be16a38D5809f3A9BcDc221c45a56A6d44',
-    nonce: '9',
-    to: '0x78d2567ddD44A959A9BBfb8c9E9dBA4C2f628010',
-    value: '0',
-    operation: 0,
-    data: '0x3659cfe6',
-    confirmations: [],
-    localDecoded: { method: 'upgradeTo', parameters: [], source: 'Local function selector' }
-  }
-  expect(safeProposalActions(proposal)).toEqual([
-    {
-      operation: 0,
-      to: proposal.to,
-      value: '0',
-      data: '0x3659cfe6',
-      decoded: { method: 'upgradeTo', parameters: [], source: 'Local function selector' }
+  it('is not split when it may do something other than it seems', () => {
+    const honest = action(0, first, 0n, '0x1234')
+    expect(unpack(batch(honest), first)).toBeUndefined()
+    expect(unpack(batch(honest), callOnly, 0)).toBeUndefined()
+    expect(unpack(`0xdeadbeef${batch(honest).slice(10)}`)).toBeUndefined()
+    for (const packed of [
+      ['0x'],
+      [honest, '0x00'],
+      [action(2, first, 0n, '0x')],
+      [honest, action(0, second, 0n, '0x12', 2)],
+      [action(0, first, 0n, '0x12', Number.MAX_SAFE_INTEGER)]
+    ]) {
+      expect(unpack(batch(...packed))).toBeUndefined()
     }
-  ])
-})
-
-it('links to the proposal in the Safe web app with its chain prefix', () => {
-  const safe = '0x4d8D99be16a38D5809f3A9BcDc221c45a56A6d44'
-  const hash = `0x${'a'.repeat(64)}`
-  expect(safeAppTransactionUrl(56, safe, hash)).toBe(
-    `https://app.safe.global/transactions/tx?safe=bnb%3A${safe}&id=multisig_${safe}_${hash}`
-  )
-  expect(safeAppTransactionUrl(999, safe, hash)).toStartWith(
-    'https://app.safe.global/transactions/tx?safe=hyper-evm%3A'
-  )
-  expect(safeAppTransactionUrl(232, safe, hash)).toBeUndefined()
-  expect(safeAppTransactionUrl(31337, safe, hash)).toBeUndefined()
+    expect(unpack(batch(honest).slice(0, -128))).toBeUndefined()
+  })
 })

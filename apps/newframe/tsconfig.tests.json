@@ -12,19 +12,5 @@
     "noEmit": true,
     "typeRoots": ["./node_modules/@types", "./src/types"]
   },
-  "include": [
-    "./src/types/**/*.d.ts",
-    "./src/**/*.test.ts",
-    "./src/**/*.test.tsx",
-    "./src/**/*.test-support.ts",
-    "./src/**/*.test-support.tsx",
-    "./src/**/*.test-fixture.ts",
-    "./src/**/*.test-fixture.tsx",
-    "./scripts/**/*.test.ts",
-    "./scripts/**/*.test.tsx",
-    "./scripts/**/*.test-fixture.ts",
-    "./scripts/**/*.test-fixture.tsx",
-    "./test/**/*.ts",
-    "./test/**/*.tsx"
-  ]
+  "include": ["./src/types/**/*.d.ts", "./src/**/*.test.ts", "./scripts/**/*.test.ts", "./test/**/*.ts"]
 }

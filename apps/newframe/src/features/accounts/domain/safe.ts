@@ -300,18 +300,3 @@ export function unpackMultiSend(
   }
   return actions.length ? actions : undefined
 }
-
-/** The calls a Safe proposal makes: each batched call, or the proposal itself. */
-export function safeProposalActions(proposal: SafeProposal): SafeAction[] {
-  return (
-    proposal.batch ?? [
-      {
-        operation: proposal.operation,
-        to: proposal.to,
-        value: proposal.value,
-        data: proposal.data,
-        ...(proposal.localDecoded ? { decoded: proposal.localDecoded } : {})
-      }
-    ]
-  )
-}

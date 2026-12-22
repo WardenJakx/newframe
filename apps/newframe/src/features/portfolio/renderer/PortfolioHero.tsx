@@ -9,7 +9,7 @@ import { PortfolioHeroView } from './PortfolioHeroView.tsx'
 import { useAccountBalances } from './useAccountBalances.ts'
 import { usePortfolioActions } from './usePortfolioActions.ts'
 
-export function formatPortfolioValue(balances: Pick<BalanceSummary, 'hasPrice' | 'totalValue'>[]) {
+function formatPortfolioValue(balances: Pick<BalanceSummary, 'hasPrice' | 'totalValue'>[]) {
   if (balances.length > 0 && !balances.some((balance) => balance.hasPrice)) {
     return '—'
   }

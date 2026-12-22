@@ -165,7 +165,7 @@ function cleanOptionalAmount(value?: string) {
   return tradeAmountNumber(clean) ? clean : ''
 }
 
-export function getTradeDurationSeconds(fields: TradeOrderFields) {
+function getTradeDurationSeconds(fields: TradeOrderFields) {
   return flashDurationSeconds(fields)
 }
 

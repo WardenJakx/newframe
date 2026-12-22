@@ -1811,7 +1811,7 @@ export function createCanonicalActions(set: CanonicalSet, get: CanonicalGet) {
   }
 }
 
-export type CanonicalActions = ReturnType<typeof createCanonicalActions>
+type CanonicalActions = ReturnType<typeof createCanonicalActions>
 export type CanonicalStore = CanonicalState & CanonicalActions
 export interface CanonicalStoreReader {
   getState(): CanonicalStore

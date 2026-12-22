@@ -196,6 +196,10 @@ function readPath(source: unknown, path: string): unknown {
       return undefined
     }
 
+    // Every item of the list, so none is left out of what the human reviews.
+    if (segment === '[]') {
+      return Array.isArray(currentValue) ? currentValue : undefined
+    }
     if (segment.startsWith('[') && segment.endsWith(']')) {
       const index = Number(segment.slice(1, -1))
       if (!Array.isArray(currentValue) || !Number.isInteger(index)) {
@@ -796,9 +800,4 @@ export async function getErc7730TypedDataDisplay(
   } catch {
     return undefined
   }
-}
-
-export function clearErc7730Caches() {
-  indexCache = undefined
-  descriptorCache.clear()
 }

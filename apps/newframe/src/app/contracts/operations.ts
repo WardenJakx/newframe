@@ -85,7 +85,7 @@ const FlashOptionalOrderFields = {
     .optional()
 }
 
-export const FlashQuoteRequestSchema = z
+const FlashQuoteRequestSchema = z
   .strictObject({
     contraAsset: FlashAssetSchema,
     inputAmount: z.string().min(1).max(128),
@@ -285,7 +285,7 @@ const QueryBoundaryFailureSchema = z.strictObject({
 })
 type QueryBoundaryFailure = z.infer<typeof QueryBoundaryFailureSchema>
 
-export const CommandResultSchema = z.discriminatedUnion('ok', [
+const CommandResultSchema = z.discriminatedUnion('ok', [
   z.strictObject({ ok: z.literal(true) }),
   z.strictObject({
     ok: z.literal(false),
@@ -302,7 +302,7 @@ const ClipboardWriteCommandSchema = z.strictObject({
 
 const ExternalOpenCommandSchema = z.strictObject({
   type: z.literal('external.open'),
-  url: z.url({ protocol: /^https:$/ }).max(4_096)
+  url: z.url({ protocol: /^https$/ }).max(4_096)
 })
 
 const ExplorerOpenCommandSchema = z.strictObject({
@@ -477,7 +477,7 @@ const RabbyPreviewResultSchema = z.discriminatedUnion('ok', [
 ])
 export type RabbyPreviewResult = z.infer<typeof RabbyPreviewResultSchema>
 const BoundedNameSchema = z.string().trim().max(128)
-const HttpUrlSchema = z.url({ protocol: /^https?:$/ }).max(4_096)
+const HttpUrlSchema = z.url({ protocol: /^https?$/ }).max(4_096)
 const KeystoreSchema = z
   .looseObject({ version: z.union([z.literal(1), z.literal(3)]) })
   .refine((value) => JSON.stringify(value).length <= 1_000_000, 'Keystore is too large')

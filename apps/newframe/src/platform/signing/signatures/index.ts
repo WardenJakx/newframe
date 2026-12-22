@@ -21,6 +21,10 @@ export const identify = ({ data }: TypedMessage<SignTypedDataVersion>): TypedSig
     if (!('types' in data && 'message' in data)) {
       return false
     }
+    // Only the primary type is signed; another type the dapp merely declares says nothing about the message.
+    if (!Object.hasOwn(requiredTypes, String(data.primaryType))) {
+      return false
+    }
     const dataTypes = data.types as Record<string, MessageTypeProperty[] | undefined>
 
     return Object.entries(requiredTypes).every(

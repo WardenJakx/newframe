@@ -31,7 +31,7 @@ export interface AccountListModel {
   profiles: ProfileProjection[]
 }
 
-export function shortAccountAddress(address = '') {
+function shortAccountAddress(address = '') {
   return shortAddress(address)
 }
 
@@ -45,7 +45,7 @@ function isHotAccount(account: AccountProjection | undefined) {
   return ['ring', 'seed'].includes(accountSignerType(account).toLowerCase())
 }
 
-export function orderedAccountIds(
+function orderedAccountIds(
   accounts: Record<string, AccountProjection | undefined>,
   projectedOrder: readonly string[]
 ) {
@@ -92,7 +92,7 @@ function isLastAccountForSeedPhrase(
   )
 }
 
-export function accountBalanceLabel(input: {
+function accountBalanceLabel(input: {
   account: AccountProjection
   assetRates: MainTrayProjection['assetRates']
   balances: MainTrayProjection['balances']

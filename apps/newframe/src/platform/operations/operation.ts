@@ -49,7 +49,6 @@ export const OperationRecordSchema = z
 
 export const OperationCollectionSchema = z.record(z.string(), OperationRecordSchema)
 
-export type OperationStatus = z.infer<typeof OperationStatusSchema>
 export type OperationEntityRef = z.infer<typeof OperationEntityRefSchema>
 export type OperationSafeError = z.infer<typeof OperationSafeErrorSchema>
 export type OperationRecord = z.infer<typeof OperationRecordSchema>

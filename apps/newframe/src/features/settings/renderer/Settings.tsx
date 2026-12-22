@@ -11,7 +11,7 @@ import { useSettingsDrafts } from './useSettingsDrafts.ts'
 
 type WithoutType<T> = T extends { type: string } ? Omit<T, 'type'> : never
 
-export interface SettingsSecurityCapability {
+interface SettingsSecurityCapability {
   configure(input: WithoutType<CommandMap['security.configure']>): Promise<CommandResult>
   lock(input: WithoutType<CommandMap['wallet.lock']>): Promise<CommandResult>
   reset(input: WithoutType<CommandMap['wallet.reset']>): Promise<CommandResult>

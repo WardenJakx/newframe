@@ -1,39 +1,31 @@
-import { describe, expect, it } from 'bun:test'
+import { expect, it } from 'bun:test'
 
-import { NATIVE_CURRENCY } from '../../../tokens/domain/constants.ts'
-import { buildSendTransaction, encodeErc20Transfer } from './send.ts'
+import { Interface, MaxUint256, ZeroAddress } from 'ethers'
 
-describe('send transaction construction', () => {
-  it('constructs native and ERC-20 transfers from validated final intent', () => {
-    expect(
-      buildSendTransaction({
-        amount: 10n,
-        asset: { address: NATIVE_CURRENCY, chainId: 1 },
-        recipientAddress: '0x00000000000000000000000000000000000000aa'
-      })
-    ).toEqual({
-      to: '0x00000000000000000000000000000000000000aa',
-      value: '0xa'
-    })
+import { buildSendTransaction } from './send.ts'
 
-    expect(encodeErc20Transfer('0x00000000000000000000000000000000000000aa', 1n)).toBe(
-      '0xa9059cbb' +
-        '00000000000000000000000000000000000000000000000000000000000000aa' +
-        '0000000000000000000000000000000000000000000000000000000000000001'
+const recipientAddress = '0x92d4Ba061336C223f774A23f9a385B7eAdFA64A6'
+const token = '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48'
+const erc20 = new Interface(['function transfer(address to, uint256 value)'])
+
+it.each([1n, 25_000_000n, MaxUint256])(
+  'sending %i units of a token pays the recipient and nobody else',
+  (amount) => {
+    expect(buildSendTransaction({ amount, asset: { address: token, chainId: 1 }, recipientAddress })).toEqual(
+      {
+        to: token,
+        value: '0x0',
+        data: erc20.encodeFunctionData('transfer', [recipientAddress, amount])
+      }
     )
-    expect(
-      buildSendTransaction({
-        amount: 1n,
-        asset: { address: '0x00000000000000000000000000000000000000bb', chainId: 31337 },
-        recipientAddress: '0x00000000000000000000000000000000000000aa'
-      })
-    ).toEqual({
-      to: '0x00000000000000000000000000000000000000bb',
-      value: '0x0',
-      data:
-        '0xa9059cbb' +
-        '00000000000000000000000000000000000000000000000000000000000000aa' +
-        '0000000000000000000000000000000000000000000000000000000000000001'
-    })
+  }
+)
+
+it('sending the native currency carries the amount and no data', () => {
+  const sent = buildSendTransaction({
+    amount: 255n,
+    asset: { address: ZeroAddress, chainId: 1 },
+    recipientAddress
   })
+  expect(sent).toEqual({ to: recipientAddress, value: '0xff' })
 })

@@ -1,182 +1,56 @@
 import { describe, expect, it } from 'bun:test'
 
-import { intToHex } from '@ethereumjs/util'
+import { parseUnits } from 'ethers'
 
-import { createGasCalculator as createGasCalculatorTyped, type Block } from './gas.ts'
+import { createGasCalculator } from './gas.ts'
 
-// real function under test, exercised with partial fee history fixtures
-type FeeHistoryBlock = Omit<Block, 'gasUsedRatio'> & { gasUsedRatio?: number }
-const createGasCalculator = (chainId?: string | number) => {
-  const calculator = createGasCalculatorTyped(String(chainId ?? ''))
+const gwei = (value: number) => Number(parseUnits(String(value), 9))
+const block = (gasUsedRatio: number, ...tips: number[]) => ({
+  baseFee: gwei(8),
+  gasUsedRatio,
+  rewards: tips.map(gwei)
+})
+const older = (each: ReturnType<typeof block>) => Array.from({ length: 10 }, () => each)
+/** Fee history ends with the base fee of the block to come, which has no tips yet. */
+const calculate = (chainId: number, blocks: Array<ReturnType<typeof block>>, nextBaseFee = gwei(8)) => {
+  const next = { baseFee: nextBaseFee, rewards: [], gasUsedRatio: undefined as never }
+  const fees = createGasCalculator(String(chainId)).calculateGas([...blocks, next])
   return {
-    calculateGas: async (blocks: FeeHistoryBlock[]) => calculator.calculateGas(blocks as Block[])
+    base: Number(fees.maxBaseFeePerGas),
+    tip: Number(fees.maxPriorityFeePerGas),
+    total: Number(fees.maxFeePerGas)
   }
 }
-import { gweiToHex } from '../../../../test/support/util.ts'
 
-describe('#createGasCalculator', () => {
-  describe('default gas calculator', () => {
-    const gasCalculator = createGasCalculator()
-
-    it('calculates the base fee for the next block', async () => {
-      const feeHistory = [
-        { baseFee: 8, gasUsedRatio: 0, rewards: [0] },
-        { baseFee: 182, rewards: [] }
-      ]
-
-      const { maxBaseFeePerGas } = await gasCalculator.calculateGas(feeHistory)
-
-      expect(maxBaseFeePerGas).toBe('0xe7')
-    })
-
-    it('calculates the priority fee for the next block based on normal blocks', async () => {
-      // all blocks with gas ratios between 0.1 and 0.9 will be considered for calculating the median priority fee
-      const feeHistory = [
-        { baseFee: 8, gasUsedRatio: 0, rewards: [0] },
-        { baseFee: 8, gasUsedRatio: 0.1801134637893198, rewards: [1000000000] },
-        { baseFee: 8, gasUsedRatio: 0.23114498292513627, rewards: [2000000000] },
-        { baseFee: 8, gasUsedRatio: 0.17942918604838942, rewards: [1000000000] },
-        { baseFee: 8, gasUsedRatio: 0.12024061496050893, rewards: [4000000000] },
-        { baseFee: 182, rewards: [] }
-      ]
-
-      const { maxPriorityFeePerGas } = await gasCalculator.calculateGas(feeHistory)
-
-      expect(maxPriorityFeePerGas).toBe('0x77359400')
-    })
-
-    it('excludes full blocks from the priority fee calculation', async () => {
-      // all full blocks (gas ratios above 0.9) will be excluded from calculating the median priority fee
-      const feeHistory = [
-        { baseFee: 8, gasUsedRatio: 0, rewards: [0] },
-        { baseFee: 8, gasUsedRatio: 0.1801134637893198, rewards: [1000000000] },
-        { baseFee: 8, gasUsedRatio: 1, rewards: [2000000000] },
-        { baseFee: 8, gasUsedRatio: 0.23114498292513627, rewards: [2000000000] },
-        { baseFee: 8, gasUsedRatio: 0.17942918604838942, rewards: [1000000000] },
-        { baseFee: 8, gasUsedRatio: 0.9102406149605089, rewards: [4000000000] },
-        { baseFee: 182, rewards: [] }
-      ]
-
-      const { maxPriorityFeePerGas } = await gasCalculator.calculateGas(feeHistory)
-
-      expect(maxPriorityFeePerGas).toBe('0x3b9aca00')
-    })
-
-    it('excludes "empty" blocks from the priority fee calculation', async () => {
-      // all empty blocks (gas ratios below 0.1) will be excluded from calculating the median priority fee
-      const feeHistory = [
-        { baseFee: 8, gasUsedRatio: 0.1801134637893198, rewards: [1000000000] },
-        { baseFee: 8, gasUsedRatio: 0.0801134637893198, rewards: [2000000000] },
-        { baseFee: 8, gasUsedRatio: 0.23114498292513627, rewards: [2000000000] },
-        { baseFee: 8, gasUsedRatio: 0.17942918604838942, rewards: [1000000000] },
-        { baseFee: 8, gasUsedRatio: 0.01024061496050893, rewards: [4000000000] },
-        { baseFee: 182, rewards: [] }
-      ]
-
-      const { maxPriorityFeePerGas } = await gasCalculator.calculateGas(feeHistory)
-
-      expect(maxPriorityFeePerGas).toBe('0x3b9aca00')
-    })
-
-    it('considers full blocks if no partial blocks are eligible', async () => {
-      // full blocks (gas ratios above 0.9) will be considered only if no blocks with a ratio between 0.1 and 0.9 are available
-      const feeHistory = [
-        { baseFee: 8, gasUsedRatio: 0.9801134637893198, rewards: [1000000000] },
-        { baseFee: 8, gasUsedRatio: 1, rewards: [2000000000] },
-        { baseFee: 8, gasUsedRatio: 0.03114498292513627, rewards: [1000000000] },
-        { baseFee: 8, gasUsedRatio: 0.07942918604838942, rewards: [1000000001] },
-        { baseFee: 8, gasUsedRatio: 0.990240614960509, rewards: [4000000000] },
-        { baseFee: 182, rewards: [] }
-      ]
-
-      const { maxPriorityFeePerGas } = await gasCalculator.calculateGas(feeHistory)
-
-      expect(maxPriorityFeePerGas).toBe('0x77359400')
-    })
-
-    it('considers blocks from the entire sample if none of the last 10 blocks are eligible', async () => {
-      // index in array represents distance away from current block
-      const feeHistory = [
-        { baseFee: 8, gasUsedRatio: 0.73, rewards: [2587202560] },
-        { baseFee: 8, gasUsedRatio: 0.02, rewards: [2000000000] },
-        { baseFee: 182, rewards: [] }
-      ]
-
-      const { maxPriorityFeePerGas } = await gasCalculator.calculateGas(feeHistory)
-
-      expect(maxPriorityFeePerGas).toBe('0x9a359400')
-    })
-
-    it('uses any recent blocks if no blocks in the sample have the qualifying gas ratios', async () => {
-      const feeHistory = [
-        { baseFee: 8, gasUsedRatio: 0.0801134637893198, rewards: [1000000000] },
-        { baseFee: 8, gasUsedRatio: 1.1, rewards: [2000000000] },
-        { baseFee: 8, gasUsedRatio: 0.03114498292513627, rewards: [1000000000] },
-        { baseFee: 8, gasUsedRatio: 0.07942918604838942, rewards: [1000000001] },
-        { baseFee: 8, gasUsedRatio: 1.0902406149605088, rewards: [4000000000] },
-        { baseFee: 182, rewards: [] }
-      ]
-
-      const { maxPriorityFeePerGas } = await gasCalculator.calculateGas(feeHistory)
-
-      expect(maxPriorityFeePerGas).toBe('0x3b9aca01')
-    })
-
-    it('uses any block in the sample if no other blocks are eligible', async () => {
-      // index in array represents distance away from current block
-      const feeHistory = [
-        { baseFee: 8, gasUsedRatio: 0.073, rewards: [2587202560] },
-        { baseFee: 8, rewards: [] },
-        { baseFee: 8, gasUsedRatio: 1.122, rewards: [2000000000] },
-        { baseFee: 8, gasUsedRatio: 1.2239, rewards: [1000000000] },
-        { baseFee: 182, rewards: [] }
-      ]
-
-      const rewards = feeHistory.reduce(
-        (acc: string[], { rewards }) => (rewards.length ? acc.concat(intToHex(rewards[0])) : acc),
-        [] as string[]
-      )
-
-      const { maxPriorityFeePerGas } = await gasCalculator.calculateGas(feeHistory)
-      expect(maxPriorityFeePerGas).toBeDefined()
-      expect(rewards.includes(maxPriorityFeePerGas!)).toBe(true)
-    })
-
-    it('uses the priority fee from the latest block when no eligible blocks are available', async () => {
-      const feeHistory = [
-        { baseFee: 8, gasUsedRatio: 0, rewards: [0] },
-        { baseFee: 182, rewards: [] }
-      ]
-
-      const { maxBaseFeePerGas, maxPriorityFeePerGas } = await gasCalculator.calculateGas(feeHistory)
-      expect(maxBaseFeePerGas).toBe('0xe7')
-      expect(maxPriorityFeePerGas).toBe('0x0')
-    })
+describe('the fee suggested for the next block', () => {
+  it('still covers the base fee after two full blocks', () => {
+    // EIP-1559: a full block raises the base fee by at most an eighth.
+    expect(calculate(1, [block(0.5, 1)], gwei(64))).toEqual({ base: gwei(81), tip: gwei(1), total: gwei(82) })
+    expect(calculate(1, [block(0.5, 1)], 182).base).toBe(Math.ceil(182 * 1.125 ** 2))
   })
 
-  describe('polygon gas calculator', () => {
-    const gasCalculator = createGasCalculator(137)
+  it.each([
+    ['is the median of recent blocks', [block(0.2, 1), block(0.3, 4), block(0.4, 2)], 2],
+    ['is the median by amount, not by digits', [block(0.5, 9), block(0.5, 10), block(0.5, 11)], 10],
+    ['ignores blocks that were almost empty or full', [block(0.05, 9), block(0.5, 2), block(0.95, 8)], 2],
+    ['uses full blocks when there is nothing else', [block(0.01, 9), block(1, 3)], 3],
+    ['looks further back rather than trust empty blocks', [block(0.5, 5), ...older(block(0.02, 1))], 5],
+    ['prefers recent blocks', [block(0.5, 9), ...older(block(0.5, 1))], 1],
+    ['is what the last block paid when all were empty', [block(0, 0), block(0, 2)], 2]
+  ] as Array<[string, Array<ReturnType<typeof block>>, number]>)('has a tip that %s', (_how, blocks, tip) => {
+    expect(calculate(1, blocks).tip).toBe(gwei(tip))
+  })
 
-    it('should enforce a minimum of 30 gwei for the priority fee', async () => {
-      const { maxPriorityFeePerGas } = await gasCalculator.calculateGas([
-        { baseFee: 8, gasUsedRatio: 0.07942918604838942, rewards: [1000000000] },
-        { baseFee: 8, gasUsedRatio: 0.990240614960509, rewards: [1000000000] },
-        { baseFee: 182, rewards: [] }
-      ])
-
-      expect(maxPriorityFeePerGas).toBe(gweiToHex(30))
+  it('never tips less than the 30 gwei Polygon demands', () => {
+    expect(calculate(137, [block(0.5, 1)])).toEqual({
+      base: gwei(10.125),
+      tip: gwei(30),
+      total: gwei(40.125)
     })
+    expect(calculate(137, [block(0.5, 45)]).tip).toBe(gwei(45))
+  })
 
-    it('does not change the priority fee if above 30 gwei', async () => {
-      const gasCalculator = createGasCalculator(137)
-
-      const { maxPriorityFeePerGas } = await gasCalculator.calculateGas([
-        { baseFee: 8, gasUsedRatio: 0.07942918604838942, rewards: [45000000000] },
-        { baseFee: 8, gasUsedRatio: 0.990240614960509, rewards: [45000000000] },
-        { baseFee: 182, rewards: [] }
-      ])
-
-      expect(maxPriorityFeePerGas).toBe(gweiToHex(45))
-    })
+  it('tips the average of the busier percentile on an OP Stack chain', () => {
+    expect(calculate(10, [block(0.5, 1, 2), block(0.5, 1, 6)]).tip).toBe(gwei(4))
   })
 })

@@ -22,7 +22,7 @@ function amountHex(amount: bigint) {
   return `0x${amount.toString(16)}`
 }
 
-export function encodeErc20Transfer(to: string, amount: bigint) {
+function encodeErc20Transfer(to: string, amount: bigint) {
   const recipient = to.trim().toLowerCase().replace(/^0x/, '').padStart(64, '0')
   const value = amount.toString(16).padStart(64, '0')
 

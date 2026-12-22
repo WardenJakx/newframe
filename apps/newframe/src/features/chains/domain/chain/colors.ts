@@ -1,6 +1,6 @@
 import type { ColorwayPalette } from '../state/colors.ts'
 
-export const chainColors = {
+const chainColors = {
   mainnet: '#00d2be',
   testnet: '#ff9933',
   default: '#ff00ae',

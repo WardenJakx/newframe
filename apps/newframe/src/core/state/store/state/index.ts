@@ -50,7 +50,7 @@ const ViewSchema = z
   })
   .loose()
 
-export const CanonicalStateSchema = z
+const CanonicalStateSchema = z
   .object({
     main: MainSchema,
     operations: z.record(

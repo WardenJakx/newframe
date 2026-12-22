@@ -25,7 +25,6 @@
     "apps/newframe/dist/**/*",
     "apps/newframe/dist-preview/**/*",
     "apps/newframe/build/icons/**/*",
-    "apps/newframe/test/e2e/**/*",
     "apps/newframe-extension/dist/**/*",
     "apps/newframe-extension/.cache/**/*",
     "packages/ui/dist/**/*",
@@ -138,12 +137,11 @@
         "scripts/**/*.ts",
         "harness/**/*.ts",
         "packages/ui/scripts/**/*.ts",
-        "packages/ui/test/**/*.{ts,tsx}",
         "apps/newframe/*.{js,mjs,ts}",
         "apps/newframe/scripts/**/*.ts",
         "apps/newframe/src/**/*.{js,ts}",
         "apps/newframe/build/**/*.{js,ts}",
-        "apps/newframe/test/support/**/*.{ts,tsx}"
+        "apps/newframe/test/**/*.ts"
       ],
       "globals": {
         "AsyncDisposableStack": "readonly",
@@ -282,10 +280,8 @@
     {
       "files": [
         "packages/ui/src/**/*.tsx",
-        "packages/ui/test/**/*.tsx",
         "apps/newframe/src/renderer/**/*.{ts,tsx}",
         "apps/newframe/src/**/renderer/**/*.{ts,tsx}",
-        "apps/newframe/test/support/componentSetup.tsx",
         "apps/newframe-extension/src/**/*.{ts,tsx}"
       ],
       "rules": {
@@ -375,35 +371,7 @@
       "plugins": ["react"]
     },
     {
-      "files": [
-        "packages/ui/test/**/*.{ts,tsx}",
-        "apps/newframe/**/*.{test,spec}.{ts,tsx}",
-        "apps/newframe/**/*.test-support.{ts,tsx}",
-        "apps/newframe/**/*.test-fixture.{ts,tsx}",
-        "apps/newframe/test/support/**/*.{ts,tsx}",
-        "apps/newframe/**/__mocks__/**/*.ts"
-      ],
-      "globals": {
-        "afterAll": "readonly",
-        "afterEach": "readonly",
-        "beforeAll": "readonly",
-        "beforeEach": "readonly",
-        "describe": "readonly",
-        "expect": "readonly",
-        "it": "readonly",
-        "jest": "readonly",
-        "test": "readonly",
-        "xdescribe": "readonly",
-        "xit": "readonly",
-        "xtest": "readonly"
-      }
-    },
-    {
-      "files": [
-        "apps/newframe/src/renderer/**/*.{ts,tsx}",
-        "apps/newframe/src/**/renderer/**/*.{ts,tsx}",
-        "apps/newframe/test/support/componentSetup.tsx"
-      ],
+      "files": ["apps/newframe/src/renderer/**/*.{ts,tsx}", "apps/newframe/src/**/renderer/**/*.{ts,tsx}"],
       "globals": {
         "AsyncDisposableStack": "readonly",
         "DisposableStack": "readonly",
@@ -419,49 +387,6 @@
       "globals": {
         "process": "writable"
       }
-    },
-    {
-      "files": [
-        "apps/newframe/src/renderer/**/*.{test,spec}.{ts,tsx}",
-        "apps/newframe/src/**/renderer/**/*.{test,spec}.{ts,tsx}",
-        "apps/newframe/src/**/renderer/**/__mocks__/**/*.ts",
-        "apps/newframe/test/extension/**/*.{test,spec}.{ts,tsx}"
-      ],
-      "rules": {
-        "testing-library/await-async-events": [
-          "error",
-          {
-            "eventModule": "userEvent"
-          }
-        ],
-        "testing-library/await-async-queries": "error",
-        "testing-library/await-async-utils": "error",
-        "testing-library/no-await-sync-events": [
-          "error",
-          {
-            "eventModules": ["fire-event"]
-          }
-        ],
-        "testing-library/no-await-sync-queries": "error",
-        "testing-library/no-container": "error",
-        "testing-library/no-debugging-utils": "warn",
-        "testing-library/no-dom-import": ["error", "react"],
-        "testing-library/no-global-regexp-flag-in-query": "error",
-        "testing-library/no-manual-cleanup": "error",
-        "testing-library/no-node-access": "error",
-        "testing-library/no-promise-in-fire-event": "error",
-        "testing-library/no-render-in-lifecycle": "error",
-        "testing-library/no-unnecessary-act": "error",
-        "testing-library/no-wait-for-multiple-assertions": "error",
-        "testing-library/no-wait-for-side-effects": "error",
-        "testing-library/no-wait-for-snapshot": "error",
-        "testing-library/prefer-find-by": "error",
-        "testing-library/prefer-presence-queries": "error",
-        "testing-library/prefer-query-by-disappearance": "error",
-        "testing-library/prefer-screen-queries": "error",
-        "testing-library/render-result-naming-convention": "error"
-      },
-      "jsPlugins": ["eslint-plugin-testing-library"]
     },
     {
       "files": ["apps/newframe-extension/*.{js,mjs,ts}", "apps/newframe-extension/build.ts"],
@@ -552,32 +477,59 @@
       }
     },
     {
-      "files": ["**/*.{test,spec}.{ts,tsx}"],
+      "files": ["**/*.test.{ts,tsx}", "apps/newframe/test/**/*.ts"],
       "plugins": ["jest"],
       "rules": {
-        "jest/no-focused-tests": "warn",
-        "jest/valid-expect": "warn",
-        "jest/valid-describe-callback": "warn",
-        "jest/no-identical-title": "warn",
-        "jest/no-conditional-expect": "warn",
+        "no-script-url": "off",
+        "jest/no-focused-tests": "error",
+        "jest/valid-expect": "error",
+        "jest/valid-describe-callback": "error",
+        "jest/no-identical-title": "error",
+        "jest/no-conditional-expect": "error",
+        "no-restricted-globals": [
+          "error",
+          { "name": "setTimeout", "message": "Wait for the event itself: await tray.until(...) or a reply." },
+          { "name": "setInterval", "message": "Wait for the event itself: await tray.until(...) or a reply." }
+        ],
         "no-restricted-properties": [
-          "warn",
+          "error",
           {
-            "object": "test",
-            "property": "only",
-            "message": "Remove focused tests before committing so the full suite runs."
+            "object": "Bun",
+            "property": "sleep",
+            "message": "Wait for the event itself, not for time to pass."
           },
           {
-            "object": "it",
-            "property": "only",
-            "message": "Remove focused tests before committing so the full suite runs."
-          },
+            "object": "Date",
+            "property": "now",
+            "message": "Use a literal time, and setSystemTime to move it."
+          }
+        ],
+        "no-restricted-imports": [
+          "error",
           {
-            "object": "describe",
-            "property": "only",
-            "message": "Remove focused tests before committing so the full suite runs."
+            "paths": [
+              {
+                "name": "bun:test",
+                "importNames": ["mock", "spyOn", "jest", "vi"],
+                "message": "Do not replace our own parts. Drive the real core with startCore() from apps/newframe/test/core, or test a pure function."
+              }
+            ],
+            "patterns": [
+              {
+                "group": ["@testing-library/*", "@happy-dom/*", "react", "react-dom", "react-dom/*"],
+                "message": "Trays have no component tests; the visual harness judges them. See docs/testing.md."
+              }
+            ]
           }
         ]
+      }
+    },
+    {
+      "files": ["apps/newframe/test/core/**/*.ts"],
+      "rules": {
+        "no-empty-function": "off",
+        "no-restricted-imports": "off",
+        "no-restricted-properties": "off"
       }
     }
   ],

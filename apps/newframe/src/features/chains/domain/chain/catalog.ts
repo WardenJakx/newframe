@@ -208,7 +208,7 @@ export const BUILT_IN_CHAINS = Object.freeze(
     }
   )
 )
-export const BUILT_IN_CHAIN_ICON_URLS: Readonly<Record<number, string>> = Object.freeze(
+const BUILT_IN_CHAIN_ICON_URLS: Readonly<Record<number, string>> = Object.freeze(
   Object.fromEntries(BUILT_IN_CHAINS.map(({ id, icon }) => [id, icon]))
 )
 

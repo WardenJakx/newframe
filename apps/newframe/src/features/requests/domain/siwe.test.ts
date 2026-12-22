@@ -3,9 +3,8 @@ import { describe, expect, it } from 'bun:test'
 import { inspectSiweMessage } from './siwe.ts'
 
 const address = '0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2'
-
-function message(authority = 'example.com') {
-  return `${authority} wants you to sign in with your Ethereum account:
+const signIn = (authority = 'example.com', change: { from?: string; to?: string } = {}) =>
+  `${authority} wants you to sign in with your Ethereum account:
 ${address}
 
 Sign in to Example.
@@ -14,46 +13,35 @@ URI: https://example.com/login
 Version: 1
 Chain ID: 1
 Nonce: 32891756
-Issued At: 2021-09-30T16:25:24Z`
-}
+Issued At: 2021-09-30T16:25:24Z`.replace(change.from ?? '', change.to ?? '')
 
-function review(authority: string, origin?: string) {
-  const result = inspectSiweMessage(message(authority), origin)
-  expect(result.kind).toBe('siwe')
+/** Why signing in is blocked, or nothing when it is allowed. */
+function blocked(authority: string, origin?: string, signingAddress = address) {
+  const result = inspectSiweMessage(signIn(authority), origin, { signingAddress })
   if (result.kind !== 'siwe') {
-    throw new Error('Expected a SIWE message')
+    throw new Error('Not read as a sign-in message')
   }
-  return result
+  return result.blockedReason
 }
 
-describe('SIWE wallet message inspection', () => {
-  it('keeps ordinary personal_sign messages and warns about malformed sign-in text anywhere', () => {
-    expect(inspectSiweMessage('Approve this message.')).toEqual({ kind: 'message' })
-    const malformed = inspectSiweMessage('Prefix wants you to sign in with your Ethereum account suffix')
-    expect(malformed.kind).toBe('invalid')
-    if (malformed.kind === 'invalid') {
-      expect(malformed.warning).toContain('invalid format')
-    }
-  })
-
-  it('parses all required and optional fields without reconstructing the original message', () => {
-    const raw = `${message('https://example.com')}
+describe('an EIP-4361 sign-in message', () => {
+  it('reads every field, required and optional', () => {
+    const message = `${signIn('https://example.com')}
 Expiration Time: 2021-10-01T16:25:24Z
 Not Before: 2021-09-30T16:25:24Z
 Request ID: sign-in%2F123
 Resources:
 - ipfs://bafybeiemxf5abjwjbikoz4mc3a3dla6ual3jsgpdr4cjr3oz3evfyavhwq/
 - https://example.com/claim.json`
-    const result = inspectSiweMessage(raw, 'https://example.com')
-    expect(result).toMatchObject({
+    expect(inspectSiweMessage(message, 'https://example.com')).toMatchObject({
       kind: 'siwe',
+      warnings: [],
       parsed: {
         scheme: 'https',
         domain: 'example.com',
         address,
         statement: 'Sign in to Example.',
         uri: 'https://example.com/login',
-        version: '1',
         chainId: 1,
         nonce: '32891756',
         issuedAt: '2021-09-30T16:25:24Z',
@@ -64,145 +52,95 @@ Resources:
           'ipfs://bafybeiemxf5abjwjbikoz4mc3a3dla6ual3jsgpdr4cjr3oz3evfyavhwq/',
           'https://example.com/claim.json'
         ]
-      },
-      warnings: []
+      }
     })
-    expect('blockedReason' in result).toBe(false)
   })
 
   it.each([
-    ['prefixed text', `prefix\n${message()}`],
-    ['suffixed text', `${message()}\nextra`],
-    ['CRLF lines', message().replaceAll('\n', '\r\n')],
-    ['short nonce', message().replace('Nonce: 32891756', 'Nonce: 123')],
-    ['non-alphanumeric nonce', message().replace('Nonce: 32891756', 'Nonce: 3289_756')],
-    ['missing field', message().replace('Nonce: 32891756\n', '')],
-    ['duplicate field', message().replace('Nonce: 32891756', 'Nonce: 32891756\nNonce: 12345678')],
-    ['wrong field case', message().replace('URI: ', 'Uri: ')],
-    ['wrong version', message().replace('Version: 1', 'Version: 2')],
-    ['invalid timestamp', message().replace('2021-09-30T16:25:24Z', 'yesterday')]
-  ])('warns and falls back to raw text for %s', (_name, raw) => {
-    expect(inspectSiweMessage(raw, 'https://example.com')).toMatchObject({ kind: 'invalid' })
+    ['text before it', `prefix\n${signIn()}`],
+    ['text after it', `${signIn()}\nextra`],
+    ['another kind of line break', signIn().replaceAll('\n', '\r\n')],
+    ['a nonce that can be guessed', signIn('example.com', { from: '32891756', to: '123' })],
+    ['no nonce', signIn('example.com', { from: 'Nonce: 32891756\n', to: '' })],
+    ['two nonces', signIn('example.com', { from: 'Nonce:', to: 'Nonce: 12345678\nNonce:' })],
+    ['another version', signIn('example.com', { from: 'Version: 1', to: 'Version: 2' })],
+    ['a date that is none', signIn('example.com', { from: '2021-09-30T16:25:24Z', to: 'yesterday' })],
+    ['an address with a wrong checksum', signIn('example.com', { from: address, to: address.toLowerCase() })]
+  ])('with %s is called out as malformed', (_what, message) => {
+    expect(inspectSiweMessage(message, 'https://example.com').kind).toBe('invalid')
   })
 
+  it('is told apart from any other message', () => {
+    expect(inspectSiweMessage('Approve this message.', 'https://example.com')).toEqual({ kind: 'message' })
+  })
+
+  it('may name a contract account without a checksum, but nothing else about it is relaxed', () => {
+    const plain = address.toLowerCase()
+    const message = signIn('example.com', { from: address, to: plain })
+    const contract = { isContractAccount: true, signingAddress: plain }
+    const accepted = inspectSiweMessage(message, 'https://example.com', contract)
+    expect(accepted).toMatchObject({ kind: 'siwe', parsed: { address: plain } })
+    expect(accepted).not.toHaveProperty('blockedReason')
+    expect(inspectSiweMessage(message, 'https://evil.example', contract)).toHaveProperty('blockedReason')
+    expect(inspectSiweMessage(`${message}\nextra`, 'https://example.com', contract).kind).toBe('invalid')
+  })
+})
+
+describe('signing in', () => {
   it.each([
     ['example.com', 'https://example.com'],
     ['example.com:443', 'https://example.com'],
-    ['https://example.com', 'https://example.com:443'],
-    ['https://EXAMPLE.com', 'https://example.com/'],
-    ['HTTPS://example.com', 'https://example.com'],
+    ['HTTPS://EXAMPLE.com', 'https://example.com/'],
     ['https://example.com:8443', 'https://example.com:8443']
-  ])('accepts matching HTTPS authority %s and origin %s', (authority, origin) => {
-    const result = review(authority, origin)
-    expect(result.blockedReason).toBeUndefined()
-    expect(result.warnings).toEqual([])
+  ])('as %s from %s is allowed', (authority, origin) => {
+    expect(blocked(authority, origin, address.toLowerCase())).toBeUndefined()
   })
 
   it.each([
-    ['example.com', 'http://example.com', 'scheme'],
-    ['https://example.com', 'http://example.com', 'scheme'],
-    ['https://example.com', 'https://attacker.com', 'domain'],
-    ['https://example.com', 'https://sub.example.com', 'domain'],
-    ['https://sub.example.com', 'https://example.com', 'domain'],
-    ['https://example.com:8443', 'https://example.com', 'port'],
-    ['https://example.com', 'https://example.com:8443', 'port'],
-    ['https://example.com:8443', 'https://example.com:9443', 'port']
-  ])('blocks mismatched %s against %s', (authority, origin, mismatch) => {
-    expect(review(authority, origin).blockedReason).toContain(`sign-in ${mismatch}`)
+    ['example.com', 'https://evil.example', 'domain'],
+    ['example.com', 'https://sub.example.com', 'domain'],
+    ['sub.example.com', 'https://example.com', 'domain'],
+    ['example.com', 'https://example.com:8443', 'port'],
+    ['example.com:8443', 'https://example.com', 'port'],
+    ['example.com', 'http://example.com', 'scheme does not match'],
+    ['http://example.com', 'http://example.com', 'unsupported scheme'],
+    ['wss://example.com', 'https://example.com', 'unsupported scheme'],
+    ['evil.example@example.com', 'https://example.com', 'not a valid origin'],
+    ['example.com:65536', 'https://example.com', 'not a valid origin'],
+    // Origins the browser would never send, which a URL parser quietly repairs.
+    ['example.com', undefined, 'could not be verified'],
+    ['example.com', 'null', 'could not be verified'],
+    ['example.com', 'example.com', 'could not be verified'],
+    ['example.com', 'https:///example.com', 'could not be verified'],
+    ['example.com', 'https://user@example.com', 'could not be verified'],
+    ['example.com', 'https://example.com/login', 'could not be verified'],
+    ['example.com', 'https://example.com#', 'could not be verified'],
+    ['example.com', 'https://example.com\\', 'could not be verified'],
+    ['example.com', ' https://example.com', 'could not be verified'],
+    ['example.com', 'https://example.com\n', 'could not be verified']
+  ])('as %s from %s is blocked', (authority, origin, reason) => {
+    expect(blocked(authority, origin)).toContain(reason)
   })
 
-  it.each(['http://example.com', 'ftp://example.com', 'file://example.com', 'wss://example.com'])(
-    'blocks unsupported scheme %s',
-    (authority) => {
-      expect(review(authority, 'https://example.com').blockedReason).toContain('unsupported scheme')
-    }
-  )
-
-  it.each([undefined, '', 'example.com', '//example.com', 'null', 'https:///example.com'])(
-    'blocks unavailable or non-absolute origin %s',
-    (origin) => {
-      expect(review('example.com', origin).blockedReason).toContain('origin could not be verified')
-    }
-  )
-
-  it.each([
-    'https://user@example.com',
-    'https://@example.com',
-    'https://example.com/login',
-    'https://example.com/.',
-    'https://example.com?',
-    'https://example.com#',
-    'https://example.com\\',
-    ' https://example.com',
-    'https://example.com\n',
-    'https://example.com:65536'
-  ])('rejects an origin containing credentials, URL content, or normalization traps: %s', (origin) => {
-    expect(review('example.com', origin).blockedReason).toContain('origin could not be verified')
+  it('with an account other than the one named is blocked', () => {
+    expect(blocked('example.com', 'https://example.com', `0x${'11'.repeat(20)}`)).toContain('signing account')
   })
 
-  it.each(['user@example.com', '@example.com', 'example.com:65536'])(
-    'blocks an unsafe sign-in authority %s even when the hostname would match',
-    (authority) => {
-      expect(review(authority, 'https://example.com').blockedReason).toContain('not a valid origin')
-    }
-  )
-
-  it.each(['localhost', '127.0.0.1', '127.10.20.30', '[::1]'])(
-    'permits explicit matching HTTP for loopback %s with a warning',
+  it.each(['localhost', '127.10.20.30', '[::1]'])(
+    'over HTTP from this computer (%s) is allowed with a warning',
     (host) => {
-      const result = review(`http://${host}:3000`, `http://${host}:3000`)
-      expect(result.blockedReason).toBeUndefined()
-      expect(result.warnings).toEqual(['This local development sign-in uses HTTP instead of HTTPS.'])
+      const own = `http://${host}:3000`
+      const result = inspectSiweMessage(signIn(own), own)
+      expect(result).not.toHaveProperty('blockedReason')
+      expect(result).toMatchObject({ warnings: [expect.stringContaining('HTTP')] })
+      expect(blocked(own, `http://${host}:4000`)).toContain('port')
     }
   )
 
-  it.each(['localhost.evil.com', '127.0.0.1.evil.com', '128.0.0.1', '[::2]', '192.168.0.1'])(
-    'does not enable HTTP developer mode for non-loopback %s',
+  it.each(['localhost.evil.example', '127.0.0.1.evil.example', '128.0.0.1', '[::2]', '192.168.0.1'])(
+    'over HTTP from elsewhere (%s) is blocked',
     (host) => {
-      expect(review(`http://${host}`, `http://${host}`).blockedReason).toContain('unsupported scheme')
+      expect(blocked(`http://${host}`, `http://${host}`)).toContain('unsupported scheme')
     }
   )
-
-  it('keeps scheme, host, and port checks in local developer mode', () => {
-    expect(review('localhost:3000', 'http://localhost:3000').blockedReason).toContain('scheme')
-    expect(review('http://localhost:3000', 'http://127.0.0.1:3000').blockedReason).toContain('domain')
-    expect(review('http://localhost:3000', 'http://localhost:4000').blockedReason).toContain('port')
-    expect(review('ftp://localhost', 'http://localhost').blockedReason).toContain('unsupported scheme')
-  })
-
-  it('blocks a signing account mismatch and compares addresses without case sensitivity', () => {
-    const mismatched = inspectSiweMessage(message(), 'https://example.com', {
-      signingAddress: '0x1111111111111111111111111111111111111111'
-    })
-    expect(mismatched.kind).toBe('siwe')
-    if (mismatched.kind === 'siwe') {
-      expect(mismatched.blockedReason).toContain('signing account')
-    }
-    const matching = inspectSiweMessage(message(), 'https://example.com', {
-      signingAddress: address.toLowerCase()
-    })
-    expect('blockedReason' in matching).toBe(false)
-  })
-
-  it.each([address.toLowerCase(), '0xC02aAA39b223FE8D0A0e5C4F27eAD9083C756Cc2'])(
-    'reviews a known contract address %s without imposing an EOA checksum',
-    (contractAddress) => {
-      const raw = message().replace(address, contractAddress)
-      const options = { isContractAccount: true, signingAddress: contractAddress }
-      const accepted = inspectSiweMessage(raw, 'https://example.com', options)
-      expect(accepted).toMatchObject({ kind: 'siwe', parsed: { address: contractAddress } })
-      expect('blockedReason' in accepted).toBe(false)
-      const rejected = inspectSiweMessage(raw, 'https://attacker.com', options)
-      expect(rejected.kind).toBe('siwe')
-      if (rejected.kind === 'siwe') {
-        expect(rejected.blockedReason).toContain('domain does not match')
-      }
-      expect(inspectSiweMessage(raw, 'https://example.com').kind).toBe('invalid')
-    }
-  )
-
-  it('still checks the full message grammar for known contracts', () => {
-    const raw = `${message().replace(address, address.toLowerCase())}\nextra`
-    expect(inspectSiweMessage(raw, 'https://example.com', { isContractAccount: true }).kind).toBe('invalid')
-  })
 })

@@ -62,7 +62,7 @@ export interface NameResolutionService {
   reverseLookup(address: string): Promise<string>
 }
 
-export function createNameResolutionService(
+function createNameResolutionService(
   providerSource: NameResolutionProviderPort | (() => NameResolutionProviderPort)
 ): NameResolutionService {
   const events = new EventEmitter()

@@ -166,7 +166,7 @@ const requestOverlayRecipe = cva({
   base: { position: 'absolute', inset: 0, zIndex: 'overlay', background: 'bg.primary' }
 })
 
-export function Panel(props: PanelProps) {
+function Panel(props: PanelProps) {
   const [accountSelectorOpen, setAccountSelectorOpen] = useState(false)
   const biometricRuntime = props.biometricRuntime ?? DEFAULT_BIOMETRIC_RUNTIME
   const [state, setPanelState] = useState<PanelState>({

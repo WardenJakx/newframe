@@ -28,7 +28,7 @@ function isValidOriginName(origin: string) {
   return origin === origin.replace(/[^0-9a-z/:.[\]-]/gi, '')
 }
 
-export function normalizeRequestChainId(chainId: unknown) {
+function normalizeRequestChainId(chainId: unknown) {
   const value: unknown = Array.isArray(chainId) ? chainId[0] : chainId
 
   if (typeof value === 'number' && Number.isInteger(value)) {
