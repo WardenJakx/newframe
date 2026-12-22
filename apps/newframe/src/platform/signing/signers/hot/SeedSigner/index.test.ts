@@ -47,7 +47,7 @@ describe('Seed signer', () => {
   })
 
   test('rejects invalid phrases', async () => {
-    expect(
+    await expect(
       callbackResult((done) =>
         hot.createFromPhrase(vault, { add: () => {}, exists: () => false }, 'invalid', '', done)
       )
@@ -158,7 +158,7 @@ describe('Seed signer', () => {
       )
       expect(signed).toBe(expected)
     }
-    expect(
+    await expect(
       callbackResult((done) =>
         fixed.signTransaction(0, { ...rawTx, chainId: '', gasFeesSource: GasFeesSource.Dapp }, done)
       )

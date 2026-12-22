@@ -15,7 +15,9 @@ it('routes reads to the selected chain and rejects write methods', async () => {
     target: { type: 'ethereum', id: 100 },
     payload: { method: 'eth_call', params: [{ data: '0xab' }, '0x123'] }
   })
-  expect(rpc.request(100, 'eth_sendTransaction' as never, [])).rejects.toThrow('Invalid Safe simulation read')
+  await expect(rpc.request(100, 'eth_sendTransaction' as never, [])).rejects.toThrow(
+    'Invalid Safe simulation read'
+  )
   expect(sent).toHaveLength(1)
   rpc.dispose()
 })
@@ -28,7 +30,7 @@ it('settles reads when the RPC times out or the caller aborts', async () => {
     if (reason === 'abort') {
       controller.abort(new Error('Cancelled'))
     }
-    expect(pending).rejects.toThrow(reason === 'timeout' ? 'timed out' : 'Cancelled')
+    await expect(pending).rejects.toThrow(reason === 'timeout' ? 'timed out' : 'Cancelled')
     rpc.dispose()
   }
 })
@@ -58,7 +60,7 @@ it('pins metadata calls and rejects write methods through the metadata compatibi
     )
   await request('eth_call')
   expect(methods[0]).toMatchObject({ payload: { params: [{ data: '0x' }, '0x77'] }, target: { id: 10 } })
-  expect(request('eth_sendTransaction')).rejects.toThrow('Unsupported token metadata read')
+  await expect(request('eth_sendTransaction')).rejects.toThrow('Unsupported token metadata read')
   rpc.dispose()
 })
 
@@ -68,7 +70,7 @@ it('names the unsupported method when the RPC lacks it', async () => {
       callback({ id: payload.id, jsonrpc: '2.0', error: { code: -32601, message: 'Method not found' } })
     }
   })
-  expect(rpc.request(999, 'eth_simulateV1', [])).rejects.toThrow(
+  await expect(rpc.request(999, 'eth_simulateV1', [])).rejects.toThrow(
     "This network's RPC does not support eth_simulateV1"
   )
   rpc.dispose()

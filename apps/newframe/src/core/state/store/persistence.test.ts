@@ -139,7 +139,7 @@ describe('canonical persistence lifecycle', () => {
     const { scheduler, service, storage, store } = createTestRuntime()
 
     expect(scheduler.activeTasks).toBe(0)
-    expect(service.start()).resolves.toBeUndefined()
+    await expect(service.start()).resolves.toBeUndefined()
     expect({
       started: service.started,
       intervals: scheduler.intervals,
@@ -758,7 +758,7 @@ describe('canonical persistence failure boundaries', () => {
     const corrupt = envelope({ main: { lattice: 'not-an-object' } })
     const runtime = createTestRuntime([[storageKey, corrupt]])
 
-    expect(runtime.service.start()).rejects.toBeInstanceOf(CanonicalStatePersistenceError)
+    await expect(runtime.service.start()).rejects.toBeInstanceOf(CanonicalStatePersistenceError)
 
     expect([...runtime.storage.values.entries()]).toEqual([[`${storageKey}.invalid.1234`, corrupt]])
     runtime.adapter.setItem(CANONICAL_STATE_STORAGE_NAME, {
@@ -773,7 +773,7 @@ describe('canonical persistence failure boundaries', () => {
     const corrupt = envelope({ main: { lattice: 'not-an-object' } }, PERSISTENCE_VERSION - 1)
     const runtime = createTestRuntime([[storageKey, corrupt]])
 
-    expect(runtime.service.start()).rejects.toThrow('could not be migrated')
+    await expect(runtime.service.start()).rejects.toThrow('could not be migrated')
 
     expect([...runtime.storage.values.entries()]).toEqual([[`${storageKey}.invalid.1234`, corrupt]])
   })
@@ -782,7 +782,7 @@ describe('canonical persistence failure boundaries', () => {
     const future = envelope({ main: {} }, PERSISTENCE_VERSION + 1)
     const runtime = createTestRuntime([[storageKey, future]])
 
-    expect(runtime.service.start()).rejects.toThrow('created by a newer Newframe version')
+    await expect(runtime.service.start()).rejects.toThrow('created by a newer Newframe version')
     runtime.adapter.setItem(CANONICAL_STATE_STORAGE_NAME, {
       state: { main: { currentAccount: 'downgrade' } },
       version: PERSISTENCE_VERSION

@@ -27,7 +27,7 @@ it('reveals a contract identity through its graph-owned provider proxy', async (
   proxy.start()
   await new Promise<void>((resolve) => proxy.once('connect', resolve))
 
-  expect(reveal.identity('0x1111111111111111111111111111111111111111', 10)).resolves.toEqual({
+  await expect(reveal.identity('0x1111111111111111111111111111111111111111', 10)).resolves.toEqual({
     ens: 'vault.eth',
     type: 'contract'
   })

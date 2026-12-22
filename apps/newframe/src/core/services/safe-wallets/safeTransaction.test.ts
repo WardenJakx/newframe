@@ -322,7 +322,7 @@ it('requires a fresh reviewed executor transaction after execution fails', async
     test.context,
     'execute-failed'
   )
-  expect(failedExecution).rejects.toThrow('Executor rejected transaction.')
+  await expect(failedExecution).rejects.toThrow('Executor rejected transaction.')
   await failedExecution.catch(() => undefined)
   expect(test.store.getState().main.accounts[safe].safe!['1'].pending![0].local?.execution.status).toBe(
     'failed'
@@ -376,8 +376,8 @@ it('refuses new work after disposal and suppresses notification when an in-fligh
   expect(test.service.approve(test.command(0, 'approve-after-disposal'), test.context)).toBeFalse()
   expect(() => test.service.removeUnsigned(test.query)).toThrow('unavailable')
   test.service.cleanupUnsigned(new Set())
-  expect(test.service.prepareExecution(test.query, executorId)).rejects.toThrow('unavailable')
-  expect(
+  await expect(test.service.prepareExecution(test.query, executorId)).rejects.toThrow('unavailable')
+  await expect(
     test.service.execute(test.query, executorId, undefined, test.context, 'execute-after-disposal')
   ).rejects.toThrow('unavailable')
   expect(() => test.service.status(test.query)).toThrow('unavailable')
@@ -415,7 +415,7 @@ it('refuses execution when onchain state changes after review', async () => {
   await until(() => test.service.status(test.query).status === 'ready')
   await test.service.prepareExecution(test.query, owners[0].address.toLowerCase())
   test.setNonce('1')
-  expect(
+  await expect(
     test.service.execute(
       test.query,
       owners[0].address.toLowerCase(),
@@ -526,7 +526,7 @@ it('does not let a late preparation replace a submitted execution', async () => 
   const hash = await test.service.execute(test.query, executorId, undefined, test.context, 'execute-1')
 
   late.resolve()
-  expect(latePreparation).rejects.toThrow('changed during preparation')
+  await expect(latePreparation).rejects.toThrow('changed during preparation')
   await latePreparation.catch(() => undefined)
   expect(test.store.getState().main.accounts[safe].safe!['1'].pending![0].local?.execution).toMatchObject({
     status: 'submitted',

@@ -70,7 +70,7 @@ it('downloads and returns a persistable base64 image payload', async () => {
 it('stops reading an image that exceeds the limit without a Content-Length header', async () => {
   mockFetch.mockResolvedValue(createResponse(Buffer.alloc(1024 * 1024 + 1), 'image/png', true, ''))
 
-  expect(downloadImage('https://cdn.example/large.png')).rejects.toThrow('Image is too large')
+  await expect(downloadImage('https://cdn.example/large.png')).rejects.toThrow('Image is too large')
 })
 
 it('decodes and validates embedded Firefox favicon data', async () => {
@@ -85,12 +85,12 @@ it('decodes and validates embedded Firefox favicon data', async () => {
   expect(mockFetch).not.toHaveBeenCalled()
 })
 
-it('rejects malformed and oversized embedded images', () => {
-  expect(downloadImage('data:image/png;base64,not_base64')).rejects.toThrow('Invalid embedded image')
-  expect(downloadImage('data:text/html;base64,PGgxPm5vcGU8L2gxPg==')).rejects.toThrow(
+it('rejects malformed and oversized embedded images', async () => {
+  await expect(downloadImage('data:image/png;base64,not_base64')).rejects.toThrow('Invalid embedded image')
+  await expect(downloadImage('data:text/html;base64,PGgxPm5vcGU8L2gxPg==')).rejects.toThrow(
     'Invalid embedded image'
   )
-  expect(
+  await expect(
     downloadImage(`data:image/png;base64,${Buffer.alloc(1024 * 1024 + 1).toString('base64')}`)
   ).rejects.toThrow('Invalid embedded image')
 })
@@ -113,8 +113,8 @@ it('deduplicates concurrent downloads for the same URL', async () => {
 })
 
 it('rejects non-HTTPS and local image URLs', async () => {
-  expect(downloadImage('ipfs://bafybeihash/icon.png')).rejects.toThrow('Image URL must use HTTPS')
-  expect(downloadImage('https://localhost/usdc.png')).rejects.toThrow(
+  await expect(downloadImage('ipfs://bafybeihash/icon.png')).rejects.toThrow('Image URL must use HTTPS')
+  await expect(downloadImage('https://localhost/usdc.png')).rejects.toThrow(
     'Image URL cannot target local hostnames'
   )
   expect(mockFetch).not.toHaveBeenCalled()
@@ -123,13 +123,13 @@ it('rejects non-HTTPS and local image URLs', async () => {
 it('rejects unsupported image MIME types', async () => {
   mockFetch.mockResolvedValue(createResponse(Buffer.from('<html></html>'), 'text/html'))
 
-  expect(downloadImage('https://cdn.example/not-an-image')).rejects.toThrow('Unsupported image type')
+  await expect(downloadImage('https://cdn.example/not-an-image')).rejects.toThrow('Unsupported image type')
 })
 
 it('rejects redirects to private image URLs', async () => {
   mockFetch.mockResolvedValue(createRedirect('https://127.0.0.1/usdc.png'))
 
-  expect(downloadImage('https://cdn.example/usdc.png')).rejects.toThrow(
+  await expect(downloadImage('https://cdn.example/usdc.png')).rejects.toThrow(
     'Image URL cannot target private addresses'
   )
   expect(mockFetch).toHaveBeenCalledTimes(1)

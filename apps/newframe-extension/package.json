@@ -10,8 +10,8 @@
   "main": "src",
   "scripts": {
     "test": "bun test && bun run lint",
-    "lint": "cd ../.. && oxlint apps/newframe-extension --report-unused-disable-directives-severity=error",
-    "lint:fix": "cd ../.. && oxlint --fix apps/newframe-extension --report-unused-disable-directives-severity=error",
+    "lint": "cd ../.. && bun lint --no-script apps/newframe-extension --report-unused-disable-directives-severity=error",
+    "lint:fix": "cd ../.. && bun lint --no-script --fix apps/newframe-extension --report-unused-disable-directives-severity=error",
     "format": "bun fmt .",
     "styles:generate": "panda codegen --clean && panda",
     "ui:build": "bun --cwd ../../packages/ui build",

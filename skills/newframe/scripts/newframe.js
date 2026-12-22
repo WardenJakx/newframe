@@ -143,7 +143,6 @@ function share(_opts) {
     });
   };
 }
-var distinctUnsetMarker = Symbol();
 function behaviorSubject(initialValue) {
   let value = initialValue;
   const observerList = [];
@@ -419,7 +418,6 @@ function transformResult(response, transformer) {
     throw new TransformResultError;
   return result;
 }
-var trackedSymbol = Symbol();
 
 // node_modules/.bun/@trpc+client@11.19.0+18c69e608cdf50e2/node_modules/@trpc/client/dist/TRPCClientError-CxFRO7Js.mjs
 function isTRPCClientError(cause) {
@@ -1018,6 +1016,7 @@ function isDesktopClientError(error) {
 
 // node_modules/.bun/zod@4.4.3/node_modules/zod/v4/core/core.js
 var _a;
+// @__NO_SIDE_EFFECTS__
 function $constructor(name, initializer, params) {
   function init(inst, def) {
     if (!inst._zod) {
@@ -1070,8 +1069,6 @@ function $constructor(name, initializer, params) {
   Object.defineProperty(_, "name", { value: name });
   return _;
 }
-var $brand = Symbol("zod_brand");
-
 class $ZodAsyncError extends Error {
   constructor() {
     super(`Encountered Promise during synchronous parse. Use .parseAsync() instead.`);
@@ -1256,7 +1253,7 @@ var NUMBER_FORMAT_RANGES = {
   safeint: [Number.MIN_SAFE_INTEGER, Number.MAX_SAFE_INTEGER],
   int32: [-2147483648, 2147483647],
   uint32: [0, 4294967295],
-  float32: [-340282346638528860000000000000000000000, 340282346638528860000000000000000000000],
+  float32: [-3.4028234663852886e38, 3.4028234663852886e38],
   float64: [-Number.MAX_VALUE, Number.MAX_VALUE]
 };
 function pick(schema, mask) {
@@ -3787,9 +3784,6 @@ function handleRefineResult(result, payload, input, inst) {
 }
 // node_modules/.bun/zod@4.4.3/node_modules/zod/v4/core/registries.js
 var _a2;
-var $output = Symbol("ZodOutput");
-var $input = Symbol("ZodInput");
-
 class $ZodRegistry {
   constructor() {
     this._map = new WeakMap;
@@ -3836,12 +3830,14 @@ function registry() {
 (_a2 = globalThis).__zod_globalRegistry ?? (_a2.__zod_globalRegistry = registry());
 var globalRegistry = globalThis.__zod_globalRegistry;
 // node_modules/.bun/zod@4.4.3/node_modules/zod/v4/core/api.js
+// @__NO_SIDE_EFFECTS__
 function _string(Class, params) {
   return new Class({
     type: "string",
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _email(Class, params) {
   return new Class({
     type: "string",
@@ -3851,6 +3847,7 @@ function _email(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _guid(Class, params) {
   return new Class({
     type: "string",
@@ -3860,6 +3857,7 @@ function _guid(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _uuid(Class, params) {
   return new Class({
     type: "string",
@@ -3869,6 +3867,7 @@ function _uuid(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _uuidv4(Class, params) {
   return new Class({
     type: "string",
@@ -3879,6 +3878,7 @@ function _uuidv4(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _uuidv6(Class, params) {
   return new Class({
     type: "string",
@@ -3889,6 +3889,7 @@ function _uuidv6(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _uuidv7(Class, params) {
   return new Class({
     type: "string",
@@ -3899,6 +3900,7 @@ function _uuidv7(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _url(Class, params) {
   return new Class({
     type: "string",
@@ -3908,6 +3910,7 @@ function _url(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _emoji2(Class, params) {
   return new Class({
     type: "string",
@@ -3917,6 +3920,7 @@ function _emoji2(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _nanoid(Class, params) {
   return new Class({
     type: "string",
@@ -3926,6 +3930,7 @@ function _nanoid(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _cuid(Class, params) {
   return new Class({
     type: "string",
@@ -3935,6 +3940,7 @@ function _cuid(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _cuid2(Class, params) {
   return new Class({
     type: "string",
@@ -3944,6 +3950,7 @@ function _cuid2(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _ulid(Class, params) {
   return new Class({
     type: "string",
@@ -3953,6 +3960,7 @@ function _ulid(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _xid(Class, params) {
   return new Class({
     type: "string",
@@ -3962,6 +3970,7 @@ function _xid(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _ksuid(Class, params) {
   return new Class({
     type: "string",
@@ -3971,6 +3980,7 @@ function _ksuid(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _ipv4(Class, params) {
   return new Class({
     type: "string",
@@ -3980,6 +3990,7 @@ function _ipv4(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _ipv6(Class, params) {
   return new Class({
     type: "string",
@@ -3989,6 +4000,7 @@ function _ipv6(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _cidrv4(Class, params) {
   return new Class({
     type: "string",
@@ -3998,6 +4010,7 @@ function _cidrv4(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _cidrv6(Class, params) {
   return new Class({
     type: "string",
@@ -4007,6 +4020,7 @@ function _cidrv6(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _base64(Class, params) {
   return new Class({
     type: "string",
@@ -4016,6 +4030,7 @@ function _base64(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _base64url(Class, params) {
   return new Class({
     type: "string",
@@ -4025,6 +4040,7 @@ function _base64url(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _e164(Class, params) {
   return new Class({
     type: "string",
@@ -4034,6 +4050,7 @@ function _e164(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _jwt(Class, params) {
   return new Class({
     type: "string",
@@ -4043,6 +4060,7 @@ function _jwt(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _isoDateTime(Class, params) {
   return new Class({
     type: "string",
@@ -4054,6 +4072,7 @@ function _isoDateTime(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _isoDate(Class, params) {
   return new Class({
     type: "string",
@@ -4062,6 +4081,7 @@ function _isoDate(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _isoTime(Class, params) {
   return new Class({
     type: "string",
@@ -4071,6 +4091,7 @@ function _isoTime(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _isoDuration(Class, params) {
   return new Class({
     type: "string",
@@ -4079,6 +4100,7 @@ function _isoDuration(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _number(Class, params) {
   return new Class({
     type: "number",
@@ -4086,6 +4108,7 @@ function _number(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _int(Class, params) {
   return new Class({
     type: "number",
@@ -4095,29 +4118,34 @@ function _int(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _boolean(Class, params) {
   return new Class({
     type: "boolean",
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _null2(Class, params) {
   return new Class({
     type: "null",
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _unknown(Class) {
   return new Class({
     type: "unknown"
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _never(Class, params) {
   return new Class({
     type: "never",
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _lt(value, params) {
   return new $ZodCheckLessThan({
     check: "less_than",
@@ -4126,6 +4154,7 @@ function _lt(value, params) {
     inclusive: false
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _lte(value, params) {
   return new $ZodCheckLessThan({
     check: "less_than",
@@ -4134,6 +4163,7 @@ function _lte(value, params) {
     inclusive: true
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _gt(value, params) {
   return new $ZodCheckGreaterThan({
     check: "greater_than",
@@ -4142,6 +4172,7 @@ function _gt(value, params) {
     inclusive: false
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _gte(value, params) {
   return new $ZodCheckGreaterThan({
     check: "greater_than",
@@ -4150,6 +4181,7 @@ function _gte(value, params) {
     inclusive: true
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _multipleOf(value, params) {
   return new $ZodCheckMultipleOf({
     check: "multiple_of",
@@ -4157,6 +4189,7 @@ function _multipleOf(value, params) {
     value
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _maxLength(maximum, params) {
   const ch = new $ZodCheckMaxLength({
     check: "max_length",
@@ -4165,6 +4198,7 @@ function _maxLength(maximum, params) {
   });
   return ch;
 }
+// @__NO_SIDE_EFFECTS__
 function _minLength(minimum, params) {
   return new $ZodCheckMinLength({
     check: "min_length",
@@ -4172,6 +4206,7 @@ function _minLength(minimum, params) {
     minimum
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _length(length, params) {
   return new $ZodCheckLengthEquals({
     check: "length_equals",
@@ -4179,6 +4214,7 @@ function _length(length, params) {
     length
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _regex(pattern, params) {
   return new $ZodCheckRegex({
     check: "string_format",
@@ -4187,6 +4223,7 @@ function _regex(pattern, params) {
     pattern
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _lowercase(params) {
   return new $ZodCheckLowerCase({
     check: "string_format",
@@ -4194,6 +4231,7 @@ function _lowercase(params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _uppercase(params) {
   return new $ZodCheckUpperCase({
     check: "string_format",
@@ -4201,6 +4239,7 @@ function _uppercase(params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _includes(includes, params) {
   return new $ZodCheckIncludes({
     check: "string_format",
@@ -4209,6 +4248,7 @@ function _includes(includes, params) {
     includes
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _startsWith(prefix, params) {
   return new $ZodCheckStartsWith({
     check: "string_format",
@@ -4217,6 +4257,7 @@ function _startsWith(prefix, params) {
     prefix
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _endsWith(suffix, params) {
   return new $ZodCheckEndsWith({
     check: "string_format",
@@ -4225,27 +4266,34 @@ function _endsWith(suffix, params) {
     suffix
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _overwrite(tx) {
   return new $ZodCheckOverwrite({
     check: "overwrite",
     tx
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _normalize(form) {
   return _overwrite((input) => input.normalize(form));
 }
+// @__NO_SIDE_EFFECTS__
 function _trim() {
   return _overwrite((input) => input.trim());
 }
+// @__NO_SIDE_EFFECTS__
 function _toLowerCase() {
   return _overwrite((input) => input.toLowerCase());
 }
+// @__NO_SIDE_EFFECTS__
 function _toUpperCase() {
   return _overwrite((input) => input.toUpperCase());
 }
+// @__NO_SIDE_EFFECTS__
 function _slugify() {
   return _overwrite((input) => slugify(input));
 }
+// @__NO_SIDE_EFFECTS__
 function _array(Class, element, params) {
   return new Class({
     type: "array",
@@ -4253,6 +4301,7 @@ function _array(Class, element, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _refine(Class, fn, _params) {
   const schema = new Class({
     type: "custom",
@@ -4262,6 +4311,7 @@ function _refine(Class, fn, _params) {
   });
   return schema;
 }
+// @__NO_SIDE_EFFECTS__
 function _superRefine(fn, params) {
   const ch = _check((payload) => {
     payload.addIssue = (issue2) => {
@@ -4282,6 +4332,7 @@ function _superRefine(fn, params) {
   }, params);
   return ch;
 }
+// @__NO_SIDE_EFFECTS__
 function _check(fn, params) {
   const ch = new $ZodCheck({
     check: "custom",
@@ -4866,7 +4917,7 @@ var intersectionProcessor = (schema, ctx, json, params) => {
     ...params,
     path: [...params.path, "allOf", 1]
   });
-  const isSimpleIntersection = (val) => ("allOf" in val) && Object.keys(val).length === 1;
+  const isSimpleIntersection = (val) => "allOf" in val && Object.keys(val).length === 1;
   const allOf = [
     ...isSimpleIntersection(a) ? a.allOf : [a],
     ...isSimpleIntersection(b) ? b.allOf : [b]
@@ -5964,7 +6015,7 @@ function refine(fn, _params = {}) {
 function superRefine(fn, params) {
   return _superRefine(fn, params);
 }
-// packages/flash/dist/constants.js
+// packages/flash/src/constants.ts
 var FLASH_ANVIL_CHAIN_ID = 31337;
 var FLASH_NATIVE_ETH_TOKEN_ADDRESS = "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
 var FLASH_WETH_ADDRESS = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2";
@@ -5992,7 +6043,7 @@ var FLASH_ORDER_TYPES = [
 ];
 var FLASH_TRADE_SIDES = ["buy", "sell"];
 
-// packages/flash/dist/schemas.js
+// packages/flash/src/schemas.ts
 var FlashAddressSchema = string2().regex(/^0x[0-9a-fA-F]{40}$/);
 var FlashChainIdSchema = number2().int().positive();
 var FlashTradeSideSchema = _enum(FLASH_TRADE_SIDES);
@@ -6078,7 +6129,7 @@ var FlashRuntimeSchema = object({
   profile: string2().nullish()
 });
 
-// packages/flash/dist/contracts.js
+// packages/flash/src/contracts.ts
 var NumberOrStringSchema = union([number2(), string2()]);
 var FlashPriceTriggerInputSchema = object({
   notionalPrice: NumberOrStringSchema.optional(),
@@ -6146,7 +6197,7 @@ var FlashCancelOrderRequestSchema = object({
   userSignature: string2().optional()
 });
 
-// packages/flash/dist/chains.js
+// packages/flash/src/chains.ts
 var FLASH_CHAIN_REGISTRY = [
   {
     chainId: 1,
@@ -6202,7 +6253,7 @@ function getFlashChainIdFromSlug(slug) {
   return FLASH_CHAIN_REGISTRY.find((config) => config.slug === slug.trim().toLowerCase())?.chainId;
 }
 
-// packages/flash/dist/assets.js
+// packages/flash/src/assets.ts
 var NATIVE_CURRENCY = "0x0000000000000000000000000000000000000000";
 function normalizeFlashAddress(address) {
   const value = typeof address === "string" ? address.trim().toLowerCase() : "";
@@ -6214,7 +6265,14 @@ function normalizeFlashAddress(address) {
 function flashAssetId(chainId, address) {
   return `${chainId}:${normalizeFlashAddress(address)}`;
 }
-function createFlashAsset({ address, chainId, decimals, isNative, name, symbol }) {
+function createFlashAsset({
+  address,
+  chainId,
+  decimals,
+  isNative,
+  name,
+  symbol
+}) {
   const normalizedAddress = normalizeFlashAddress(address);
   return FlashAssetSchema.parse({
     id: flashAssetId(chainId, normalizedAddress),
@@ -6296,7 +6354,7 @@ function getFlashAssetsForChain(chainId) {
   ];
 }
 
-// packages/flash/dist/pair.js
+// packages/flash/src/pair.ts
 function getSpentAsset({ side, targetAsset, contraAsset }) {
   return side === "buy" ? contraAsset : targetAsset;
 }
@@ -6388,12 +6446,12 @@ var RpcErrorSchema = object({
   data: unknown().optional()
 });
 
-// packages/flash/dist/runtime.js
+// packages/flash/src/runtime.ts
 function flashRuntimeFromEnv() {
   return { isDev: process.env.FRAME_PROFILE === "dev" || process.env.NODE_ENV === "development" };
 }
 
-// packages/flash/dist/wire.js
+// packages/flash/src/wire.ts
 var FlashWireOrderSchema = looseObject({
   orderId: string2().min(1).optional(),
   id: string2().min(1).optional(),
@@ -6480,7 +6538,7 @@ var FlashWebSocketFrameSchema = union([
   })
 ]);
 
-// packages/flash/dist/protocol.js
+// packages/flash/src/protocol.ts
 function normalizeAddress(address) {
   return typeof address === "string" ? address.trim().toLowerCase() : "";
 }
@@ -6662,7 +6720,16 @@ function normalizeTx(tx, fallbackChainId) {
     value: stringValue(record.value, "0x0")
   };
 }
-function quoteAction({ amount, amountRaw, asset, fallbackChainId, kind, label, spender, tx }) {
+function quoteAction({
+  amount,
+  amountRaw,
+  asset,
+  fallbackChainId,
+  kind,
+  label,
+  spender,
+  tx
+}) {
   const normalizedTx = normalizeTx(tx, fallbackChainId);
   if (!normalizedTx) {
     return null;
@@ -6923,7 +6990,7 @@ function buildFlashSubmitBodyValidated(request, runtime) {
 }
 var buildFlashSubmitBody = _function({ input: [FlashSubmitOrderRequestSchema, FlashRuntimeSchema.default(flashRuntimeFromEnv)] }).implement(buildFlashSubmitBodyValidated);
 
-// packages/flash/dist/status.js
+// packages/flash/src/status.ts
 var terminal = new Set(["filled", "cancelled", "rejected", "terminated", "expired"]);
 var open = new Set(["pending", "accepted", "partially-filled"]);
 function normalizeFlashStatus(status) {
@@ -6953,7 +7020,7 @@ function isFlashTerminalStatus(status) {
   return terminal.has(status);
 }
 
-// packages/flash/dist/api.js
+// packages/flash/src/api.ts
 var FLASH_DEV_BASE_URL = "http://127.0.0.1:8422/v1";
 var FLASH_PROD_BASE_URL = "https://flash.definitive.fi/v1";
 var FLASH_API_KEY = "dpka_513a2bd7_57a2_46d2_927b_2a3857fe271b";
@@ -7088,7 +7155,7 @@ function createFlashApi(options = {}) {
   };
 }
 
-// packages/flash/dist/execution.js
+// packages/flash/src/execution.ts
 function flashObject(value) {
   return value && typeof value === "object" && !Array.isArray(value) ? value : {};
 }
@@ -7141,7 +7208,17 @@ function buildFlashActionTransaction(action, expectedChainId) {
     }
   };
 }
-function buildFlashSubmitRequest({ accountAddress, bridgeQuoteId, flashPayload, idempotencyKey, orderSignature, permitSignature, quote, quoteId, quoteRequest }) {
+function buildFlashSubmitRequest({
+  accountAddress,
+  bridgeQuoteId,
+  flashPayload,
+  idempotencyKey,
+  orderSignature,
+  permitSignature,
+  quote,
+  quoteId,
+  quoteRequest
+}) {
   const chains = getFlashAssetPairChains(quote);
   const orderTypedData = findFlashTypedData(quote, flashPayload, "orderTypedData");
   const orderTypedDataRaw = findFlashTypedData(quote, flashPayload, "orderTypedDataRaw") ?? orderTypedData;

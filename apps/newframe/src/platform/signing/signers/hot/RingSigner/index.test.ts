@@ -71,12 +71,12 @@ describe('Ring signer', () => {
   })
 
   test('rejects invalid private keys and keystores', async () => {
-    expect(
+    await expect(
       callbackResult((done) =>
         hot.createFromPrivateKey(vault, { add: () => {}, exists: () => false }, 'invalid', '', done)
       )
     ).rejects.toThrow('Invalid private key')
-    expect(
+    await expect(
       callbackResult((done) =>
         hot.createFromKeystore(
           vault,
@@ -134,7 +134,7 @@ describe('Ring signer', () => {
     })
     const first = signer.encryptedKeys[0]
     signer.encryptedKeys[0] = { ...first, authTag: '00'.repeat(16) }
-    expect(
+    await expect(
       callbackResult((done) => {
         signer.exportPrivateKey(1, done)
       })

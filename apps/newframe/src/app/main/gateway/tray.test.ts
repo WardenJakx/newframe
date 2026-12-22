@@ -167,7 +167,9 @@ describe('typed operation dispatcher', () => {
 
   it('rejects unknown, unregistered, wrong-role, wrong-entrypoint, and non-strict inputs', async () => {
     authorizeTray.mockReturnValue(undefined)
-    expect(dispatcher.dispatchQuery(event, { type: 'name.resolve', name: 'alice.eth' })).resolves.toEqual({
+    await expect(
+      dispatcher.dispatchQuery(event, { type: 'name.resolve', name: 'alice.eth' })
+    ).resolves.toEqual({
       ok: false,
       error: 'unauthorized'
     })
@@ -178,7 +180,7 @@ describe('typed operation dispatcher', () => {
       { type: 'security.unlock', operationId: 'unlock', method: 'native' },
       { type: 'request.reject', requestId: 'request-1' }
     ]) {
-      expect(dispatcher.dispatchCommand(event, input)).resolves.toEqual({
+      await expect(dispatcher.dispatchCommand(event, input)).resolves.toEqual({
         ok: false,
         error: 'unauthorized'
       })
@@ -192,7 +194,7 @@ describe('typed operation dispatcher', () => {
       { type: 'x'.repeat(129) },
       { type: 'transaction.submit', method: 'eth_sign', originId: 'attacker' }
     ]) {
-      expect(dispatcher.dispatchCommand(event, input)).resolves.toEqual({
+      await expect(dispatcher.dispatchCommand(event, input)).resolves.toEqual({
         ok: false,
         error: input.type === 'side-tray.close' ? 'unauthorized' : 'invalid_command'
       })
@@ -245,30 +247,30 @@ describe('typed operation dispatcher', () => {
       { type: 'address-book.import', entries: [{ address, name: 'Alice' }] }
     ]
     for (const command of commands) {
-      expect(dispatcher.dispatchCommand(event, command)).resolves.toEqual({ ok: true })
+      await expect(dispatcher.dispatchCommand(event, command)).resolves.toEqual({ ok: true })
     }
     expect(platform.openTransactionExplorer).toHaveBeenCalledWith(1, undefined)
     expect(accountMutations.clearAccountAccessGrant).toHaveBeenCalledWith(address, undefined)
     expect(accountMutations.remove).toHaveBeenCalledWith(address, undefined, true)
 
     addressBook.save.mockReturnValueOnce(false)
-    expect(
+    await expect(
       dispatcher.dispatchCommand(event, { type: 'address-book.save', address, name: 'Alice' })
     ).resolves.toEqual({ ok: false, error: 'invalid_command' })
 
     accountMutations.select.mockReturnValueOnce(false)
-    expect(
+    await expect(
       dispatcher.dispatchCommand(event, { type: 'account.select', accountId: 'missing' })
     ).resolves.toEqual({ ok: false, error: 'not_found' })
     requests.rejectRequest.mockReturnValueOnce(false)
-    expect(
+    await expect(
       dispatcher.dispatchCommand(event, { type: 'request.reject', requestId: 'missing' })
     ).resolves.toEqual({ ok: false, error: 'request_not_found' })
   })
 
   it('keeps profiles explicit, canonicalizes their input, and validates projected query output', async () => {
     authorizeTray.mockReturnValue(trayContext)
-    expect(
+    await expect(
       dispatcher.dispatchCommand(event, {
         type: 'profile.create',
         operationId: 'create-profile',
@@ -285,7 +287,7 @@ describe('typed operation dispatcher', () => {
       ok: true,
       accounts: [{ id: 'one', address: '0x1', name: 'One', profileId: 'default', signer: 'secret' }]
     })
-    expect(dispatcher.dispatchQuery(event, { type: 'profile.movable-accounts' })).resolves.toEqual({
+    await expect(dispatcher.dispatchQuery(event, { type: 'profile.movable-accounts' })).resolves.toEqual({
       ok: false,
       error: 'operation_failed'
     })
@@ -293,7 +295,7 @@ describe('typed operation dispatcher', () => {
     profiles.create.mockImplementationOnce(() => {
       throw new Error('failed')
     })
-    expect(
+    await expect(
       dispatcher.dispatchCommand(event, { type: 'profile.create', operationId: 'fail', name: 'Work' })
     ).resolves.toEqual({ ok: false, error: 'operation_failed' })
   })
@@ -307,14 +309,14 @@ describe('typed operation dispatcher', () => {
       amount: '1',
       recipient: 'alice.eth'
     }
-    expect(dispatcher.dispatchCommand(event, sendCommand)).resolves.toEqual({ ok: true })
+    await expect(dispatcher.dispatchCommand(event, sendCommand)).resolves.toEqual({ ok: true })
     expect(send.submit).toHaveBeenCalledWith(
       sendCommand,
       expect.objectContaining({ kind: 'tray', windowInstanceId: 'side-tray-test' }),
       { clientType: 'side-tray', windowInstanceId: 'side-tray-test' }
     )
 
-    expect(
+    await expect(
       dispatcher.dispatchCommand(event, {
         type: 'request.create',
         operationId: 'trade-operation',
@@ -323,14 +325,14 @@ describe('typed operation dispatcher', () => {
       })
     ).resolves.toEqual({ ok: true })
     const cancelCommand = { type: 'operation.cancel', operationId: 'trade-operation' }
-    expect(dispatcher.dispatchCommand(event, cancelCommand)).resolves.toEqual({ ok: true })
+    await expect(dispatcher.dispatchCommand(event, cancelCommand)).resolves.toEqual({ ok: true })
     expect(trade.cancelOperation).toHaveBeenCalledWith(cancelCommand, {
       clientType: 'side-tray',
       windowInstanceId: 'side-tray-test'
     })
 
     authorizeTray.mockReturnValue(trayContext)
-    expect(
+    await expect(
       dispatcher.dispatchCommand(event, {
         type: 'flash.order-cancel',
         operationId: 'cancel-operation',
@@ -359,13 +361,13 @@ describe('typed operation dispatcher', () => {
       },
       { type: 'signer.refresh', operationId: 'reload', signerId: 'ledger-1' }
     ]) {
-      expect(dispatcher.dispatchCommand(event, command)).resolves.toEqual({ ok: true })
+      await expect(dispatcher.dispatchCommand(event, command)).resolves.toEqual({ ok: true })
     }
     expect(accountOnboarding.refresh).toHaveBeenCalledWith(
       expect.objectContaining({ accountCount: 25 }),
       owner
     )
-    expect(
+    await expect(
       dispatcher.dispatchCommand(event, {
         type: 'security.unlock',
         operationId: 'bad',
@@ -382,30 +384,30 @@ describe('typed operation dispatcher', () => {
     const privateKey = `0x${'12'.repeat(32)}`
     accountOnboarding.exportPrivateKey.mockResolvedValue(privateKey)
     accountOnboarding.generateSeedPhrase.mockResolvedValue('one two three')
-    expect(dispatcher.dispatchQuery(event, { type: 'keystore.locate' })).resolves.toEqual({
+    await expect(dispatcher.dispatchQuery(event, { type: 'keystore.locate' })).resolves.toEqual({
       ok: true,
       keystore: { version: 3 }
     })
-    expect(
+    await expect(
       dispatcher.dispatchQuery(event, {
         type: 'account.private-key-export',
         accountId
       })
     ).resolves.toEqual({ ok: true, privateKey })
-    expect(
+    await expect(
       dispatcher.dispatchQuery(event, {
         type: 'account.private-key-export',
         accountId,
         password: 'obsolete'
       })
     ).resolves.toEqual({ ok: false, error: 'invalid_query' })
-    expect(dispatcher.dispatchQuery(event, { type: 'seed.generate' })).resolves.toEqual({
+    await expect(dispatcher.dispatchQuery(event, { type: 'seed.generate' })).resolves.toEqual({
       ok: true,
       phrase: 'one two three'
     })
 
     accountOnboarding.exportPrivateKey.mockResolvedValueOnce(undefined)
-    expect(
+    await expect(
       dispatcher.dispatchQuery(event, {
         type: 'account.private-key-export',
         accountId
@@ -417,11 +419,15 @@ describe('typed operation dispatcher', () => {
     const address = '0x1111111111111111111111111111111111111111'
     authorizeTray.mockReturnValue(sideTrayContext)
     resolveName.mockResolvedValue(address)
-    expect(dispatcher.dispatchQuery(event, { type: 'name.resolve', name: 'alice.eth' })).resolves.toEqual({
+    await expect(
+      dispatcher.dispatchQuery(event, { type: 'name.resolve', name: 'alice.eth' })
+    ).resolves.toEqual({
       ok: true,
       address
     })
-    expect(dispatcher.dispatchQuery(event, { type: 'token.lookup', address, chainId: 1 })).resolves.toEqual({
+    await expect(
+      dispatcher.dispatchQuery(event, { type: 'token.lookup', address, chainId: 1 })
+    ).resolves.toEqual({
       ok: false,
       error: 'unauthorized'
     })
@@ -429,16 +435,20 @@ describe('typed operation dispatcher', () => {
     authorizeTray.mockReturnValue(trayContext)
     tokens.lookup.mockResolvedValue({ decimals: 18, name: 'Token', symbol: 'TKN', totalSupply: '100' })
     accountMutations.addressChainUsage.mockResolvedValue([{ address, chainIds: [1, 10], complete: true }])
-    expect(dispatcher.dispatchQuery(event, { type: 'token.lookup', address, chainId: 1 })).resolves.toEqual({
+    await expect(
+      dispatcher.dispatchQuery(event, { type: 'token.lookup', address, chainId: 1 })
+    ).resolves.toEqual({
       ok: true,
       token: { decimals: 18, name: 'Token', symbol: 'TKN', totalSupply: '100' }
     })
-    expect(
+    await expect(
       dispatcher.dispatchQuery(event, { type: 'address.chain-usage', addresses: [address] })
     ).resolves.toEqual({ ok: true, usage: [{ address, chainIds: [1, 10], complete: true }] })
 
     resolveName.mockRejectedValueOnce(new Error('offline'))
-    expect(dispatcher.dispatchQuery(event, { type: 'name.resolve', name: 'alice.eth' })).resolves.toEqual({
+    await expect(
+      dispatcher.dispatchQuery(event, { type: 'name.resolve', name: 'alice.eth' })
+    ).resolves.toEqual({
       ok: false,
       error: 'resolution_failed'
     })
@@ -446,8 +456,12 @@ describe('typed operation dispatcher', () => {
 
   it('binds close/context-menu effects to the invoking event', async () => {
     authorizeTray.mockReturnValue(sideTrayContext)
-    expect(dispatcher.dispatchCommand(event, { type: 'side-tray.close' })).resolves.toEqual({ ok: true })
-    expect(dispatcher.dispatchCommand(event, { type: 'tray.context-menu', x: 12, y: 34 })).resolves.toEqual({
+    await expect(dispatcher.dispatchCommand(event, { type: 'side-tray.close' })).resolves.toEqual({
+      ok: true
+    })
+    await expect(
+      dispatcher.dispatchCommand(event, { type: 'tray.context-menu', x: 12, y: 34 })
+    ).resolves.toEqual({
       ok: true
     })
     expect(platform.closeSideTray).toHaveBeenCalledWith(event)
@@ -463,11 +477,11 @@ describe('typed operation dispatcher', () => {
       replacement: 'speed' as const,
       idempotencyKey: '00000000-0000-4000-8000-000000000100'
     }
-    expect(
+    await expect(
       Promise.all([dispatcher.dispatchCommand(event, command), dispatcher.dispatchCommand(event, command)])
     ).resolves.toEqual([{ ok: true }, { ok: true }])
     expect(requests.replaceTransaction).toHaveBeenCalledTimes(1)
-    expect(
+    await expect(
       dispatcher.dispatchCommand(event, { ...command, replacement: 'cancel' as const })
     ).resolves.toEqual({
       ok: false,

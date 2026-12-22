@@ -29,7 +29,7 @@ describe('address chain usage infrastructure adapter', () => {
     respond({ result: '0x1' })
     respond({ error: { message: 'late failure' } })
 
-    expect(pending).resolves.toEqual([{ address, chainIds: [1], complete: true }])
+    await expect(pending).resolves.toEqual([{ address, chainIds: [1], complete: true }])
     expect(send.mock.calls).toHaveLength(1)
     adapter.dispose()
   })
@@ -42,7 +42,7 @@ describe('address chain usage infrastructure adapter', () => {
 
     adapter.dispose()
 
-    expect(pending).rejects.toThrow('disposed before the operation completed')
+    await expect(pending).rejects.toThrow('disposed before the operation completed')
   })
 })
 
@@ -57,7 +57,7 @@ describe('account selection infrastructure adapter', () => {
     const accountsChanged = mock(() => undefined)
     const adapter = createAccountSelectionAdapter({ getSelectedAddresses, setSigner }, { accountsChanged })
 
-    expect(adapter('selected')).resolves.toBe(account)
+    await expect(adapter('selected')).resolves.toBe(account)
     expect(setSigner).toHaveBeenCalledWith('selected', expect.any(Function))
     expect(accountsChanged).toHaveBeenCalledWith(['selected'])
     adapter.dispose()
@@ -75,7 +75,7 @@ describe('account selection infrastructure adapter', () => {
       { accountsChanged }
     )
 
-    expect(adapter('missing')).rejects.toBe(failure)
+    await expect(adapter('missing')).rejects.toBe(failure)
     expect(accountsChanged).not.toHaveBeenCalled()
     adapter.dispose()
   })

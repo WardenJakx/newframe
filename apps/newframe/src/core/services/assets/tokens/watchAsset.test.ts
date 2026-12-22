@@ -76,7 +76,7 @@ it('does not fan out into individual calls after an RPC rate limit error', async
       })
     }
   }
-  expect(new Erc20Contract(address, 1, provider).getTokenData()).rejects.toThrow()
+  await expect(new Erc20Contract(address, 1, provider).getTokenData()).rejects.toThrow()
   await new Promise((resolve) => setTimeout(resolve, 0))
   expect(ethCalls).toBe(1)
 })

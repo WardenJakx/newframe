@@ -1,5 +1,4 @@
 {
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
   "plugins": ["unicorn", "oxc", "import"],
   "jsPlugins": ["./apps/newframe/scripts/oxlint-plugin-newframe.mjs"],
   "options": {

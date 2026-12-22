@@ -70,14 +70,14 @@ describe('provider request infrastructure adapter', () => {
     expect(send).toHaveBeenCalledWith(expect.any(Object), expect.any(Function), requestSource, context)
     respond({ id: 1, jsonrpc: '2.0', result: '0x1' })
     respond({ id: 1, jsonrpc: '2.0', error: { code: -1, message: 'late' } })
-    expect(first).resolves.toMatchObject({ result: '0x1' })
+    await expect(first).resolves.toMatchObject({ result: '0x1' })
 
     const pending = adapter.request(
       { id: 2, jsonrpc: '2.0', method: 'eth_chainId', params: [], _origin: 'test-origin' },
       requestSource
     )
     adapter.dispose()
-    expect(pending).rejects.toThrow('disposed before the operation completed')
+    await expect(pending).rejects.toThrow('disposed before the operation completed')
   })
 
   it('makes the three callback-based approval methods promise-first and disposable', async () => {
@@ -94,11 +94,11 @@ describe('provider request infrastructure adapter', () => {
       adapter.approveTransactionRequest({} as never)
     ]
     pending.forEach((complete, index) => complete(null, `result-${index}`))
-    expect(Promise.all(requests)).resolves.toEqual(['result-0', 'result-1', 'result-2'])
+    await expect(Promise.all(requests)).resolves.toEqual(['result-0', 'result-1', 'result-2'])
 
     const disposed = adapter.approveSign({} as never)
     adapter.dispose()
-    expect(disposed).rejects.toThrow('disposed before the operation completed')
+    await expect(disposed).rejects.toThrow('disposed before the operation completed')
   })
 })
 
@@ -119,8 +119,8 @@ it('rejects provider promise failures and ignores failures after callback settle
     params: [],
     _origin: 'test'
   }
-  expect(adapter.request(payload, requestSource)).rejects.toThrow('provider unavailable')
+  await expect(adapter.request(payload, requestSource)).rejects.toThrow('provider unavailable')
   callbackFirst = true
-  expect(adapter.request(payload, requestSource)).resolves.toMatchObject({ result: '0x1' })
+  await expect(adapter.request(payload, requestSource)).resolves.toMatchObject({ result: '0x1' })
   adapter.dispose()
 })

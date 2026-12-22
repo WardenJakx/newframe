@@ -602,7 +602,7 @@ it('rejects every Safe signing method even when an owner signer is associated', 
         callback
       )
   ]) {
-    expect(
+    await expect(
       new Promise((resolve, reject) => {
         sign((error: Error | null, result: unknown) => (error ? reject(error) : resolve(result)))
       })
